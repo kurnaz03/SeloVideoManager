@@ -120,7 +120,7 @@ def stop_gunicorn(master_pid, project_dir):
         proc = Path("/proc") / str(master_pid)
         command = (proc / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="ignore")
         cwd = Path(os.readlink(proc / "cwd")).resolve()
-        if "gunicorn" in command and "worker" not in command and cwd == project_dir.resolve():
+        if "gunicorn" in command and cwd == project_dir.resolve():
             os.kill(master_pid, signal.SIGKILL)
             return
     except (OSError, PermissionError, ValueError):
@@ -132,7 +132,7 @@ def stop_gunicorn(master_pid, project_dir):
         try:
             command = (entry / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="ignore")
             cwd = Path(os.readlink(entry / "cwd")).resolve()
-            if "gunicorn" in command and "worker" not in command and cwd == project_dir.resolve():
+            if "gunicorn" in command and cwd == project_dir.resolve():
                 os.kill(int(entry.name), signal.SIGKILL)
         except (OSError, PermissionError, ValueError):
             continue
