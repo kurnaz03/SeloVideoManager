@@ -278,6 +278,57 @@ def add_season(series_id):
 
     return redirect(url_for("series.detail", series_id=series_id))
 
+
+
+@bp.post("/<int:series_id>/category")
+@login_required
+def change_category(series_id):
+    db = get_db()
+    show = db.execute("SELECT id, name FROM tv_series WHERE id = ?", (series_id,)).fetchone()
+    if not show:
+        flash("Dizi bulunamadı.", "error")
+        return redirect(url_for("series.categories"))
+
+    raw_category_id = request.form.get("category_id", "").strip()
+    category_id = None
+    if raw_category_id:
+        try:
+            category_id = int(raw_category_id)
+        except ValueError:
+            flash("Geçersiz dizi kategorisi.", "error")
+            return redirect(url_for("series.detail", series_id=series_id))
+        category = db.execute("SELECT id FROM series_category WHERE id = ?", (category_id,)).fetchone()
+        if not category:
+            flash("Seçilen dizi kategorisi bulunamadı.", "error")
+            return redirect(url_for("series.detail", series_id=series_id))
+
+    db.execute("UPDATE tv_series SET category_id = ? WHERE id = ?", (category_id, series_id))
+    db.commit()
+    flash(f"“{show['name']}” dizisinin kategorisi güncellendi.", "success")
+    return redirect(url_for("series.detail", series_id=series_id))
+
+
+@bp.post("/<int:series_id>/delete")
+@login_required
+def delete_series(series_id):
+    db = get_db()
+    show = db.execute(
+        "SELECT id, name, category_id FROM tv_series WHERE id = ?", (series_id,)
+    ).fetchone()
+    if not show:
+        flash("Dizi bulunamadı.", "error")
+        return redirect(url_for("series.categories"))
+
+    category_id = show["category_id"]
+    db.execute("DELETE FROM tv_series WHERE id = ?", (series_id,))
+    db.commit()
+    flash(f"“{show['name']}” dizisi ve bağlı sezon kayıtları silindi.", "success")
+    if category_id and db.execute(
+        "SELECT 1 FROM series_category WHERE id = ?", (category_id,)
+    ).fetchone():
+        return redirect(url_for("series.category", category_id=category_id))
+    return redirect(url_for("series.categories"))
+
 @bp.get("/<int:series_id>")
 @login_required
 def detail(series_id):
@@ -295,9 +346,11 @@ def detail(series_id):
         "SELECT * FROM series_season WHERE series_id = ? ORDER BY season_number",
         (series_id,),
     ).fetchall()
+    categories = db.execute("SELECT id, name FROM series_category ORDER BY name COLLATE NOCASE").fetchall()
     return render_template(
         "series_detail.html",
         series=show,
         seasons=seasons,
+        categories=categories,
         poster_url=_image_url(show["poster_path"], "w500"),
     )
