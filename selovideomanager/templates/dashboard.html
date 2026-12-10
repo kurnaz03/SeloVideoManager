@@ -3,11 +3,11 @@
 {% block content %}
 <header class="top">
   <div><h1>SeloVideoManager</h1><span class="tag">Yönetim paneli · v{{ version }}</span></div>
-  <form method="post" action="{{ url_for('main.logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit">Çıkış yap</button></form>
+  <div class="top-actions"><a class="button-link" href="{{ url_for('main.updates') }}">Güncellemeler</a><form method="post" action="{{ url_for('main.logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit">Çıkış yap</button></form></div>
 </header>
 <section class="card">
   <h2>Hoş geldiniz, {{ current_user.username }}</h2>
-  <p class="muted">v{{ version }} temel sürümü çalışıyor. Film ve yayın yönetimi modülleri sonraki geliştirme adımlarında eklenecek.</p>
+  <p class="muted">v1.0.0 temel sürümü çalışıyor. Film ve yayın yönetimi modülleri sonraki geliştirme adımlarında eklenecek.</p>
   <div class="grid">
     <div class="tile"><strong>Uygulama durumu</strong>Çalışıyor</div>
     <div class="tile"><strong>Sürüm</strong>{{ version }}</div>
