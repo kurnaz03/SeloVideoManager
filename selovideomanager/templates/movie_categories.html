@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Film Kategorileri · SeloVideoManager{% endblock %}
+{% block content %}
+<header class="page-intro">
+  <div><h1>Film Kategorileri</h1><p>Kategorileri burada oluşturup film kütüphaneni düzenleyebilirsin.</p></div>
+  <div class="top-actions"><a class="action-link button-secondary" href="{{ url_for('movies.index') }}">Filmlere dön</a></div>
+</header>
+
+<section class="category-page-grid">
+  <form method="post" action="{{ url_for('movies.create_category') }}" class="card category-create-card">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="section-heading"><div><h2>Yeni kategori</h2><p class="muted">Kategori adı en fazla 80 karakter olabilir.</p></div><span class="category-create-icon" aria-hidden="true">+</span></div>
+    <label for="category-name">Kategori adı</label>
+    <input id="category-name" name="name" maxlength="80" placeholder="Örn. Aksiyon" autocomplete="off" required>
+    <button type="submit">Kategori oluştur</button>
+  </form>
+
+  <section class="card category-list-card" aria-labelledby="category-list-title">
+    <div class="section-heading"><div><h2 id="category-list-title">Kayıtlı kategoriler</h2><p class="muted">{{ categories|length }} kategori</p></div></div>
+    {% if categories %}
+      <div class="category-list">
+        {% for category in categories %}
+          <a class="category-row" href="{{ url_for('movies.index', category=category.id) }}">
+            <span class="category-row-icon" aria-hidden="true">▤</span>
+            <span class="category-row-name">{{ category.name }}</span>
+            <span class="category-row-count">{{ category.movie_count }} film</span>
+            <span class="category-row-arrow" aria-hidden="true">›</span>
+          </a>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="category-empty"><span aria-hidden="true">▤</span><h3>Henüz kategori yok</h3><p>İlk kategorini soldaki formdan oluştur.</p></div>
+    {% endif %}
+  </section>
+</section>
+{% endblock %}
