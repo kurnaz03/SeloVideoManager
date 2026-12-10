@@ -4,66 +4,203 @@
 <header class="page-intro">
   <div>
     <h1>{{ series.series_name }} · {{ season.name }}</h1>
-    <p>Bu sezondaki bölümler ve TMDB bölüm bilgileri</p>
+    <p>Bu sezona eklediğin bölümler ve medya dosyaları</p>
   </div>
   <div class="top-actions">
     <a class="action-link button-secondary" href="{{ url_for('series.detail', series_id=series.parent_series_id) }}">Diziye dön</a>
   </div>
 </header>
 
+<section class="card episode-add-card">
+  <details class="episode-add" open>
+    <summary><span>Bölüm ekle</span><small>Eklenen bölüm dosyası bölüm tablosunda görünür.</small></summary>
+    {% if not media_files %}
+      <div class="notice info episode-no-files">
+        Medya kütüphanesinde eklenebilir video yok. Video dosyasını medya klasörüne koyup Filmler sayfasındaki otomatik eşitlemenin bitmesini bekle.
+        {% if scan_status.stage == "scanning" %}<br>{{ scan_status.message }}{% endif %}
+      </div>
+    {% else %}
+    <form method="post" action="{{ url_for('series.add_episode', series_id=series.parent_series_id, season_id=season.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="tmdb_episode_id" id="tmdb-episode-id">
+      <input type="hidden" name="still_path" id="tmdb-still-path">
+      <div class="episode-add-grid">
+        <label>TMDB bölüm önerisi
+          <select id="tmdb-episode-select">
+            <option value="">Elle gir veya listeden seç</option>
+            {% for item in available_episodes %}
+            <option value="{{ item.number }}" data-name="{{ item.name }}" data-air-date="{{ item.air_date }}" data-tmdb-id="{{ item.id or '' }}" data-still-path="{{ item.still_path or '' }}">{{ "%02d"|format(item.number) }} · {{ item.name }}{% if item.air_date %} · {{ item.air_date }}{% endif %}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Bölüm numarası
+          <input type="number" name="episode_number" min="1" max="10000" required placeholder="1">
+        </label>
+        <label>Bölüm adı
+          <input type="text" name="name" maxlength="250" required placeholder="10. Bölüm">
+        </label>
+        <label>Yayın tarihi
+          <input type="date" name="air_date">
+        </label>
+        <label class="episode-file-field">Video dosyası
+          <select name="media_id" required>
+            <option value="">Medya kütüphanesinden dosya seç</option>
+            {% for media in media_files %}
+            <option value="{{ media.id }}">{{ media.title }} · {{ media.relative_path }} · {{ media.size_label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+      </div>
+      <p class="episode-add-hint">Dosya boyutu, çözünürlük, video ve ses bitrate’i, uzantı ve süre dosyadan otomatik okunur. Kaynak video taşınmaz veya silinmez.</p>
+      <button type="submit">Bölümü sezona ekle</button>
+    </form>
+    {% endif %}
+  </details>
+</section>
+
 <section class="card episode-library-card">
   <div class="section-heading episode-heading">
     <div>
       <h2>Bölüm listesi</h2>
-      <p class="muted">{% if season.air_date %}{{ season.air_date[:4] }} · {% endif %}{{ episodes|length }} bölüm</p>
+      <p class="muted">{% if season.air_date %}{{ season.air_date[:4] }} · {% endif %}<span id="episode-total">{{ episodes|length }}</span> ekli bölüm</p>
     </div>
     <span class="tag">Sezon {{ "%02d"|format(season.season_number) }}</span>
   </div>
 
   {% if episode_error %}
-    <div class="notice error">{{ episode_error }}</div>
-  {% elif episodes %}
-    <div class="episode-table-wrap">
-      <table class="episode-table">
-        <thead>
-          <tr>
-            <th>ID</th>
-            <th>Kapak</th>
-            <th>Bölüm</th>
-            <th>Yayın tarihi</th>
-            <th>Süre</th>
-            <th>Bölüm bilgisi</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for episode in episodes %}
-          <tr>
-            <td class="episode-id">{{ episode.id or "—" }}</td>
-            <td>
-              {% if episode.still_url %}
-                <img class="episode-cover" src="{{ episode.still_url }}" alt="{{ episode.name }} sahnesi" loading="lazy">
-              {% else %}
-                <span class="episode-cover-placeholder">Görsel yok</span>
-              {% endif %}
-            </td>
-            <td class="episode-name">
-              <strong>{{ series.series_name }} · {{ episode.code }} · {{ episode.name or "İsimsiz bölüm" }}</strong>
-              <small>{{ episode.code }}</small>
-            </td>
-            <td>{{ episode.air_date or "—" }}</td>
-            <td class="episode-runtime">{{ episode.runtime_label }}</td>
-            <td class="episode-overview">{{ episode.overview or "TMDB’de bölüm açıklaması yok." }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
+    <div class="notice info episode-tmdb-note">{{ episode_error }}</div>
+  {% endif %}
+
+  <div class="episode-table-toolbar">
+    <label class="episode-search">Ara
+      <input id="episode-search" type="search" placeholder="Bölüm veya dosya adı">
+    </label>
+    <label>Dosya durumu
+      <select id="episode-status-filter">
+        <option value="all">Tümü</option>
+        <option value="ready">Mevcut dosyalar</option>
+        <option value="missing">Eksik dosyalar</option>
+      </select>
+    </label>
+    <label>Göster
+      <select id="episode-page-size">
+        <option value="10">10</option>
+        <option value="25">25</option>
+        <option value="50">50</option>
+        <option value="all">Tümü</option>
+      </select>
+    </label>
+    <span class="episode-result-count" id="episode-result-count">{{ episodes|length }} kayıt</span>
+  </div>
+
+  {% if episodes %}
+  <div class="episode-table-wrap">
+    <table class="episode-table">
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Cover</th>
+          <th>Name</th>
+          <th>Server</th>
+          <th>Clients</th>
+          <th>Status</th>
+          <th>Actions</th>
+          <th>Player</th>
+          <th>Added</th>
+          <th>Duration</th>
+          <th>Stream info</th>
+        </tr>
+      </thead>
+      <tbody id="episode-table-body">
+        {% for episode in episodes %}
+        {% set ready = episode.file_exists %}
+        <tr data-episode-row data-state="{{ 'ready' if ready else 'missing' }}" data-search="{{ series.series_name }} {{ season.name }} {{ episode.episode_number }} {{ episode.name }} {{ episode.relative_path }} {{ episode.container }}">
+          <td class="episode-id">{{ episode.id }}</td>
+          <td>
+            {% if episode.still_path %}
+            <img class="episode-cover" src="https://image.tmdb.org/t/p/w185{{ episode.still_path }}" alt="" loading="lazy">
+            {% else %}
+            <span class="episode-cover-placeholder">—</span>
+            {% endif %}
+          </td>
+          <td class="episode-name">
+            <strong>{{ series.series_name }} - S{{ "%02d"|format(season.season_number) }}E{{ "%02d"|format(episode.episode_number) }} - {{ episode.name }}</strong>
+            <small>{{ season.name }}</small>
+          </td>
+          <td class="episode-server">Ana sunucu</td>
+          <td class="episode-clients">—</td>
+          <td><span class="episode-state {{ 'is-ready' if ready else 'is-missing' }}">{{ 'Hazır' if ready else 'Eksik' }}</span></td>
+          <td>
+            <form method="post" action="{{ url_for('series.delete_episode', series_id=series.parent_series_id, season_id=season.id, episode_id=episode.id) }}" onsubmit="return confirm('Bölüm kaydı listeden kaldırılsın mı? Video dosyası silinmez.')">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="episode-remove" type="submit" title="Bölümü listeden kaldır" aria-label="Bölümü listeden kaldır">×</button>
+            </form>
+          </td>
+          <td>
+            {% if ready %}
+            <a class="episode-player" href="{{ url_for('series.play_episode', episode_id=episode.id) }}" target="_blank" rel="noopener" title="Bölümü oynat" aria-label="Bölümü oynat">▶</a>
+            {% else %}<span class="episode-player is-disabled">—</span>{% endif %}
+          </td>
+          <td class="episode-added">{{ episode.added_at }}</td>
+          <td class="episode-runtime"><span class="duration-clock">◷</span> {{ episode.duration_label }}</td>
+          <td class="episode-stream-info">
+            <strong>{{ episode.size_label }} · {{ episode.resolution_label }}</strong>
+            <small>{{ episode.video_bitrate_label }} {{ episode.video_codec|upper or 'video' }} · {{ episode.audio_bitrate_label }} {{ episode.audio_codec|upper or 'ses' }} · .{{ episode.container or '—' }}</small>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="episode-mobile-hint">Tabloyu yana kaydırarak tüm bilgileri görebilirsin.</p>
+  <div class="episode-empty-filter" id="episode-empty-filter" hidden>Aramana uygun bölüm bulunamadı.</div>
   {% else %}
-    <div class="category-empty">
-      <h3>Bu sezon için bölüm bulunamadı</h3>
-      <p>TMDB’de bu sezona ait kayıtlı bölüm görünmüyor.</p>
-    </div>
+  <div class="category-empty">
+    <h3>Bu sezona henüz bölüm eklenmedi</h3>
+    <p>Yukarıdaki formdan TMDB bölümünü ve medya kütüphanesindeki video dosyasını seçerek ekleyebilirsin. Eklenmeyen bölümler burada görünmez.</p>
+  </div>
   {% endif %}
 </section>
-<p class="tmdb-credit">Bölüm bilgileri TMDB’den alınır. Bu ürün TMDB tarafından onaylanmamış veya sertifikalandırılmamıştır.</p>
+<p class="tmdb-credit">TMDB yalnız bölüm önerileri ve kapak bilgisi için kullanılır. Tabloda sadece medya dosyası eklenmiş bölümler görünür.</p>
+
+<script>
+(() => {
+  const selector = document.getElementById("tmdb-episode-select");
+  if (selector) {
+    selector.addEventListener("change", () => {
+      const option = selector.options[selector.selectedIndex];
+      if (!option.value) return;
+      document.querySelector('[name="episode_number"]').value = option.value;
+      document.querySelector('[name="name"]').value = option.dataset.name || "";
+      document.querySelector('[name="air_date"]').value = option.dataset.airDate || "";
+      document.getElementById("tmdb-episode-id").value = option.dataset.tmdbId || "";
+      document.getElementById("tmdb-still-path").value = option.dataset.stillPath || "";
+    });
+  }
+
+  const body = document.getElementById("episode-table-body");
+  if (!body) return;
+  const rows = [...body.querySelectorAll("[data-episode-row]")];
+  const search = document.getElementById("episode-search");
+  const status = document.getElementById("episode-status-filter");
+  const pageSize = document.getElementById("episode-page-size");
+  const resultCount = document.getElementById("episode-result-count");
+  const empty = document.getElementById("episode-empty-filter");
+  const render = () => {
+    const term = search.value.trim().toLocaleLowerCase();
+    const filtered = rows.filter(row => {
+      const text = (row.dataset.search || "").toLocaleLowerCase();
+      return (!term || text.includes(term)) && (status.value === "all" || row.dataset.state === status.value);
+    });
+    const limit = pageSize.value === "all" ? filtered.length : Number(pageSize.value);
+    rows.forEach(row => { row.hidden = true; });
+    filtered.slice(0, limit).forEach(row => { row.hidden = false; });
+    resultCount.textContent = Math.min(filtered.length, limit) + " / " + rows.length + " kayıt";
+    empty.hidden = filtered.length !== 0;
+  };
+  [search, status, pageSize].forEach(control => control.addEventListener("input", render));
+  [status, pageSize].forEach(control => control.addEventListener("change", render));
+  render();
+})();
+</script>
 {% endblock %}
