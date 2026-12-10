@@ -1,6 +1,6 @@
 import sqlite3
 
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask import Blueprint, flash, jsonify, redirect, render_template, request, url_for
 from flask_login import login_required
 
 from . import get_db
@@ -129,6 +129,41 @@ def category(category_id):
     )
 
 
+
+
+@bp.get("/categories/<int:category_id>/suggestions")
+@login_required
+def suggestions(category_id):
+    db = get_db()
+    if not db.execute("SELECT 1 FROM series_category WHERE id = ?", (category_id,)).fetchone():
+        return jsonify({"error": "Dizi kategorisi bulunamadı."}), 404
+
+    query = request.args.get("q", "").strip()[:100]
+    if len(query) < 2:
+        return jsonify({"results": []})
+
+    if not get_tmdb_api_key():
+        return jsonify({"error": "Dizi önerileri için önce Ayarlar sayfasına TMDB API anahtarını kaydedin."}), 400
+
+    try:
+        payload = tmdb_request(
+            "search/tv",
+            {"query": query, "language": "tr-TR", "include_adult": "false", "page": 1},
+        )
+    except TMDBError as error:
+        return jsonify({"error": str(error)}), 502
+
+    results = []
+    for item in payload.get("results", [])[:8]:
+        results.append({
+            "id": item.get("id"),
+            "name": item.get("name") or item.get("original_name") or "",
+            "first_air_date": item.get("first_air_date") or "",
+            "overview": item.get("overview") or "",
+            "poster_url": _image_url(item.get("poster_path")),
+        })
+    return jsonify({"results": results})
+
 @bp.post("/categories/<int:category_id>/add")
 @login_required
 def add_from_tmdb(category_id):
@@ -195,6 +230,53 @@ def add_from_tmdb(category_id):
 
     return redirect(url_for("series.category", category_id=category_id))
 
+
+
+
+@bp.post("/<int:series_id>/seasons")
+@login_required
+def add_season(series_id):
+    db = get_db()
+    show = db.execute("SELECT id, name FROM tv_series WHERE id = ?", (series_id,)).fetchone()
+    if not show:
+        flash("Dizi bulunamadı.", "error")
+        return redirect(url_for("series.categories"))
+
+    try:
+        season_number = int(request.form.get("season_number", ""))
+        episode_count = int(request.form.get("episode_count", "0") or "0")
+    except ValueError:
+        flash("Sezon numarası ve bölüm sayısı sayı olmalıdır.", "error")
+        return redirect(url_for("series.detail", series_id=series_id))
+
+    name = request.form.get("name", "").strip()
+    overview = request.form.get("overview", "").strip()
+    air_date = request.form.get("air_date", "").strip()
+    if season_number < 0 or season_number > 999:
+        flash("Sezon numarası 0 ile 999 arasında olmalıdır.", "error")
+    elif not name or len(name) > 120:
+        flash("Sezon adı 1–120 karakter olmalıdır.", "error")
+    elif episode_count < 0 or episode_count > 10000:
+        flash("Bölüm sayısı 0 ile 10000 arasında olmalıdır.", "error")
+    elif len(overview) > 4000:
+        flash("Sezon açıklaması en fazla 4000 karakter olabilir.", "error")
+    elif air_date and (len(air_date) != 10 or air_date[4:5] != "-" or air_date[7:8] != "-"):
+        flash("Yayın tarihi YYYY-AA-GG biçiminde olmalıdır.", "error")
+    else:
+        try:
+            db.execute(
+                """INSERT INTO series_season
+                   (series_id, tmdb_season_id, season_number, name, overview, air_date, episode_count, poster_path)
+                   VALUES (?, NULL, ?, ?, ?, ?, ?, '')""",
+                (series_id, season_number, name, overview, air_date, episode_count),
+            )
+            db.commit()
+            flash(f"“{name}” sezonu {show['name']} dizisine eklendi.", "success")
+        except sqlite3.IntegrityError:
+            db.rollback()
+            flash("Bu sezon numarası bu dizi için zaten mevcut.", "error")
+
+    return redirect(url_for("series.detail", series_id=series_id))
 
 @bp.get("/<int:series_id>")
 @login_required
