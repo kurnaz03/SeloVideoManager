@@ -16,4 +16,10 @@
   <p>API anahtarını <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener noreferrer">TMDB hesap ayarlarından</a> alabilirsin.</p>
   <div class="tmdb-credit">This product uses the TMDB API but is not endorsed or certified by TMDB.</div>
 </section>
+<section class="card settings-card youtube-settings-entry">
+  <div class="section-heading">
+    <div><h2>YouTube oturumu</h2><p class="muted">Sunucu tarayıcısında YouTube hesabına giriş yap. Oturum çerezleri şifreli saklanır ve indiricide kullanılır.</p></div>
+    <a class="button button-primary" href="{{ url_for('youtube_session.page') }}">Oturum sayfasını aç</a>
+  </div>
+</section>
 {% endblock %}
