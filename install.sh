@@ -14,34 +14,34 @@ SOURCE_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 log() { printf '\n==> %s\n' "$*"; }
 fail() { printf '\nHATA: %s\n' "$*" >&2; exit 1; }
 
-[[ "${EUID}" -eq 0 ]] || fail "Kurulum root yetkisi ister. Komutu sudo ile �al��t�r�n."
-[[ -r /etc/os-release ]] || fail "/etc/os-release okunamad�."
+[[ "${EUID}" -eq 0 ]] || fail "Kurulum root yetkisi ister. Komutu sudo ile çalıştırın."
+[[ -r /etc/os-release ]] || fail "/etc/os-release okunamadı."
 # shellcheck disable=SC1091
 source /etc/os-release
 [[ "${ID:-}" == "debian" && ( "${VERSION_ID:-}" == "12" || "${VERSION_ID:-}" == "13" ) ]] || \
-  fail "Bu kurucu Debian 12 veya 13 i�indir. Tespit edilen sistem: ${PRETTY_NAME:-bilinmiyor}"
-[[ "$NGINX_PORT" =~ ^[0-9]+$ ]] && (( NGINX_PORT >= 1024 && NGINX_PORT <= 65535 )) || fail "NGINX_PORT 1024-65535 aras�nda olmal�."
-[[ -f "$SOURCE_DIR/requirements.txt" && -f "$SOURCE_DIR/wsgi.py" ]] || fail "Kaynak kod dizininde requirements.txt veya wsgi.py bulunamad�."
+  fail "Bu kurucu Debian 12 veya 13 içindir. Tespit edilen sistem: ${PRETTY_NAME:-bilinmiyor}"
+[[ "$NGINX_PORT" =~ ^[0-9]+$ ]] && (( NGINX_PORT >= 1024 && NGINX_PORT <= 65535 )) || fail "NGINX_PORT 1024–65535 arasında olmalı."
+[[ -f "$SOURCE_DIR/requirements.txt" && -f "$SOURCE_DIR/wsgi.py" ]] || fail "Kaynak kod dizininde requirements.txt veya wsgi.py bulunamadı."
 
 export DEBIAN_FRONTEND=noninteractive
 
 log "Debian ${VERSION_ID} sistem paketleri kuruluyor"
 apt-get update
-apt-get install -y ca-certificates ffmpeg git nginx python3 python3-dev python3-pip python3-venv rsync sqlite3
+apt-get install -y ca-certificates ffmpeg git iproute2 nginx openssl python3 python3-dev python3-pip python3-venv rsync sqlite3
 
 if ss -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "(^|:)${NGINX_PORT}$"; then
-  fail "TCP ${NGINX_PORT} portu zaten kullan�mda. NGINX_PORT ile ba�ka bir port se�in."
+  fail "TCP ${NGINX_PORT} portu zaten kullanımda. NGINX_PORT ile başka bir port seçin."
 fi
 
-log "Servis hesab� ve veri dizini haz�rlan�yor"
+log "Servis hesabı ve veri dizini hazırlanıyor"
 if ! id "$SERVICE_USER" >/dev/null 2>&1; then
   useradd --system --home-dir "$PROJECT_DIR" --create-home --shell /usr/sbin/nologin "$SERVICE_USER"
 fi
 install -d -o "$SERVICE_USER" -g "$SERVICE_USER" "$PROJECT_DIR" "$DATA_DIR"
 
-log "Uygulama ${PROJECT_DIR} dizinine aktar�l�yor"
+log "Uygulama ${PROJECT_DIR} dizinine aktarılıyor"
 if [[ "$SOURCE_DIR" != "$PROJECT_DIR" ]]; then
-  rsync -a --exclude='.venv/' --exclude='instance/' --exclude='.env' "$SOURCE_DIR/" "$PROJECT_DIR/"
+  rsync -a --exclude='.git/' --exclude='.venv/' --exclude='instance/' --exclude='.env' "$SOURCE_DIR/" "$PROJECT_DIR/"
 fi
 chown -R "$SERVICE_USER:$SERVICE_USER" "$PROJECT_DIR" "$DATA_DIR"
 chmod 750 "$PROJECT_DIR" "$DATA_DIR"
@@ -55,14 +55,14 @@ if [[ ! -f "$PROJECT_DIR/.env" ]]; then
   chown "$SERVICE_USER:$SERVICE_USER" "$PROJECT_DIR/.env"
 fi
 
-log "Python sanal ortam� ve uygulama paketleri kuruluyor"
+log "Python sanal ortamı ve uygulama paketleri kuruluyor"
 if [[ ! -x "$PROJECT_DIR/.venv/bin/python" ]]; then
   python3 -m venv "$PROJECT_DIR/.venv"
 fi
 "$PROJECT_DIR/.venv/bin/python" -m pip install --upgrade pip setuptools wheel
 "$PROJECT_DIR/.venv/bin/pip" install -r "$PROJECT_DIR/requirements.txt"
 
-log "Systemd servisi yap�land�r�l�yor"
+log "Systemd servisi yapılandırılıyor"
 cat > "$SERVICE_FILE" <<EOF
 [Unit]
 Description=SeloVideoManager Web Panel
@@ -86,7 +86,7 @@ WantedBy=multi-user.target
 EOF
 chmod 644 "$SERVICE_FILE"
 
-log "Nginx reverse proxy yap�land�r�l�yor"
+log "Nginx reverse proxy yapılandırılıyor"
 cat > "$NGINX_AVAILABLE" <<EOF
 server {
     listen ${NGINX_PORT} default_server;
@@ -115,10 +115,9 @@ systemctl enable --now nginx
 systemctl enable --now "$APP_NAME"
 
 VERSION="$(tr -d '[:space:]' < "$PROJECT_DIR/VERSION" 2>/dev/null || printf '1.0.0')"
-log "Kurulum tamamland� (s�r�m ${VERSION})"
+log "Kurulum tamamlandı (sürüm ${VERSION})"
 printf 'Panel: http://SUNUCU_IP:%s/setup\n' "$NGINX_PORT"
 printf 'Servis: systemctl status %s --no-pager\n' "$APP_NAME"
-printf 'G�nl�k: journalctl -u %s -f\n' "$APP_NAME"
+printf 'Günlük: journalctl -u %s -f\n' "$APP_NAME"
 printf 'Veri dizini: %s\n' "$DATA_DIR"
-printf '\nY�netici giri�ini internete a�madan �nce alan ad� ve HTTPS yap�land�r�n.\n'
-
+printf '\nYönetici girişini internete açmadan önce alan adı ve HTTPS yapılandırın.\n'
