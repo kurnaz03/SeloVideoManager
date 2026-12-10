@@ -342,6 +342,8 @@ def _probe_episode_file(path):
         key=lambda item: (item.get("width") or 0) * (item.get("height") or 0),
         default={},
     )
+    if not video:
+        raise ValueError("Seçilen dosyada video akışı bulunamadı.")
     audio = next((item for item in streams if item.get("codec_type") == "audio"), {})
     def bitrate(stream):
         try:
