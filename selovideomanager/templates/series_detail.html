@@ -11,6 +11,20 @@
     <span class="tag">TMDB · {{ series.tmdb_id }}</span>
     {% if series.overview %}<p>{{ series.overview }}</p>{% endif %}
     <h2>Sezonlar <span class="tag">{{ seasons|length }}</span></h2>
+    <details class="season-create">
+      <summary>Sezon ekle</summary>
+      <form method="post" action="{{ url_for('series.add_season', series_id=series.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="season-create-grid">
+          <label>Sezon numarası<input type="number" name="season_number" min="0" max="999" required placeholder="1"></label>
+          <label>Sezon adı<input type="text" name="name" maxlength="120" required placeholder="1. Sezon"></label>
+          <label>Bölüm sayısı<input type="number" name="episode_count" min="0" max="10000" value="0"></label>
+          <label>Yayın tarihi<input type="date" name="air_date"></label>
+          <label class="season-overview-field">Açıklama (isteğe bağlı)<textarea name="overview" maxlength="4000" rows="3" placeholder="Sezon hakkında kısa bilgi"></textarea></label>
+        </div>
+        <button type="submit">Sezonu kaydet</button>
+      </form>
+    </details>
     {% if seasons %}
     <div class="season-list">
       {% for season in seasons %}
