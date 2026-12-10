@@ -1,33 +1,100 @@
 {% extends "base.html" %}
-{% block title %}YouTube İndirici · SeloVideoManager{% endblock %}
+{% block title %}İndirici · SeloVideoManager{% endblock %}
 {% block content %}
 <header class="page-intro">
-  <div><h1>YouTube İndirici</h1><p>YouTube video bağlantısını kuyruğa ekle. Tamamlanan dosya medya kütüphanesindeki YouTube Downloads klasörüne kaydedilir.</p></div>
-</header>
-<section class="card download-form-card">
-  <form data-download-form data-csrf="{{ csrf_token() }}" class="download-form">
-    <label for="download-url">YouTube video bağlantısı</label>
-    <input id="download-url" name="url" type="url" inputmode="url" maxlength="2048" placeholder="https://www.youtube.com/watch?v=..." required>
-    <label for="download-quality">Video kalitesi</label>
-    <select id="download-quality" name="quality">
-      <option value="best">En yüksek kalite</option>
-      <option value="1080">1080p’ye kadar</option>
-      <option value="720">720p’ye kadar</option>
-      <option value="480">480p’ye kadar</option>
-    </select>
-    <button type="submit">İndirmeyi kuyruğa ekle</button>
-    <p class="muted">İşler sırayla indirilir. YouTube oturumunuz Ayarlar’dan sunucuya aktarıldıysa indirme sırasında otomatik kullanılır.</p>
-    <div data-download-message class="notice" role="status" hidden></div>
-  </form>
-</section>
-<section class="card download-queue-card">
-  <div class="section-heading"><div><h2>İndirme kuyruğu</h2><p class="muted">Son 50 iş</p></div><button type="button" class="button button-light" data-download-refresh>Yenile</button></div>
-  <div class="table-wrap">
-    <table class="data-table">
-      <thead><tr><th>Video</th><th>Kalite</th><th>Durum</th><th>İlerleme</th><th>Dosya</th></tr></thead>
-      <tbody data-download-jobs><tr><td colspan="5" class="empty-state">Kuyruk yükleniyor…</td></tr></tbody>
-    </table>
+  <div>
+    <h1>İndirici</h1>
+    <p>YouTube veya doğrudan video bağlantısını seç, kaydedileceği film ya da dizi kategorisini belirle.</p>
   </div>
-</section>
-<script src="{{ url_for('static', filename='js/downloader.js', v='1.3.0') }}" defer></script>
+</header>
+
+<style>
+  .download-layout{display:grid;grid-template-columns:minmax(300px,.85fr) minmax(0,1.35fr);gap:1.25rem;align-items:start}
+  .download-layout>.card{min-width:0}
+  .download-form{display:grid;gap:.7rem}
+  .download-form label{font-weight:600}
+  .download-form input,.download-form select{width:100%;box-sizing:border-box}
+  .download-form .muted{margin:.25rem 0 0}
+  .download-form [hidden]{display:none!important}
+  .download-queue-card .table-wrap{overflow:auto}
+  .download-queue-card .data-table{min-width:760px}
+  .download-name{max-width:260px;overflow-wrap:anywhere}
+  .download-name small{display:block;margin-top:.25rem}
+  .download-progress{min-width:110px}
+  .download-progress progress{width:100%}
+  @media(max-width:900px){.download-layout{grid-template-columns:1fr}}
+</style>
+
+<div class="download-layout">
+  <section class="card download-form-card">
+    <div class="section-heading"><div><h2>İndirme bilgileri</h2><p class="muted">Yeni indirmeler kuyruğun sonuna eklenir.</p></div></div>
+    <form data-download-form data-csrf="{{ csrf_token() }}" class="download-form">
+      <label for="download-source">İndirme kaynağı</label>
+      <select id="download-source" name="source_type" data-download-source>
+        <option value="youtube">YouTube</option>
+        <option value="direct">Doğrudan indirme bağlantısı</option>
+      </select>
+
+      <label for="download-url">Video bağlantısı</label>
+      <input id="download-url" name="url" type="url" inputmode="url" maxlength="4096"
+             placeholder="https://www.youtube.com/watch?v=..." required>
+
+      <div data-quality-field>
+        <label for="download-quality">Video kalitesi</label>
+        <select id="download-quality" name="quality">
+          <option value="best">En yüksek kalite</option>
+          <option value="1080">1080p’ye kadar</option>
+          <option value="720">720p’ye kadar</option>
+          <option value="480">480p’ye kadar</option>
+        </select>
+      </div>
+
+      <label for="download-target">Kayıt türü</label>
+      <select id="download-target" name="target_type" data-download-target>
+        <option value="movie">Film</option>
+        <option value="series">Dizi</option>
+      </select>
+
+      <div data-category-for="movie">
+        <label for="movie-category">Film kategorisi</label>
+        <select id="movie-category" data-category-select="movie">
+          <option value="">Film kategorisi seçin</option>
+          {% for category in movie_categories %}
+          <option value="{{ category.id }}">{{ category.name }}</option>
+          {% endfor %}
+        </select>
+        {% if not movie_categories %}<p class="muted">Önce Film Kategorileri sayfasında kategori oluşturun.</p>{% endif %}
+      </div>
+
+      <div data-category-for="series" hidden>
+        <label for="series-category">Dizi kategorisi</label>
+        <select id="series-category" data-category-select="series" disabled>
+          <option value="">Dizi kategorisi seçin</option>
+          {% for category in series_categories %}
+          <option value="{{ category.id }}">{{ category.name }}</option>
+          {% endfor %}
+        </select>
+        {% if not series_categories %}<p class="muted">Önce Dizi Kategorileri sayfasında kategori oluşturun.</p>{% endif %}
+      </div>
+
+      <button type="submit">Kuyruğa ekle</button>
+      <p class="muted">Sunucu aynı anda tek dosya indirir ve indirme bitince sıradaki işe geçer. Dizi hedefindeki dosyalar seçilen dizi kategorisi altında saklanır; ilgili sezon ve bölüme daha sonra eklenebilir.</p>
+      <div data-download-message class="notice" role="status" hidden></div>
+    </form>
+  </section>
+
+  <section class="card download-queue-card">
+    <div class="section-heading">
+      <div><h2>İndirme kuyruğu</h2><p class="muted">Aktif işler ve son 50 kayıt</p></div>
+      <button type="button" class="button button-light" data-download-refresh>Yenile</button>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Video</th><th>Kaynak</th><th>Hedef</th><th>Kalite</th><th>Durum</th><th>İlerleme</th><th>Dosya</th></tr></thead>
+        <tbody data-download-jobs><tr><td colspan="7" class="empty-state">Kuyruk yükleniyor…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+<script src="{{ url_for('static', filename='js/downloader.js', v='1.4.0') }}" defer></script>
 {% endblock %}
