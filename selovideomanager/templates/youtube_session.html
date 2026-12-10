@@ -2,11 +2,11 @@
 {% block title %}YouTube Oturumu · SeloVideoManager{% endblock %}
 {% block content %}
 <header class="page-intro">
-  <div><h1>YouTube oturumu</h1><p>YouTube hesabını sunucudaki özel tarayıcıda aç. Giriş parolan panele kaydedilmez; oturum çerezleri şifrelenerek sunucuya aktarılır.</p></div>
+  <div><h1>YouTube oturumu</h1><p>YouTube hesabını sunucudaki özel tarayıcıda aç. Giriş parolan panele kaydedilmez. Oturum çerezleri şifrelenerek sunucuya aktarılır.</p></div>
   <a class="button button-light" href="{{ url_for('main.settings') }}">Ayarlar’a dön</a>
 </header>
 <section class="card youtube-session-card" data-youtube-session data-base="{{ url_for('youtube_session.page') }}" data-csrf="{{ csrf_token() }}">
-  <div class="section-heading"><div><h2>Sunucu tarayıcısı</h2><p class="muted">Google girişini bu ekranda tamamla. Girişten sonra oturum çerezleri otomatik aktarılır ve indiricide kullanılır.</p></div><span class="tag {{ 'success' if has_cookies else '' }}" data-session-tag>{{ 'Oturum kayıtlı' if has_cookies else 'Giriş bekleniyor' }}</span></div>
+  <div class="section-heading"><div><h2>Sunucu tarayıcısı</h2><p class="muted">Google girişini bu ekranda tamamla. YouTube hesabına giriş yaptıktan sonra “Çerezleri şimdi aktar” düğmesine bir kez bas. Aktarım sekmeyi boş sayfaya alır ve çerezleri indiriciye kaydeder. YouTube çerezleri geçersizleşirse yeniden giriş yapıp bu adımı tekrarla.</p></div><span class="tag {{ 'success' if has_cookies else '' }}" data-session-tag>{{ 'Oturum kayıtlı' if has_cookies else 'Giriş bekleniyor' }}</span></div>
   <div class="session-toolbar">
     <button type="button" data-session-open>Tarayıcıyı göster</button>
     <button type="button" class="button button-light" data-session-youtube>YouTube’u aç</button>
@@ -29,5 +29,5 @@
     <img data-session-screen alt="Sunucudaki YouTube tarayıcısı" class="youtube-session-screen">
   </div>
 </section>
-<script src="{{ url_for('static', filename='js/youtube_session.js', v='1.3.0') }}" defer></script>
+<script src="{{ url_for('static', filename='js/youtube_session.js', v='1.4.11') }}" defer></script>
 {% endblock %}
