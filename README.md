@@ -1,27 +1,27 @@
 # SeloVideoManager
 
-Flask ile geli�tirilen video y�netim panelinin ba�lang�� s�r�m�.
+Flask ile geliştirilen video yönetim panelinin başlangıç sürümü.
 
-- **S�r�m:** `1.0.0` (`VERSION`)
+- **Sürüm:** `1.0.0` (`VERSION`)
 - **Desteklenen sistemler:** Debian 12 ve Debian 13
 - **Teknoloji:** Python, Flask, SQLite, Gunicorn ve Nginx
 - **Kurulum:** `install.sh`
 
-## v1.0.0 kapsam�
+## v1.0.0 kapsamı
 
-Bu ilk s�r�m kurulum ve y�netici hesab� temelini sa�lar:
+Bu ilk sürüm kurulum ve yönetici hesabı temelini sağlar:
 
-- �lk a��l��ta g�venli y�netici hesab� olu�turma
-- En az 12 karakterli parola ve CSRF korumas�
-- Oturum a�ma, oturum kapatma ve oturum korumal� ba�lang�� paneli
-- Sa�l�k kontrol�: `/health`
-- Debian 12/13 i�in systemd + Nginx kurulumu
+- İlk açılışta güvenli yönetici hesabı oluşturma
+- En az 12 karakterli parola ve CSRF koruması
+- Oturum açma, oturum kapatma ve oturum korumalı başlangıç paneli
+- Sağlık kontrolü: `/health`
+- Debian 12/13 için systemd + Nginx kurulumu
 
-Film, dizi, indirme, d�n��t�rme ve canl� yay�n mod�lleri sonraki s�r�mlerde bu temel �zerine eklenecektir.
+Film, dizi, indirme, dönüştürme ve canlı yayın modülleri sonraki sürümlerde bu temel üzerine eklenecektir.
 
-## GitHub �zerinden kurulum
+## GitHub üzerinden kurulum
 
-Bu depo private oldu�undan sunucudan klonlamak i�in GitHub'a salt okunur bir Deploy Key ekleyin. Sunucuda:
+Bu depo private olduğundan sunucudan klonlamak için GitHub'a salt okunur bir Deploy Key ekleyin. Sunucuda:
 
 ```bash
 sudo apt update
@@ -30,7 +30,7 @@ ssh-keygen -t ed25519 -C "selovideomanager-server" -f ~/.ssh/id_ed25519
 cat ~/.ssh/id_ed25519.pub
 ```
 
-GitHub deposunda **Settings  Deploy keys  Add deploy key** b�l�m�ne yaln�zca `.pub` anahtar�n� ekleyin. **Allow write access** kapal� kals�n. Sonra sunucuda:
+GitHub deposunda **Settings → Deploy keys → Add deploy key** bölümüne yalnızca `.pub` anahtarını ekleyin. **Allow write access** kapalı kalsın. Sonra sunucuda:
 
 ```bash
 ssh -T git@github.com
@@ -39,15 +39,15 @@ cd /tmp/selovideomanager
 sudo bash install.sh
 ```
 
-Kurulum Debian s�r�m�n� do�rular, gerekli paketleri y�kler, uygulamay� `/opt/selovideomanager` alt�na kopyalar ve `selovideomanager` systemd servisini olu�turur. Web aray�z� Nginx �zerinden `8091` portunda a��l�r. �lk y�netici hesab� i�in:
+Kurulum Debian sürümünü doğrular, gerekli paketleri yükler, uygulamayı `/opt/selovideomanager` altına kopyalar ve `selovideomanager` systemd servisini oluşturur. Web arayüzü Nginx üzerinden `8091` portunda açılır. İlk yönetici hesabı için:
 
 ```text
 http://SUNUCU_IP:8091/setup
 ```
 
-Sunucu g�venlik duvar�nda TCP `8091` portuna eri�im a��k olmal�d�r. Y�netici giri�ini internete a�madan �nce alan ad� ve HTTPS yap�land�r�n.
+Sunucu güvenlik duvarında TCP `8091` portuna erişim açık olmalıdır. Yönetici girişini internete açmadan önce alan adı ve HTTPS yapılandırın.
 
-## Servis komutlar�
+## Servis komutları
 
 ```bash
 sudo systemctl status selovideomanager --no-pager
@@ -56,7 +56,7 @@ sudo journalctl -u selovideomanager -f
 sudo nginx -t
 ```
 
-## Geli�tirme
+## Geliştirme
 
 ```bash
 python3 -m venv .venv
@@ -67,5 +67,4 @@ export DATABASE_PATH="$PWD/instance/app.db"
 flask --app wsgi:app run --debug
 ```
 
-�retimde `SECRET_KEY` kurulum beti�i taraf�ndan rastgele olu�turulur. Ger�ek anahtarlar� GitHub'a y�klemeyin.
-
+Üretimde `SECRET_KEY` kurulum betiği tarafından rastgele oluşturulur. Gerçek anahtarları GitHub'a yüklemeyin.
