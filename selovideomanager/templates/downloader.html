@@ -11,7 +11,8 @@
 <style>
   .download-layout{display:grid;grid-template-columns:minmax(300px,.85fr) minmax(0,1.35fr);gap:1.25rem;align-items:start}
   .download-layout>.card{min-width:0}
-  .download-form{display:grid;gap:.7rem}
+  .download-form{display:grid;grid-template-columns:minmax(0,1fr);gap:.7rem;align-items:stretch}
+  .download-form>label,.download-form>input,.download-form>select,.download-form>button{grid-column:1;grid-row:auto}
   .download-form label{font-weight:600}
   .download-form input,.download-form select{width:100%;box-sizing:border-box}
   .download-form .muted{margin:.25rem 0 0}
