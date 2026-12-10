@@ -42,11 +42,11 @@ def setup():
         password = request.form.get("password", "")
         confirmation = request.form.get("password_confirmation", "")
         if not re.fullmatch(r"[A-Za-z0-9_.-]{3,32}", username):
-            flash("Kullan�c� ad� 3-32 karakter olmal�; harf, rakam, nokta, tire ve alt �izgi kullan�n.", "error")
+            flash("Kullanıcı adı 3–32 karakter olmalı; harf, rakam, nokta, tire ve alt çizgi kullanın.", "error")
         elif len(password) < 12:
-            flash("Parola en az 12 karakter olmal�.", "error")
+            flash("Parola en az 12 karakter olmalı.", "error")
         elif password != confirmation:
-            flash("Parola tekrar� e�le�miyor.", "error")
+            flash("Parola tekrarı eşleşmiyor.", "error")
         else:
             db = get_db()
             try:
@@ -57,7 +57,7 @@ def setup():
                 db.commit()
             except Exception:
                 db.rollback()
-                flash("Y�netici olu�turulamad�. Kurulumu yeniden deneyin.", "error")
+                flash("Yönetici oluşturulamadı. Kurulumu yeniden deneyin.", "error")
             else:
                 row = db.execute(
                     "SELECT id, username FROM admin_user WHERE username = ?", (username,)
@@ -85,7 +85,7 @@ def login():
         if row and check_password_hash(row["password_hash"], password):
             login_user(AdminUser(row))
             return redirect(url_for("main.dashboard"))
-        flash("Kullan�c� ad� veya parola hatal�.", "error")
+        flash("Kullanıcı adı veya parola hatalı.", "error")
 
     return render_template("login.html")
 
@@ -110,4 +110,3 @@ def index():
 @login_required
 def dashboard():
     return render_template("dashboard.html", version=current_app.config["APP_VERSION"])
-
