@@ -2,6 +2,14 @@
 
 Flask tabanlı video yönetim paneli.
 
+## v1.4.0
+
+- İndirici iki sütunlu düzene geçti: solda kaynak ve kayıt hedefi, sağda canlı indirme kuyruğu.
+- YouTube ve doğrudan HTTP/HTTPS video bağlantıları desteklenir.
+- Film veya dizi kategorisi seçilebilir; dosya seçilen medya dizini altında saklanır.
+- Kuyruk sunucuda tek indirme işçisiyle FIFO sırada çalışır; bir iş tamamlanınca sıradaki otomatik başlar.
+- Dizi indirmeleri, seçilen dizi kategorisine göre kaydedilir ve daha sonra sezon/bölümle eşleştirilebilir.
+
 ## v1.3.0
 
 - YouTube video bağlantıları için tek aktif iş kuyruğu ve ilerleme takibi eklendi.
@@ -18,7 +26,7 @@ sudo bash /opt/selovideomanager/selovideomanager/deploy/install_youtube_session.
 
 Ardından panelde **Ayarlar → YouTube oturumu** sayfasını açın ve giriş yapın.
 
-- **Sürüm:** `1.3.0`
+- **Sürüm:** `1.4.0`
 - **Desteklenen sistemler:** Debian 12 ve Debian 13
 - **Teknoloji:** Python, Flask, SQLite, Gunicorn, Nginx ve FFmpeg
 - **Panel portu:** TCP 8091
@@ -85,9 +93,9 @@ Ardından panelde **Ayarlar → YouTube oturumu** sayfasını açın ve giriş y
 sudo apt update
 sudo apt install -y ca-certificates curl tar
 cd /tmp
-curl -fL https://github.com/kurnaz03/SeloVideoManager/archive/refs/tags/v1.3.0.tar.gz -o SeloVideoManager-v1.3.0.tar.gz
-tar -xzf SeloVideoManager-v1.3.0.tar.gz
-cd SeloVideoManager-1.3.0
+curl -fL https://github.com/kurnaz03/SeloVideoManager/archive/refs/tags/v1.4.0.tar.gz -o SeloVideoManager-v1.4.0.tar.gz
+tar -xzf SeloVideoManager-v1.4.0.tar.gz
+cd SeloVideoManager-1.4.0
 sudo bash install.sh
 ```
 
@@ -95,7 +103,7 @@ Kurulum `/opt/selovideomanager` altında uygulamayı, systemd servisini, Nginx'i
 
 ## Mevcut sunucuyu güncelleme
 
-Panelde **Güncellemeler** sayfasından v1.3.0 sürümünü yükleyin. Güncelleme mevcut uygulama veritabanını, `.env` dosyasını ve medya dosyalarını korur.
+Panelde **Güncellemeler** sayfasından v1.4.0 sürümünü yükleyin. Güncelleme mevcut uygulama veritabanını, `.env` dosyasını ve medya dosyalarını korur.
 
 ## Servis komutları
 
