@@ -330,14 +330,16 @@ def servers():
             domain = domain.encode("idna").decode("ascii").lower()
         except UnicodeError:
             domain = ""
-        if not helper_ready:
-            flash("HTTPS yardımcı servisi kurulu değil. PuTTY'deki tek seferlik komutu çalıştırın.", "error")
+        if status and status.get("stage") in {"validating", "issuing", "configuring", "restarting"}:
+            flash("HTTPS kurulumu zaten devam ediyor.", "info")
+        elif not helper_ready:
+            flash("HTTPS yardımcısı kurulu değil. PuTTY'deki tek seferlik komutu çalıştırın.", "error")
         elif not dns_ready:
             flash("Önce DNS kaydını bu sunucuya yönlendirin ve TCP 80/443 erişimini doğrulayın.", "error")
         elif not terms_accepted:
             flash("Sertifika isteği icin Let's Encrypt kullanım koşullarını kabul edin.", "error")
         elif not DOMAIN_PATTERN.fullmatch(domain):
-            flash("Geçerli bir alan adi girin; http://, port veya yol eklemeyin.", "error")
+            flash("Geçerli bir alan adı girin; http://, port veya yol eklemeyin.", "error")
         else:
             payload = json.dumps(
                 {"domain": domain, "requested_at": int(time.time())},
@@ -347,7 +349,7 @@ def servers():
             temp_path.write_text(payload, encoding="utf-8")
             os.chmod(temp_path, 0o640)
             os.replace(temp_path, HTTPS_REQUEST_PATH)
-            flash("HTTPS istegi sıraya alındı. Kurulum aşamalarını bu sayfada izleyebilirsiniz.", "info")
+            flash("HTTPS isteği sıraya alındı. Kurulum aşamalarını bu sayfada izleyebilirsiniz.", "info")
             return redirect(url_for("main.servers"))
 
     data_dir = Path(current_app.config["DATABASE_PATH"]).resolve().parent
