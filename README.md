@@ -10,20 +10,19 @@ Flask tabanlı video yönetim paneli.
 ## v1.2.4
 
 - Dizi detay sayfasından dizinin kategorisi değiştirilebilir veya dizi silinebilir.
-- Dizi silindiğinde yalnızca ona bağlı sezon kayıtları da kaldırılır.
+- Dizi silindiğinde o diziye bağlı sezon kayıtları da kaldırılır; diğer diziler korunur.
 - Silme işlemi onay penceresiyle korunur.
 
-## v1.2.4
+## v1.2.3
 
 - Dizi kategori sayfasına görünür **Dizi ekle** düğmesi eklendi.
-- Dizi adı yazarken TMDB önerileri listelenir; seçilen dizi ve TMDB’de bulunan sezonlar eklenir.
-- Dizi detay sayfasından sezonlar elle oluşturulabilir.
+- Dizi adı yazarken TMDB önerileri listelenir; seçilen dizi düğmesiyle kayıt yapılır.
+- TMDB’de bulunan sezonlar dizi eklenirken otomatik alınır.
 
 ## v1.2.2
 
-- Dizi arama alanında TMDB önerileri yazarken anlık görünür.
-- TMDB’den gelen sezon bilgileri diziyle birlikte kaydedilir.
-- Dizi detay sayfasından sezon adı, numarası, bölüm sayısı, yayın tarihi ve açıklaması elle eklenebilir.
+- Dizi detay sayfasından sezonlar elle oluşturulabilir.
+- Sezon adı, numarası, bölüm sayısı, yayın tarihi ve açıklaması kaydedilebilir.
 - Dizi ve sezon oluşturma ekranları mobil ve tablet kullanımına uyumludur.
 
 ## v1.2.0
@@ -50,7 +49,7 @@ sudo apt install -y ca-certificates curl tar
 cd /tmp
 curl -fL https://github.com/kurnaz03/SeloVideoManager/archive/refs/tags/v1.2.4.tar.gz -o SeloVideoManager-v1.2.4.tar.gz
 tar -xzf SeloVideoManager-v1.2.4.tar.gz
-cd SeloVideoManager-1.2.3
+cd SeloVideoManager-1.2.4
 sudo bash install.sh
 ```
 
