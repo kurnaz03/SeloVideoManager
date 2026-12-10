@@ -426,8 +426,10 @@ def season_detail(series_id, season_id):
                     continue
                 available_episodes.append({
                     "number": number,
+                    "id": episode.get("id"),
                     "name": episode.get("name") or "",
                     "air_date": episode.get("air_date") or "",
+                    "still_path": episode.get("still_path") or "",
                 })
         except (TMDBError, TypeError, ValueError) as error:
             episode_error = str(error) if isinstance(error, TMDBError) else "TMDB bölüm önerileri okunamadı."
