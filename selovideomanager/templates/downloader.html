@@ -4,7 +4,7 @@
 <header class="page-intro">
   <div>
     <h1>İndirici</h1>
-    <p>YouTube veya doğrudan video bağlantısını seç, kaydedileceği film ya da dizi kategorisini belirle.</p>
+    <p>İndirme kaynağını ve hedefi seç. Dizi indirmelerinde kategori, dizi ve sezonu belirle.</p>
   </div>
 </header>
 
@@ -17,7 +17,8 @@
   .download-form input,.download-form select{width:100%;box-sizing:border-box}
   .download-form .muted{margin:.25rem 0 0}
   .download-form [hidden]{display:none!important}
-  .download-episode-fields{display:grid;gap:.45rem}
+  .download-episode-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:.45rem}
+  .download-form .download-episode-fields label,.download-form .download-episode-fields input{grid-column:1;grid-row:auto}
   .download-episode-fields .muted{margin:0}
   .download-queue-card .table-wrap{overflow:auto}
   .download-queue-card .data-table{min-width:760px}
@@ -99,7 +100,7 @@
       </div>
 
       <button type="submit">Kuyruğa ekle</button>
-      <p class="muted">Sunucu aynı anda tek dosya indirir ve indirme bitince sıradaki işe geçer. Dizi hedefindeki dosyalar seçilen dizi kategorisi altında saklanır; ilgili sezon ve bölüme daha sonra eklenebilir.</p>
+      <p class="muted">Sunucu aynı anda tek dosya indirir. Dizi indirmesi tamamlanınca bölüm, seçilen sezonun listesine otomatik eklenir.</p>
       <div data-download-message class="notice" role="status" hidden></div>
     </form>
   </section>
@@ -117,5 +118,5 @@
     </div>
   </section>
 </div>
-<script src="{{ url_for('static', filename='js/downloader.js', v='1.4.2') }}" defer></script>
+<script src="{{ url_for('static', filename='js/downloader.js', v='1.4.4') }}" defer></script>
 {% endblock %}
