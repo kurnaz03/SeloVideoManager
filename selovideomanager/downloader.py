@@ -380,9 +380,9 @@ def _run_job(app, row):
             output_template = str(target_dir / f"%(title).180B [%(id)s] [job{job_id}].%(ext)s")
             format_value = {
                 "best": "bv*+ba/b",
-                "1080": "bv*[height<=1080]+ba/b[height<=1080]",
-                "720": "bv*[height<=720]+ba/b[height<=720]",
-                "480": "bv*[height<=480]+ba/b[height<=480]",
+                "1080": "bv*[width=1920][height=1080]+ba/b[width=1920][height=1080]/bv*[width<=1920][height<=1080]+ba/b[width<=1920][height<=1080]",
+                "720": "bv*[width=1280][height=720]+ba/b[width=1280][height=720]/bv*[width<=1280][height<=720]+ba/b[width<=1280][height<=720]",
+                "480": "bv*[width<=854][height<=480]+ba/b[width<=854][height<=480]",
             }[quality]
             command = [
                 sys.executable, "-m", "yt_dlp", "--no-playlist", "--newline",
