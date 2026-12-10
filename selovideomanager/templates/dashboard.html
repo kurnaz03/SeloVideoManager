@@ -1,18 +1,17 @@
 {% extends "base.html" %}
-{% block title %}Panel � SeloVideoManager{% endblock %}
+{% block title %}Panel · SeloVideoManager{% endblock %}
 {% block content %}
 <header class="top">
-  <div><h1>SeloVideoManager</h1><span class="tag">Y�netim paneli � v{{ version }}</span></div>
-  <form method="post" action="{{ url_for('main.logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit">��k�� yap</button></form>
+  <div><h1>SeloVideoManager</h1><span class="tag">Yönetim paneli · v{{ version }}</span></div>
+  <form method="post" action="{{ url_for('main.logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit">Çıkış yap</button></form>
 </header>
 <section class="card">
-  <h2>Ho� geldiniz, {{ current_user.username }}</h2>
-  <p class="muted">v1.0.0 temel s�r�m� �al���yor. Film ve yay�n y�netimi mod�lleri sonraki geli�tirme ad�mlar�nda eklenecek.</p>
+  <h2>Hoş geldiniz, {{ current_user.username }}</h2>
+  <p class="muted">v1.0.0 temel sürümü çalışıyor. Film ve yayın yönetimi modülleri sonraki geliştirme adımlarında eklenecek.</p>
   <div class="grid">
-    <div class="tile"><strong>Uygulama durumu</strong>�al���yor</div>
-    <div class="tile"><strong>S�r�m</strong>{{ version }}</div>
-    <div class="tile"><strong>Depolama</strong>Hen�z yap�land�r�lmad�</div>
+    <div class="tile"><strong>Uygulama durumu</strong>Çalışıyor</div>
+    <div class="tile"><strong>Sürüm</strong>{{ version }}</div>
+    <div class="tile"><strong>Depolama</strong>Henüz yapılandırılmadı</div>
   </div>
 </section>
 {% endblock %}
-
