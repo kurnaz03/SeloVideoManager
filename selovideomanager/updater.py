@@ -160,6 +160,38 @@ def atomic_write(path, content):
     os.replace(temp, path)
 
 
+
+def install_deno(project_dir):
+    """Install Deno in the app-owned directory so yt-dlp can run YouTube EJS."""
+    destination = project_dir / ".local" / "bin" / "deno"
+    if destination.is_file() and os.access(destination, os.X_OK):
+        return destination
+
+    request = Request(
+        "https://deno.land/install.sh",
+        headers={"User-Agent": "SeloVideoManager-Updater"},
+    )
+    with urlopen(request, timeout=30) as response:
+        script = response.read(512 * 1024 + 1)
+    if not script or len(script) > 512 * 1024:
+        raise RuntimeError("Deno kurulum betiği alınamadı.")
+
+    environment = os.environ.copy()
+    environment["DENO_INSTALL"] = str(project_dir / ".local")
+    result = subprocess.run(
+        ["sh", "-s"],
+        input=script,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        timeout=300,
+        env=environment,
+    )
+    if result.returncode or not destination.is_file():
+        details = result.stdout.decode("utf-8", errors="replace")[-1200:]
+        raise RuntimeError("Deno JavaScript çalışma zamanı kurulamadı. " + details)
+    destination.chmod(0o750)
+    return destination
+
 def main():
     if len(sys.argv) != 2 or not sys.argv[1].isdigit():
         raise SystemExit("Gunicorn master PID eksik.")
@@ -221,6 +253,9 @@ def main():
             )
             if result.returncode:
                 raise RuntimeError("Python paketleri kurulamadı; önceki sürüm geri yükleniyor.")
+
+            write_status(status_path, "installing", "Deno JavaScript çalışma zamanı kuruluyor.", version)
+            install_deno(project_dir)
 
             write_status(status_path, "restarting", "Servis yeni sürümle yeniden başlatılıyor.", version)
             stop_gunicorn(master_pid, project_dir)
