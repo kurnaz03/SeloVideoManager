@@ -53,6 +53,10 @@ def init_db(app):
             ("source_type", "TEXT NOT NULL DEFAULT 'youtube'"),
             ("target_type", "TEXT NOT NULL DEFAULT 'movie'"),
             ("category_id", "INTEGER"),
+            ("series_id", "INTEGER"),
+            ("season_id", "INTEGER"),
+            ("episode_number", "INTEGER"),
+            ("episode_name", "TEXT NOT NULL DEFAULT ''"),
         ):
             if name not in columns:
                 db.execute(f"ALTER TABLE download_job ADD COLUMN {name} {declaration}")
@@ -122,9 +126,24 @@ def _target_directory(row):
         db = get_db()
         target_type = row["target_type"] if row["target_type"] in TARGET_TYPES else "movie"
         root = _media_root()
-        # Keep v1.3.0 jobs queued before the category selectors were added.
+        # Preserve paths for jobs created by older releases.
         if not row["category_id"]:
             return root / "YouTube Downloads"
+        if target_type == "series" and row["series_id"] and row["season_id"]:
+            target = db.execute(
+                """SELECT c.name AS category_name, s.name AS series_name, se.name AS season_name
+                   FROM series_category c
+                   JOIN tv_series s ON s.category_id = c.id
+                   JOIN series_season se ON se.series_id = s.id
+                   WHERE c.id = ? AND s.id = ? AND se.id = ?""",
+                (row["category_id"], row["series_id"], row["season_id"]),
+            ).fetchone()
+            if not target:
+                raise ValueError("Seçilen dizi veya sezon artık mevcut değil.")
+            return (
+                root / "Diziler" / _safe_component(target["category_name"])
+                / _safe_component(target["series_name"]) / _safe_component(target["season_name"])
+            )
         table = "series_category" if target_type == "series" else "movie_category"
         category = db.execute(
             f"SELECT name FROM {table} WHERE id = ?", (row["category_id"],)
@@ -254,6 +273,56 @@ def _register_media_file(app, row, path):
         db.commit()
 
 
+def _register_series_episode(row, path):
+    if row["target_type"] != "series" or not row["series_id"] or not row["season_id"]:
+        return
+    with current_app.app_context():
+        db = get_db()
+        target = db.execute(
+            """SELECT se.id, s.id AS series_id
+               FROM series_season se
+               JOIN tv_series s ON s.id = se.series_id
+               WHERE s.id = ? AND s.category_id = ? AND se.id = ?""",
+            (row["series_id"], row["category_id"], row["season_id"]),
+        ).fetchone()
+        if not target:
+            raise ValueError("Seçilen dizi veya sezon artık mevcut değil.")
+
+        root = _media_root().resolve()
+        resolved = path.resolve(strict=True)
+        if not resolved.is_relative_to(root) or not resolved.is_file():
+            raise ValueError("İndirilen bölüm dosyası medya klasörünün dışında.")
+        relative_path = resolved.relative_to(root).as_posix()
+        stat = resolved.stat()
+        technical = {}
+        try:
+            from .series import _probe_episode_file
+            technical = _probe_episode_file(resolved)
+        except Exception as error:
+            current_app.logger.warning(
+                "Could not read technical metadata for downloaded episode %s: %s",
+                resolved, error,
+            )
+
+        db.execute(
+            """INSERT INTO series_episode
+               (series_id, season_id, episode_number, name, relative_path, file_size,
+                duration_seconds, width, height, video_bitrate, audio_bitrate,
+                video_codec, audio_codec, container)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                row["series_id"], row["season_id"], row["episode_number"],
+                row["episode_name"] or f"Bölüm {row['episode_number']}",
+                relative_path, stat.st_size, technical.get("duration_seconds"),
+                technical.get("width"), technical.get("height"),
+                technical.get("video_bitrate"), technical.get("audio_bitrate"),
+                technical.get("video_codec") or "", technical.get("audio_codec") or "",
+                resolved.suffix.lower().lstrip("."),
+            ),
+        )
+        db.commit()
+
+
 def _update(app, job_id, **values):
     allowed = {"status", "progress", "file_path", "error"}
     values = {key: value for key, value in values.items() if key in allowed}
@@ -342,6 +411,7 @@ def _run_job(app, row):
             destination = Path(result_path)
 
         _register_media_file(app, row, destination)
+        _register_series_episode(row, destination)
         _update(app, job_id, status="completed", progress=100, file_path=str(destination), error="")
     except Exception as error:
         app.logger.exception("Download job %s failed.", job_id)
@@ -426,6 +496,49 @@ def page():
     )
 
 
+@bp.get("/series-options")
+@login_required
+def series_options():
+    try:
+        category_id = int(request.args.get("category_id", ""))
+    except (TypeError, ValueError):
+        return jsonify(error="Dizi kategorisini seçin."), 400
+    db = get_db()
+    if not db.execute("SELECT 1 FROM series_category WHERE id = ?", (category_id,)).fetchone():
+        return jsonify(error="Dizi kategorisi bulunamadı."), 404
+
+    raw_series_id = request.args.get("series_id")
+    if raw_series_id is None:
+        rows = db.execute(
+            "SELECT id, name FROM tv_series WHERE category_id = ? ORDER BY name COLLATE NOCASE",
+            (category_id,),
+        ).fetchall()
+        return jsonify(series=[{"id": row["id"], "name": row["name"]} for row in rows])
+
+    try:
+        series_id = int(raw_series_id)
+    except (TypeError, ValueError):
+        return jsonify(error="Dizi seçimi geçersiz."), 400
+    if not db.execute(
+        "SELECT 1 FROM tv_series WHERE id = ? AND category_id = ?", (series_id, category_id)
+    ).fetchone():
+        return jsonify(error="Seçilen dizi bu kategoriye ait değil."), 404
+    rows = db.execute(
+        """SELECT se.id, se.name, se.season_number,
+                  COALESCE(MAX(ep.episode_number), 0) + 1 AS next_episode_number
+           FROM series_season se
+           LEFT JOIN series_episode ep ON ep.season_id = se.id
+           WHERE se.series_id = ?
+           GROUP BY se.id
+           ORDER BY se.season_number""",
+        (series_id,),
+    ).fetchall()
+    return jsonify(seasons=[{
+        "id": row["id"], "name": row["name"], "season_number": row["season_number"],
+        "next_episode_number": row["next_episode_number"],
+    } for row in rows])
+
+
 @bp.post("/jobs")
 @login_required
 def create_job():
@@ -455,19 +568,57 @@ def create_job():
         return jsonify(error="Geçerli bir HTTP veya HTTPS doğrudan video bağlantısı girin."), 400
 
     table = "series_category" if target_type == "series" else "movie_category"
-    if not get_db().execute(f"SELECT 1 FROM {table} WHERE id = ?", (category_id,)).fetchone():
+    db = get_db()
+    if not db.execute(f"SELECT 1 FROM {table} WHERE id = ?", (category_id,)).fetchone():
         return jsonify(error="Seçilen kategori bulunamadı."), 400
 
-    db = get_db()
+    series_id = season_id = episode_number = None
+    episode_name = ""
+    if target_type == "series":
+        try:
+            series_id = int(data.get("series_id"))
+            season_id = int(data.get("season_id"))
+            episode_number = int(data.get("episode_number"))
+        except (TypeError, ValueError):
+            return jsonify(error="Dizi, sezon ve bölüm numarasını seçin."), 400
+        episode_name = data.get("episode_name", "")
+        episode_name = episode_name.strip() if isinstance(episode_name, str) else ""
+        if episode_number < 1 or episode_number > 10000:
+            return jsonify(error="Bölüm numarası 1 ile 10000 arasında olmalıdır."), 400
+        if not episode_name:
+            episode_name = f"Bölüm {episode_number:02d}"
+        if len(episode_name) > 250:
+            return jsonify(error="Bölüm adı en fazla 250 karakter olabilir."), 400
+        if not db.execute(
+            """SELECT 1 FROM tv_series s JOIN series_season se ON se.series_id = s.id
+               WHERE s.id = ? AND s.category_id = ? AND se.id = ?""",
+            (series_id, category_id, season_id),
+        ).fetchone():
+            return jsonify(error="Seçilen dizi veya sezon bu kategoriye ait değil."), 400
+        duplicate = db.execute(
+            "SELECT 1 FROM series_episode WHERE season_id = ? AND episode_number = ?",
+            (season_id, episode_number),
+        ).fetchone()
+        queued_duplicate = db.execute(
+            """SELECT 1 FROM download_job
+               WHERE season_id = ? AND episode_number = ? AND status IN ('queued', 'downloading')""",
+            (season_id, episode_number),
+        ).fetchone()
+        if duplicate or queued_duplicate:
+            return jsonify(error="Bu bölüm numarası bu sezonda zaten kayıtlı veya kuyrukta."), 409
+
     count = db.execute(
         "SELECT COUNT(*) FROM download_job WHERE status IN ('queued', 'downloading')"
     ).fetchone()[0]
     if count >= 50:
         return jsonify(error="İndirme kuyruğu dolu. Önce mevcut indirmelerin tamamlanmasını bekleyin."), 429
     cursor = db.execute(
-        """INSERT INTO download_job (url, quality, source_type, target_type, category_id)
-           VALUES (?, ?, ?, ?, ?)""",
-        (url, quality, source_type, target_type, category_id),
+        """INSERT INTO download_job
+           (url, quality, source_type, target_type, category_id, series_id, season_id,
+            episode_number, episode_name)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (url, quality, source_type, target_type, category_id, series_id, season_id,
+         episode_number, episode_name),
     )
     db.commit()
     ensure_worker(current_app._get_current_object())
@@ -483,7 +634,9 @@ def jobs():
                   CASE WHEN j.target_type = 'series'
                        THEN (SELECT name FROM series_category WHERE id = j.category_id)
                        ELSE (SELECT name FROM movie_category WHERE id = j.category_id)
-                  END AS category_name
+                  END AS category_name,
+                  (SELECT name FROM tv_series WHERE id = j.series_id) AS series_name,
+                  (SELECT name FROM series_season WHERE id = j.season_id) AS season_name
            FROM download_job j
            ORDER BY CASE j.status WHEN 'downloading' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,
                     CASE WHEN j.status IN ('downloading', 'queued') THEN j.id END ASC,
@@ -494,6 +647,8 @@ def jobs():
         "id": row["id"], "url": row["url"], "quality": row["quality"],
         "source_type": row["source_type"], "target_type": row["target_type"],
         "category_name": row["category_name"] or "",
+        "series_name": row["series_name"] or "", "season_name": row["season_name"] or "",
+        "episode_number": row["episode_number"], "episode_name": row["episode_name"] or "",
         "status": row["status"], "progress": row["progress"],
         "file_name": Path(row["file_path"]).name if row["file_path"] else "",
         "error": row["error"], "created_at": row["created_at"],
