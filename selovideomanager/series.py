@@ -1,9 +1,14 @@
+import json
+import shutil
 import sqlite3
+import subprocess
+from pathlib import Path
 
-from flask import Blueprint, flash, jsonify, redirect, render_template, request, url_for
+from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, send_file, url_for
 from flask_login import login_required
 
 from . import get_db
+from .movies import VIDEO_EXTENSIONS, _human_duration, _human_size, _media_root, _start_scan_if_due
 from .tmdb import TMDBError, get_tmdb_api_key, tmdb_request
 
 
@@ -301,6 +306,71 @@ def delete_season(series_id, season_id):
         flash(f"“{season['name']}” sezonu silindi.", "success")
     return redirect(url_for("series.detail", series_id=series_id))
 
+def _safe_media_file(relative_path):
+    root = _media_root()
+    try:
+        root = root.resolve(strict=True)
+        target = (root / relative_path).resolve(strict=True)
+    except (OSError, TypeError):
+        return None
+    if not target.is_relative_to(root) or not target.is_file() or target.suffix.lower() not in VIDEO_EXTENSIONS:
+        return None
+    return target
+
+
+def _probe_episode_file(path):
+    if not shutil.which("ffprobe"):
+        raise RuntimeError("ffprobe kurulu değil; dosya teknik bilgileri okunamıyor.")
+    result = subprocess.run(
+        [
+            "ffprobe", "-v", "error", "-show_entries",
+            "format=duration:stream=codec_type,codec_name,width,height,bit_rate",
+            "-of", "json", str(path),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=40,
+    )
+    if result.returncode != 0:
+        details = result.stderr.strip().splitlines()
+        raise ValueError(details[-1][:250] if details else "Video dosyası okunamadı.")
+    payload = json.loads(result.stdout)
+    streams = payload.get("streams", [])
+    video = max(
+        (item for item in streams if item.get("codec_type") == "video"),
+        key=lambda item: (item.get("width") or 0) * (item.get("height") or 0),
+        default={},
+    )
+    audio = next((item for item in streams if item.get("codec_type") == "audio"), {})
+    def bitrate(stream):
+        try:
+            return int(stream["bit_rate"]) if stream.get("bit_rate") else None
+        except (TypeError, ValueError):
+            return None
+    try:
+        duration = float(payload.get("format", {}).get("duration"))
+    except (TypeError, ValueError):
+        duration = None
+    return {
+        "duration_seconds": duration,
+        "width": int(video["width"]) if video.get("width") else None,
+        "height": int(video["height"]) if video.get("height") else None,
+        "video_bitrate": bitrate(video),
+        "audio_bitrate": bitrate(audio),
+        "video_codec": (video.get("codec_name") or "")[:40],
+        "audio_codec": (audio.get("codec_name") or "")[:40],
+    }
+
+
+def _bitrate_label(value):
+    if not value:
+        return "—"
+    if value >= 1_000_000:
+        return f"{value / 1_000_000:.1f} Mbps"
+    return f"{round(value / 1000)} Kbps"
+
+
 @bp.get("/<int:series_id>/seasons/<int:season_id>")
 @login_required
 def season_detail(series_id, season_id):
@@ -316,35 +386,184 @@ def season_detail(series_id, season_id):
         flash("Bu diziye ait sezon bulunamadı.", "error")
         return redirect(url_for("series.detail", series_id=series_id))
 
+    scan_status = _start_scan_if_due(_media_root(), current_app.config["DATABASE_PATH"])
     episodes = []
+    for row in db.execute(
+        "SELECT * FROM series_episode WHERE season_id = ? ORDER BY episode_number",
+        (season_id,),
+    ).fetchall():
+        item = dict(row)
+        item["size_label"] = _human_size(item["file_size"])
+        item["duration_label"] = _human_duration(item["duration_seconds"])
+        item["resolution_label"] = (
+            f"{item['width']} × {item['height']}" if item["width"] and item["height"] else "—"
+        )
+        item["video_bitrate_label"] = _bitrate_label(item["video_bitrate"])
+        item["audio_bitrate_label"] = _bitrate_label(item["audio_bitrate"])
+        item["file_exists"] = _safe_media_file(item["relative_path"]) is not None
+        episodes.append(item)
+
+    media_files = db.execute(
+        """SELECT m.id, m.title, m.relative_path, m.file_size, m.container
+           FROM movie m
+           WHERE m.present = 1
+             AND NOT EXISTS (SELECT 1 FROM series_episode ep WHERE ep.relative_path = m.relative_path)
+           ORDER BY m.title COLLATE NOCASE, m.relative_path"""
+    ).fetchall()
+
+    added_numbers = {item["episode_number"] for item in episodes}
+    available_episodes = []
     episode_error = ""
-    if not get_tmdb_api_key():
-        episode_error = "Bölüm listesini göstermek için Ayarlar sayfasına TMDB API anahtarını kaydedin."
-    else:
+    if get_tmdb_api_key():
         try:
             payload = tmdb_request(
                 f"tv/{season['tmdb_id']}/season/{season['season_number']}",
                 {"language": "tr-TR"},
             )
             for episode in payload.get("episodes", []):
-                episode_number = int(episode.get("episode_number") or 0)
-                runtime = episode.get("runtime")
-                episodes.append({
-                    **episode,
-                    "code": f"S{int(season['season_number']):02d}E{episode_number:02d}",
-                    "still_url": _image_url(episode.get("still_path"), "w300"),
-                    "runtime_label": f"{runtime} dk" if runtime else "—",
+                number = int(episode.get("episode_number") or 0)
+                if number in added_numbers:
+                    continue
+                available_episodes.append({
+                    "number": number,
+                    "name": episode.get("name") or "",
+                    "air_date": episode.get("air_date") or "",
                 })
         except (TMDBError, TypeError, ValueError) as error:
-            episode_error = str(error) if isinstance(error, TMDBError) else "TMDB bölüm bilgileri okunamadı."
+            episode_error = str(error) if isinstance(error, TMDBError) else "TMDB bölüm önerileri okunamadı."
+    else:
+        episode_error = "TMDB önerileri için Ayarlar sayfasına API anahtarı ekleyin; numara ve ad elle girilebilir."
+
+    files = []
+    for media in media_files:
+        item = dict(media)
+        item["size_label"] = _human_size(item["file_size"])
+        files.append(item)
 
     return render_template(
         "series_season.html",
         series=season,
         season=season,
         episodes=episodes,
+        available_episodes=available_episodes,
         episode_error=episode_error,
+        media_files=files,
+        scan_status=scan_status,
     )
+
+
+@bp.post("/<int:series_id>/seasons/<int:season_id>/episodes")
+@login_required
+def add_episode(series_id, season_id):
+    db = get_db()
+    season = db.execute(
+        """SELECT se.*, s.tmdb_id, s.name AS series_name
+           FROM series_season se
+           JOIN tv_series s ON s.id = se.series_id
+           WHERE se.id = ? AND se.series_id = ?""",
+        (season_id, series_id),
+    ).fetchone()
+    if not season:
+        flash("Bu diziye ait sezon bulunamadı.", "error")
+        return redirect(url_for("series.detail", series_id=series_id))
+
+    try:
+        episode_number = int(request.form.get("episode_number", ""))
+        media_id = int(request.form.get("media_id", ""))
+    except ValueError:
+        flash("Bölüm numarası ve medya dosyası seçilmelidir.", "error")
+        return redirect(url_for("series.season_detail", series_id=series_id, season_id=season_id))
+
+    name = request.form.get("name", "").strip()
+    air_date = request.form.get("air_date", "").strip()
+    if episode_number < 1 or episode_number > 10000:
+        flash("Bölüm numarası 1 ile 10000 arasında olmalıdır.", "error")
+        return redirect(url_for("series.season_detail", series_id=series_id, season_id=season_id))
+    if not name or len(name) > 250:
+        flash("Bölüm adı 1–250 karakter olmalıdır.", "error")
+        return redirect(url_for("series.season_detail", series_id=series_id, season_id=season_id))
+    if air_date and (len(air_date) != 10 or air_date[4:5] != "-" or air_date[7:8] != "-"):
+        flash("Yayın tarihi YYYY-AA-GG biçiminde olmalıdır.", "error")
+        return redirect(url_for("series.season_detail", series_id=series_id, season_id=season_id))
+
+    media = db.execute(
+        "SELECT id, relative_path FROM movie WHERE id = ? AND present = 1",
+        (media_id,),
+    ).fetchone()
+    if not media:
+        flash("Seçilen video medya kütüphanesinde bulunamadı.", "error")
+        return redirect(url_for("series.season_detail", series_id=series_id, season_id=season_id))
+    path = _safe_media_file(media["relative_path"])
+    if path is None:
+        flash("Video dosyası bulunamadı veya medya klasörünün dışına çıkıyor.", "error")
+        return redirect(url_for("series.season_detail", series_id=series_id, season_id=season_id))
+
+    try:
+        technical = _probe_episode_file(path)
+        stat = path.stat()
+        tmdb_episode_id = request.form.get("tmdb_episode_id", "").strip()
+        try:
+            tmdb_episode_id = int(tmdb_episode_id) if tmdb_episode_id else None
+        except ValueError:
+            tmdb_episode_id = None
+        db.execute(
+            """INSERT INTO series_episode
+               (series_id, season_id, tmdb_episode_id, episode_number, name, air_date, relative_path,
+                file_size, duration_seconds, width, height, video_bitrate, audio_bitrate,
+                video_codec, audio_codec, container)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                series_id, season_id, tmdb_episode_id, episode_number, name, air_date,
+                media["relative_path"], stat.st_size, technical["duration_seconds"],
+                technical["width"], technical["height"], technical["video_bitrate"],
+                technical["audio_bitrate"], technical["video_codec"], technical["audio_codec"],
+                path.suffix.lower().lstrip("."),
+            ),
+        )
+        db.commit()
+        flash(f"“{name}” bölümü sezona eklendi.", "success")
+    except sqlite3.IntegrityError:
+        db.rollback()
+        flash("Bu bölüm numarası veya video dosyası daha önce eklenmiş.", "error")
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as error:
+        db.rollback()
+        flash(f"Bölüm eklenemedi: {str(error)[:250]}", "error")
+    return redirect(url_for("series.season_detail", series_id=series_id, season_id=season_id))
+
+
+@bp.post("/<int:series_id>/seasons/<int:season_id>/episodes/<int:episode_id>/delete")
+@login_required
+def delete_episode(series_id, season_id, episode_id):
+    db = get_db()
+    episode = db.execute(
+        """SELECT name FROM series_episode
+           WHERE id = ? AND series_id = ? AND season_id = ?""",
+        (episode_id, series_id, season_id),
+    ).fetchone()
+    if not episode:
+        flash("Bölüm kaydı bulunamadı.", "error")
+    else:
+        db.execute("DELETE FROM series_episode WHERE id = ?", (episode_id,))
+        db.commit()
+        flash(f"“{episode['name']}” listeden kaldırıldı. Video dosyası korunuyor.", "success")
+    return redirect(url_for("series.season_detail", series_id=series_id, season_id=season_id))
+
+
+@bp.get("/episodes/<int:episode_id>/play")
+@login_required
+def play_episode(episode_id):
+    episode = get_db().execute(
+        "SELECT relative_path, name FROM series_episode WHERE id = ?",
+        (episode_id,),
+    ).fetchone()
+    if not episode:
+        flash("Bölüm kaydı bulunamadı.", "error")
+        return redirect(url_for("series.categories"))
+    path = _safe_media_file(episode["relative_path"])
+    if path is None:
+        flash("Bölümün video dosyası medya klasöründe bulunamadı.", "error")
+        return redirect(request.referrer or url_for("series.categories"))
+    return send_file(path, conditional=True, as_attachment=False, download_name=path.name)
 
 
 @bp.post("/<int:series_id>/category")
@@ -410,7 +629,12 @@ def detail(series_id):
         flash("Dizi bulunamadı.", "error")
         return redirect(url_for("series.categories"))
     seasons = db.execute(
-        "SELECT * FROM series_season WHERE series_id = ? ORDER BY season_number",
+        """SELECT se.*, COUNT(ep.id) AS added_episode_count
+           FROM series_season se
+           LEFT JOIN series_episode ep ON ep.season_id = se.id
+           WHERE se.series_id = ?
+           GROUP BY se.id
+           ORDER BY se.season_number""",
         (series_id,),
     ).fetchall()
     categories = db.execute("SELECT id, name FROM series_category ORDER BY name COLLATE NOCASE").fetchall()
