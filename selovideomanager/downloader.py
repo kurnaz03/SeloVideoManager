@@ -92,7 +92,8 @@ def _run_job(app, row):
     try:
         from .youtube_session import get_saved_cookie_text
 
-        cookies = get_saved_cookie_text()
+        with app.app_context():
+            cookies = get_saved_cookie_text()
         if cookies:
             import tempfile
             handle = tempfile.NamedTemporaryFile(
