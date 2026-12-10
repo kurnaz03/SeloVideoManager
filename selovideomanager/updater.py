@@ -117,9 +117,13 @@ def extract_release(archive_path, destination, expected_version):
 
 def stop_gunicorn(master_pid, project_dir):
     try:
-        os.kill(master_pid, signal.SIGKILL)
-        return
-    except ProcessLookupError:
+        proc = Path("/proc") / str(master_pid)
+        command = (proc / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="ignore")
+        cwd = Path(os.readlink(proc / "cwd")).resolve()
+        if "gunicorn" in command and "worker" not in command and cwd == project_dir.resolve():
+            os.kill(master_pid, signal.SIGKILL)
+            return
+    except (OSError, PermissionError, ValueError):
         pass
     # Rollback path: locate this app's Gunicorn master after a failed restart.
     for entry in Path("/proc").iterdir():
@@ -172,7 +176,7 @@ def main():
         except BlockingIOError:
             return
 
-        temp_dir = Path(tempfile.mkdtemp(prefix="selovideomanager-update-", dir=project_dir.parent))
+        temp_dir = Path(tempfile.mkdtemp(prefix=".update-", dir=project_dir))
         backup_dir = data_dir / "update-backup"
         replaced = False
         try:
