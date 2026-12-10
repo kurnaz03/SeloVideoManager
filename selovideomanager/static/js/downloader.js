@@ -7,6 +7,12 @@
   const qualityField = document.querySelector("[data-quality-field]");
   const qualitySelect = document.querySelector("#download-quality");
   const categoryBlocks = [...document.querySelectorAll("[data-category-for]")];
+  const seriesCategory = document.querySelector("#series-category");
+  const seriesSelect = document.querySelector("[data-series-select]");
+  const seasonSelect = document.querySelector("[data-season-select]");
+  const episodeFields = document.querySelector("[data-episode-fields]");
+  const episodeNumber = document.querySelector("[data-episode-number]");
+  const episodeName = document.querySelector("[data-episode-name]");
   const csrf = form.dataset.csrf || "";
   const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -20,15 +26,82 @@
   function updateFormOptions() {
     const source = sourceSelect.value;
     const target = targetSelect.value;
+    const seriesTarget = target === "series";
     qualityField.hidden = source !== "youtube";
     qualitySelect.disabled = source !== "youtube";
     for (const block of categoryBlocks) {
       const visible = block.dataset.categoryFor === target;
       block.hidden = !visible;
-      const select = block.querySelector("select");
+      const select = block.querySelector("[data-category-select]");
       select.disabled = !visible;
       select.required = visible;
     }
+    seriesSelect.disabled = !seriesTarget || !seriesCategory.value || seriesSelect.options.length < 2;
+    seriesSelect.required = seriesTarget;
+    seasonSelect.disabled = !seriesTarget || !seriesSelect.value || seasonSelect.options.length < 2;
+    seasonSelect.required = seriesTarget;
+    episodeNumber.disabled = !seriesTarget || !seasonSelect.value;
+    episodeNumber.required = seriesTarget;
+    episodeName.disabled = !seriesTarget || !seasonSelect.value;
+    episodeFields.hidden = !seriesTarget || !seasonSelect.value;
+  }
+
+  function resetSelect(select, placeholder) {
+    select.replaceChildren(new Option(placeholder, ""));
+    select.value = "";
+  }
+
+  async function loadSeries() {
+    const categoryId = seriesCategory.value;
+    resetSelect(seriesSelect, categoryId ? "Diziler yükleniyor…" : "Önce dizi kategorisi seçin");
+    resetSelect(seasonSelect, "Önce dizi seçin");
+    episodeFields.hidden = true;
+    updateFormOptions();
+    if (!categoryId) return;
+    try {
+      const response = await fetch("/downloader/series-options?category_id=" + encodeURIComponent(categoryId), {cache: "no-store"});
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Diziler alınamadı.");
+      if (seriesCategory.value !== categoryId) return;
+      resetSelect(seriesSelect, data.series.length ? "Dizi seçin" : "Bu kategoride dizi yok");
+      for (const item of data.series) seriesSelect.add(new Option(item.name, item.id));
+      updateFormOptions();
+    } catch (error) {
+      resetSelect(seriesSelect, "Diziler yüklenemedi");
+      showMessage(error.message, true);
+    }
+  }
+
+  async function loadSeasons() {
+    const categoryId = seriesCategory.value;
+    const selectedSeries = seriesSelect.value;
+    resetSelect(seasonSelect, selectedSeries ? "Sezonlar yükleniyor…" : "Önce dizi seçin");
+    episodeFields.hidden = true;
+    updateFormOptions();
+    if (!selectedSeries) return;
+    try {
+      const params = new URLSearchParams({category_id: categoryId, series_id: selectedSeries});
+      const response = await fetch("/downloader/series-options?" + params, {cache: "no-store"});
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Sezonlar alınamadı.");
+      if (seriesCategory.value !== categoryId || seriesSelect.value !== selectedSeries) return;
+      resetSelect(seasonSelect, data.seasons.length ? "Sezon seçin" : "Bu dizide sezon yok");
+      for (const item of data.seasons) {
+        const option = new Option(item.name, item.id);
+        option.dataset.nextEpisode = item.next_episode_number;
+        seasonSelect.add(option);
+      }
+      updateFormOptions();
+    } catch (error) {
+      resetSelect(seasonSelect, "Sezonlar yüklenemedi");
+      showMessage(error.message, true);
+    }
+  }
+
+  function showMessage(text, isError = false) {
+    message.hidden = false;
+    message.className = isError ? "notice error" : "notice";
+    message.textContent = text;
   }
   async function refresh() {
     try {
@@ -43,8 +116,13 @@
         const name = job.file_name || job.url;
         const percent = Math.max(0, Math.min(100, Number(job.progress) || 0));
         const source = job.source_type === "direct" ? "Doğrudan" : "YouTube";
+        const hierarchy = job.target_type === "series"
+          ? [job.category_name, job.series_name, job.season_name,
+             job.episode_name ? "Bölüm " + (job.episode_number || "") + " · " + job.episode_name : ""]
+              .filter(Boolean).join(" / ")
+          : job.category_name;
         const target = (job.target_type === "series" ? "Dizi" : "Film") +
-          (job.category_name ? " · " + job.category_name : "");
+          (hierarchy ? " · " + hierarchy : "");
         return '<tr><td class="download-name">' + escapeHtml(name) +
           (job.error ? '<small class="error">' + escapeHtml(job.error) + '</small>' : '') +
           '</td><td>' + source + '</td><td>' + escapeHtml(target) +
@@ -66,6 +144,18 @@
     updateFormOptions();
   });
   targetSelect.addEventListener("change", updateFormOptions);
+  seriesCategory.addEventListener("change", loadSeries);
+  seriesSelect.addEventListener("change", loadSeasons);
+  seasonSelect.addEventListener("change", () => {
+    const option = seasonSelect.options[seasonSelect.selectedIndex];
+    const nextNumber = Number(option.dataset.nextEpisode || 1);
+    episodeNumber.value = String(nextNumber);
+    if (!episodeName.value.trim() || /^Bölüm \d+$/i.test(episodeName.value.trim())) {
+      episodeName.value = "";
+    }
+    episodeFields.hidden = !seasonSelect.value;
+    updateFormOptions();
+  });
   form.addEventListener("submit", async event => {
     event.preventDefault();
     message.hidden = false;
@@ -79,6 +169,12 @@
       category_id: categorySelect.value,
       quality: qualitySelect.value
     };
+    if (targetSelect.value === "series") {
+      payload.series_id = seriesSelect.value;
+      payload.season_id = seasonSelect.value;
+      payload.episode_number = episodeNumber.value;
+      payload.episode_name = episodeName.value.trim();
+    }
     try {
       const response = await fetch("/downloader/jobs", {
         method: "POST",
