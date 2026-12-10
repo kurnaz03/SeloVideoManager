@@ -506,14 +506,17 @@ def add_episode(series_id, season_id):
             tmdb_episode_id = int(tmdb_episode_id) if tmdb_episode_id else None
         except ValueError:
             tmdb_episode_id = None
+        still_path = request.form.get("still_path", "").strip()
+        if not still_path.startswith("/") or still_path.startswith("//") or len(still_path) > 255:
+            still_path = ""
         db.execute(
             """INSERT INTO series_episode
-               (series_id, season_id, tmdb_episode_id, episode_number, name, air_date, relative_path,
+               (series_id, season_id, tmdb_episode_id, episode_number, name, air_date, still_path, relative_path,
                 file_size, duration_seconds, width, height, video_bitrate, audio_bitrate,
                 video_codec, audio_codec, container)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
-                series_id, season_id, tmdb_episode_id, episode_number, name, air_date,
+                series_id, season_id, tmdb_episode_id, episode_number, name, air_date, still_path,
                 media["relative_path"], stat.st_size, technical["duration_seconds"],
                 technical["width"], technical["height"], technical["video_bitrate"],
                 technical["audio_bitrate"], technical["video_codec"], technical["audio_codec"],
