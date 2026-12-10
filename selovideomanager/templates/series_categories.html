@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Dizi Kategorileri · SeloVideoManager{% endblock %}
+{% block content %}
+<header class="page-intro">
+  <div><h1>Dizi Kategorileri</h1><p>Dizilerini kanal veya istediğin gruba göre düzenle. Örneğin “Show TV Dizileri”.</p></div>
+</header>
+<section class="category-page-grid">
+  <form method="post" action="{{ url_for('series.create_category') }}" class="card category-create-card">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="section-heading"><div><h2>Yeni dizi kategorisi</h2><p class="muted">Kategori adı en fazla 80 karakter olabilir.</p></div><span class="category-create-icon" aria-hidden="true">+</span></div>
+    <label for="series-category-name">Kategori adı</label>
+    <input id="series-category-name" name="name" maxlength="80" placeholder="Örn. Show TV Dizileri" autocomplete="off" required>
+    <button type="submit">Kategori oluştur</button>
+  </form>
+  <section class="card category-list-card" aria-labelledby="series-category-list-title">
+    <div class="section-heading"><div><h2 id="series-category-list-title">Dizi grupları</h2><p class="muted">{{ categories|length }} kategori</p></div></div>
+    {% if categories %}
+      <div class="category-list">
+      {% for category in categories %}
+        <div class="category-row">
+          <a class="category-row-main" href="{{ url_for('series.category', category_id=category.id) }}">
+            <span class="category-row-icon" aria-hidden="true">▤</span>
+            <span class="category-row-name">{{ category.name }}</span>
+            <span class="category-row-count">{{ category.series_count }} dizi</span>
+            <span class="category-row-arrow" aria-hidden="true">›</span>
+          </a>
+          <div class="category-row-actions">
+            <details class="category-edit">
+              <summary>Düzenle</summary>
+              <form class="category-edit-form" method="post" action="{{ url_for('series.edit_category', category_id=category.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label for="series-category-{{ category.id }}">Kategori adı</label>
+                <input id="series-category-{{ category.id }}" name="name" maxlength="80" value="{{ category.name }}" required>
+                <button type="submit">Değişiklikleri kaydet</button>
+              </form>
+            </details>
+            <form class="category-delete-form" method="post" action="{{ url_for('series.delete_category', category_id=category.id) }}" onsubmit="return confirm('“{{ category.name }}” kategorisi silinsin mi? Diziler ve sezon bilgileri korunur.');">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="category-delete-button" type="submit">Sil</button>
+            </form>
+          </div>
+        </div>
+      {% endfor %}
+      </div>
+    {% else %}
+      <div class="category-empty"><span aria-hidden="true">▤</span><h3>Henüz dizi kategorisi yok</h3><p>Önce “Show TV Dizileri” gibi bir kategori oluştur.</p></div>
+    {% endif %}
+  </section>
+</section>
+{% endblock %}
