@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% set busy = update_status and update_status.stage in ['downloading', 'installing', 'restarting'] %}
+{% block head_extra %}{% if busy %}<meta http-equiv="refresh" content="30">{% endif %}{% endblock %}
+{% block title %}Güncellemeler · SeloVideoManager{% endblock %}
+{% block content %}
+<header class="top">
+  <div><h1>Güncellemeler</h1><span class="tag">GitHub kararlı sürüm denetimi</span></div>
+  <a class="button-link" href="{{ url_for('main.dashboard') }}">Panele dön</a>
+</header>
+<section class="card">
+  <h2>SeloVideoManager güncellemesi</h2>
+  <div class="grid">
+    <div class="tile"><strong>Yüklü sürüm</strong>v{{ current_version }}</div>
+    <div class="tile"><strong>GitHub sürümü</strong>{% if latest_version %}v{{ latest_version }}{% else %}Kontrol edilemedi{% endif %}</div>
+  </div>
+  {% if update_error %}<div class="notice error">{{ update_error }}</div>{% endif %}
+  {% if update_status %}
+    <div class="notice {{ 'error' if update_status.stage == 'failed' else 'success' if update_status.stage == 'complete' else 'info' }}">
+      {{ update_status.message }}
+    </div>
+  {% endif %}
+  {% if busy %}
+    <p class="muted">Güncelleme devam ediyor. İşlem bitince sayfa kendini yenileyecek.</p>
+  {% elif update_available %}
+    <p class="muted">Yeni kararlı sürüm hazır. Uygulama dosyaları güncellenecek ve servis yeniden başlayacak. Veritabanı, yönetici hesabı, `.env` ve veri dizini korunur.</p>
+    <form method="post" action="{{ url_for('main.updates') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit">v{{ latest_version }} sürümüne güncelle</button>
+    </form>
+  {% elif latest_version %}
+    <p class="muted">Panel en güncel kararlı sürümde.</p>
+  {% endif %}
+</section>
+{% endblock %}
