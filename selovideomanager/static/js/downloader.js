@@ -150,9 +150,7 @@
     const option = seasonSelect.options[seasonSelect.selectedIndex];
     const nextNumber = Number(option.dataset.nextEpisode || 1);
     episodeNumber.value = String(nextNumber);
-    if (!episodeName.value.trim() || /^Bölüm \d+$/i.test(episodeName.value.trim())) {
-      episodeName.value = "";
-    }
+    episodeName.value = "";
     episodeFields.hidden = !seasonSelect.value;
     updateFormOptions();
   });
