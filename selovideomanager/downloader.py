@@ -6,7 +6,9 @@ try:
 except ImportError:  # Windows development fallback; production is Debian.
     fcntl = None
 import re
+import signal
 import socket
+from collections import deque
 import subprocess
 import sys
 import threading
@@ -31,6 +33,7 @@ TARGET_TYPES = {"movie", "series"}
 _worker_thread = None
 _worker_lock = threading.Lock()
 _PROGRESS = re.compile(r"\[download\]\s+([0-9.]+)%")
+_SPEED_ETA = re.compile(r"\bat\s+([0-9.]+\s*[KMGTP]?i?B/s)\s+ETA\s+([0-9:]+)", re.I)
 
 
 def init_db(app):
@@ -45,6 +48,15 @@ def init_db(app):
                 progress REAL NOT NULL DEFAULT 0,
                 file_path TEXT NOT NULL DEFAULT '',
                 error TEXT NOT NULL DEFAULT '',
+                priority INTEGER NOT NULL DEFAULT 0,
+                pause_requested INTEGER NOT NULL DEFAULT 0,
+                cancel_requested INTEGER NOT NULL DEFAULT 0,
+                process_pid INTEGER,
+                worker_active INTEGER NOT NULL DEFAULT 0,
+                speed TEXT NOT NULL DEFAULT '',
+                eta_seconds INTEGER,
+                downloaded_bytes INTEGER NOT NULL DEFAULT 0,
+                error_report TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )"""
@@ -63,6 +75,15 @@ def init_db(app):
             ("movie_overview", "TEXT NOT NULL DEFAULT ''"),
             ("movie_poster_path", "TEXT NOT NULL DEFAULT ''"),
             ("movie_release_year", "INTEGER"),
+            ("priority", "INTEGER NOT NULL DEFAULT 0"),
+            ("pause_requested", "INTEGER NOT NULL DEFAULT 0"),
+            ("cancel_requested", "INTEGER NOT NULL DEFAULT 0"),
+            ("process_pid", "INTEGER"),
+            ("worker_active", "INTEGER NOT NULL DEFAULT 0"),
+            ("speed", "TEXT NOT NULL DEFAULT ''"),
+            ("eta_seconds", "INTEGER"),
+            ("downloaded_bytes", "INTEGER NOT NULL DEFAULT 0"),
+            ("error_report", "TEXT NOT NULL DEFAULT ''"),
         ):
             if name not in columns:
                 db.execute(f"ALTER TABLE download_job ADD COLUMN {name} {declaration}")
@@ -170,6 +191,82 @@ def _unique_path(path):
     raise OSError("Bu adda çok fazla dosya var.")
 
 
+class DownloadCancelled(Exception):
+    pass
+
+
+def _eta_seconds(value):
+    try:
+        parts = [int(part) for part in value.split(":")]
+    except (AttributeError, ValueError):
+        return None
+    if len(parts) == 2:
+        return parts[0] * 60 + parts[1]
+    if len(parts) == 3:
+        return parts[0] * 3600 + parts[1] * 60 + parts[2]
+    return None
+
+
+def _format_rate(value):
+    rate = float(value or 0)
+    for unit in ("B/s", "KiB/s", "MiB/s", "GiB/s", "TiB/s"):
+        if rate < 1024 or unit == "TiB/s":
+            return f"{rate:.1f} {unit}"
+        rate /= 1024
+    return ""
+
+
+def _safe_report(lines):
+    cleaned = []
+    for line in lines:
+        value = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", str(line)).strip()
+        value = re.sub(r"https?://\S+", "[URL gizlendi]", value)
+        value = re.sub(
+            r"(?i)\b(cookie|authorization|token|api[_-]?key)=\S+",
+            r"\1=[gizlendi]", value,
+        )
+        if value:
+            cleaned.append(value[:500])
+    return "\n".join(cleaned[-30:])[:12000]
+
+
+def _signal_process_group(pid, sig):
+    if not pid:
+        return
+    if os.name != "posix" or not hasattr(os, "killpg"):
+        raise OSError("Bu sistemde çalışan indirmeyi uzaktan durdurma desteklenmiyor.")
+    os.killpg(int(pid), sig)
+
+
+def _wait_job_control(app, job_id, process_pid=None):
+    paused = False
+    while True:
+        with app.app_context():
+            row = get_db().execute(
+                "SELECT status, pause_requested, cancel_requested FROM download_job WHERE id = ?",
+                (job_id,),
+            ).fetchone()
+        if not row or row["cancel_requested"] or row["status"] in {"cancelled", "cancelling"}:
+            raise DownloadCancelled("İndirme iptal edildi.")
+        if row["pause_requested"] or row["status"] == "paused":
+            if process_pid and not paused:
+                try:
+                    _signal_process_group(process_pid, signal.SIGSTOP)
+                except (ProcessLookupError, PermissionError, OSError):
+                    pass
+            paused = True
+            time.sleep(0.3)
+            continue
+        if paused:
+            if process_pid:
+                try:
+                    _signal_process_group(process_pid, signal.SIGCONT)
+                except (ProcessLookupError, PermissionError, OSError):
+                    pass
+            _update(app, job_id, status="downloading")
+        return
+
+
 def _download_direct(app, row, target_dir):
     url = row["url"]
     _validate_public_url(url)
@@ -211,24 +308,39 @@ def _download_direct(app, row, target_dir):
             except (TypeError, ValueError):
                 total = 0
             downloaded = 0
-            last_update = 0.0
+            last_update = time.monotonic()
+            last_bytes = 0
             with temporary.open("wb") as output:
                 while True:
+                    _wait_job_control(app, row["id"])
                     chunk = response.read(1024 * 1024)
                     if not chunk:
                         break
                     output.write(chunk)
                     downloaded += len(chunk)
                     now = time.monotonic()
-                    if total > 0 and now - last_update >= 1:
-                        _update(app, row["id"], progress=min(99.9, downloaded * 100 / total))
+                    if now - last_update >= 1:
+                        elapsed = max(now - last_update, 0.001)
+                        rate = (downloaded - last_bytes) / elapsed
+                        _update(
+                            app, row["id"],
+                            progress=min(99.9, downloaded * 100 / total) if total else 0,
+                            speed=_format_rate(rate),
+                            eta_seconds=max(0, int((total - downloaded) / rate)) if total and rate > 0 else None,
+                            downloaded_bytes=downloaded,
+                        )
                         last_update = now
+                        last_bytes = downloaded
             if downloaded == 0:
                 raise ValueError("Sunucu boş bir dosya gönderdi.")
             if total > 0 and downloaded != total:
                 raise ValueError("İndirme tamamlanmadı; sunucudan gelen dosya eksik.")
             temporary.replace(destination)
             return destination
+    except DownloadCancelled:
+        if temporary:
+            temporary.unlink(missing_ok=True)
+        raise
     except Exception:
         if temporary:
             try:
@@ -236,7 +348,6 @@ def _download_direct(app, row, target_dir):
             except OSError:
                 pass
         raise
-
 
 def _register_media_file(app, row, path):
     with app.app_context():
@@ -348,7 +459,11 @@ def _register_series_episode(row, path):
 
 
 def _update(app, job_id, **values):
-    allowed = {"status", "progress", "file_path", "error"}
+    allowed = {
+        "status", "progress", "file_path", "error", "priority", "pause_requested",
+        "cancel_requested", "process_pid", "worker_active", "speed", "eta_seconds",
+        "downloaded_bytes", "error_report",
+    }
     values = {key: value for key, value in values.items() if key in allowed}
     if not values:
         return
@@ -361,18 +476,23 @@ def _update(app, job_id, **values):
         )
         db.commit()
 
-
 def _run_job(app, row):
     job_id = int(row["id"])
     quality = row["quality"]
     cookie_file = None
     destination = None
+    report_lines = deque(maxlen=30)
+    process = None
     try:
         with app.app_context():
             database_dir = Path(app.config["DATABASE_PATH"]).resolve().parent
             target_dir = _target_directory(row)
         target_dir.mkdir(parents=True, exist_ok=True)
-        _update(app, job_id, status="downloading", progress=0, error="")
+        _wait_job_control(app, job_id)
+        _update(
+            app, job_id, progress=0, error_report="", speed="", eta_seconds=None,
+            downloaded_bytes=0,
+        )
 
         if row["source_type"] == "direct":
             destination = _download_direct(app, row, target_dir)
@@ -414,40 +534,85 @@ def _run_job(app, row):
             process = subprocess.Popen(
                 command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, encoding="utf-8", errors="replace", bufsize=1,
-                cwd=target_dir,
+                cwd=target_dir, start_new_session=True,
             )
+            _update(app, job_id, process_pid=process.pid)
             assert process.stdout is not None
             for line in process.stdout:
+                _wait_job_control(app, job_id, process.pid)
+                report_lines.append(line.rstrip())
                 match = _PROGRESS.search(line)
+                now = time.monotonic()
                 if match:
                     progress = min(99.9, max(0, float(match.group(1))))
-                    now = time.monotonic()
-                    if now - last_progress_save >= 1:
-                        _update(app, job_id, progress=progress)
+                    values = {"progress": progress}
+                    speed_eta = _SPEED_ETA.search(line)
+                    if speed_eta:
+                        values["speed"] = speed_eta.group(1).strip()
+                        values["eta_seconds"] = _eta_seconds(speed_eta.group(2))
+                    if now - last_progress_save >= 1 or speed_eta:
+                        _update(app, job_id, **values)
                         last_progress_save = now
-                elif line.strip() and not line.startswith("["):
+                elif line.strip():
                     candidate = line.strip()
                     if candidate.startswith(str(target_dir) + os.sep):
                         result_path = candidate
             code = process.wait()
+            _wait_job_control(app, job_id, process.pid)
             if code != 0 or not result_path or not Path(result_path).is_file():
                 raise RuntimeError("YouTube videosu indirilemedi. URL, oturum ve yt-dlp güncelliğini kontrol edin.")
             destination = Path(result_path)
 
         _register_media_file(app, row, destination)
         _register_series_episode(row, destination)
-        _update(app, job_id, status="completed", progress=100, file_path=str(destination), error="")
+        _update(
+            app, job_id, status="completed", progress=100, file_path=str(destination),
+            error="", process_pid=None, worker_active=0, speed="", eta_seconds=0,
+        )
+    except DownloadCancelled:
+        if process and process.poll() is None:
+            try:
+                _signal_process_group(process.pid, signal.SIGCONT)
+                _signal_process_group(process.pid, signal.SIGTERM)
+                process.wait(timeout=5)
+            except Exception:
+                try:
+                    _signal_process_group(process.pid, signal.SIGKILL)
+                except Exception:
+                    pass
+        if "target_dir" in locals():
+            for path in target_dir.glob(f"* [job{job_id}].*"):
+                if path.is_file() and (path.name.endswith(".part") or ".part-" in path.name or ".ytdl" in path.name):
+                    path.unlink(missing_ok=True)
+        report_lines.append("İndirme kullanıcı tarafından iptal edildi.")
+        _update(
+            app, job_id, status="cancelled", error="İndirme iptal edildi.",
+            error_report=_safe_report(report_lines), process_pid=None, worker_active=0,
+            pause_requested=0, cancel_requested=0, speed="", eta_seconds=None,
+        )
     except Exception as error:
         app.logger.exception("Download job %s failed.", job_id)
         message = str(error) if isinstance(error, ValueError) else "İndirme başarısız oldu. Bağlantıyı ve sunucu günlüklerini kontrol edin."
-        _update(app, job_id, status="failed", error=message[:300])
+        report_lines.append(f"Hata: {type(error).__name__}: {error}")
+        _update(
+            app, job_id, status="failed", error=message[:300],
+            error_report=_safe_report(report_lines), process_pid=None,
+            pause_requested=0, cancel_requested=0, speed="", eta_seconds=None,
+        )
     finally:
+        if process and process.poll() is None:
+            try:
+                _signal_process_group(process.pid, signal.SIGCONT)
+                _signal_process_group(process.pid, signal.SIGTERM)
+                process.wait(timeout=5)
+            except Exception:
+                pass
+        _update(app, job_id, process_pid=None)
         if cookie_file:
             try:
                 cookie_file.unlink(missing_ok=True)
             except OSError:
                 pass
-
 
 def ensure_worker(app):
     global _worker_thread
@@ -471,7 +636,10 @@ def ensure_worker(app):
                     db.execute(
                         """UPDATE download_job SET status = 'failed',
                            error = 'Panel yeniden başlatıldı; indirme tekrar kuyruğa alınabilir.',
-                           updated_at = CURRENT_TIMESTAMP WHERE status = 'downloading'"""
+                           error_report = 'İndirme işlemi panel yeniden başlatıldığı için kesildi.',
+                           process_pid = NULL, worker_active = 0, pause_requested = 0, cancel_requested = 0,
+                           updated_at = CURRENT_TIMESTAMP
+                           WHERE status IN ('downloading', 'paused', 'cancelling')"""
                     )
                     db.commit()
                 while True:
@@ -479,7 +647,8 @@ def ensure_worker(app):
                         with app.app_context():
                             db = get_db()
                             row = db.execute(
-                                "SELECT * FROM download_job WHERE status = 'queued' ORDER BY id LIMIT 1"
+                                """SELECT * FROM download_job WHERE status = 'queued'
+                                   ORDER BY priority DESC, id LIMIT 1"""
                             ).fetchone()
                         if row is None:
                             time.sleep(2)
@@ -487,7 +656,7 @@ def ensure_worker(app):
                         with app.app_context():
                             db = get_db()
                             changed = db.execute(
-                                """UPDATE download_job SET status = 'downloading',
+                                """UPDATE download_job SET status = 'downloading', priority = 0, worker_active = 1,
                                    updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'queued'""",
                                 (row["id"],),
                             ).rowcount
@@ -500,7 +669,6 @@ def ensure_worker(app):
 
         _worker_thread = threading.Thread(target=worker, name="selo-download-worker", daemon=True)
         _worker_thread.start()
-
 
 @bp.get("/")
 @login_required
@@ -672,14 +840,14 @@ def create_job():
         ).fetchone()
         queued_duplicate = db.execute(
             """SELECT 1 FROM download_job
-               WHERE season_id = ? AND episode_number = ? AND status IN ('queued', 'downloading')""",
+               WHERE season_id = ? AND episode_number = ? AND status IN ('queued', 'downloading', 'paused', 'cancelling')""",
             (season_id, episode_number),
         ).fetchone()
         if duplicate or queued_duplicate:
             return jsonify(error="Bu bölüm numarası bu sezonda zaten kayıtlı veya kuyrukta."), 409
 
     count = db.execute(
-        "SELECT COUNT(*) FROM download_job WHERE status IN ('queued', 'downloading')"
+        "SELECT COUNT(*) FROM download_job WHERE status IN ('queued', 'downloading', 'paused', 'cancelling')"
     ).fetchone()[0]
     if count >= 50:
         return jsonify(error="İndirme kuyruğu dolu. Önce mevcut indirmelerin tamamlanmasını bekleyin."), 429
@@ -698,6 +866,106 @@ def create_job():
     return jsonify(ok=True, id=cursor.lastrowid), 202
 
 
+@bp.post("/jobs/<int:job_id>/action")
+@login_required
+def job_action(job_id):
+    data = request.get_json(silent=True) or {}
+    action = data.get("action")
+    db = get_db()
+    job = db.execute("SELECT id, status, process_pid, worker_active FROM download_job WHERE id = ?", (job_id,)).fetchone()
+    if not job:
+        return jsonify(error="Kuyruk kaydı bulunamadı."), 404
+    status = job["status"]
+
+    if action == "start":
+        if status == "paused":
+            resumed_status = "downloading" if job["worker_active"] else "queued"
+            db.execute(
+                """UPDATE download_job SET status = ?, pause_requested = 0,
+                   priority = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?""",
+                (resumed_status, job_id),
+            )
+            resume_pid = job["process_pid"]
+        elif status in {"queued", "failed", "cancelled"}:
+            db.execute(
+                """UPDATE download_job SET status = 'queued', progress = 0, error = '',
+                   error_report = '', pause_requested = 0, cancel_requested = 0,
+                   process_pid = NULL, worker_active = 0, speed = '', eta_seconds = NULL, downloaded_bytes = 0,
+                   priority = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?""", (job_id,),
+            )
+            resume_pid = None
+        else:
+            return jsonify(error="Bu kayıt şu anda yeniden başlatılamaz."), 409
+        db.commit()
+        if resume_pid:
+            try:
+                _signal_process_group(resume_pid, signal.SIGCONT)
+            except (ProcessLookupError, PermissionError, OSError):
+                pass
+        ensure_worker(current_app._get_current_object())
+        return jsonify(ok=True, status="queued")
+
+    if action == "pause":
+        if status not in {"queued", "downloading"}:
+            return jsonify(error="Yalnızca sıradaki veya indirilen iş durdurulabilir."), 409
+        db.execute(
+            """UPDATE download_job SET status = 'paused', pause_requested = 1,
+               updated_at = CURRENT_TIMESTAMP WHERE id = ?""", (job_id,),
+        )
+        db.commit()
+        if job["process_pid"]:
+            try:
+                _signal_process_group(job["process_pid"], signal.SIGSTOP)
+            except (ProcessLookupError, PermissionError, OSError) as error:
+                current_app.logger.info("Download process pause will be applied by its worker: %s", error)
+        return jsonify(ok=True, status="paused")
+
+    if action == "cancel":
+        if status == "queued":
+            db.execute(
+                """UPDATE download_job SET status = 'cancelled', cancel_requested = 0, worker_active = 0,
+                   error = 'İndirme iptal edildi.', error_report = 'İndirme kuyruktayken kullanıcı tarafından iptal edildi.', updated_at = CURRENT_TIMESTAMP WHERE id = ?""",
+                (job_id,),
+            )
+            db.commit()
+            return jsonify(ok=True, status="cancelled")
+        if status not in {"downloading", "paused"}:
+            return jsonify(error="Bu kayıt iptal edilebilir durumda değil."), 409
+        db.execute(
+            """UPDATE download_job SET status = 'cancelling', cancel_requested = 1,
+               pause_requested = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?""", (job_id,),
+        )
+        db.commit()
+        if job["process_pid"]:
+            try:
+                _signal_process_group(job["process_pid"], signal.SIGCONT)
+                _signal_process_group(job["process_pid"], signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            except OSError as error:
+                current_app.logger.warning("Could not stop download process %s: %s", job["process_pid"], error)
+        return jsonify(ok=True, status="cancelling")
+
+    if action == "delete":
+        if status in {"downloading", "paused", "cancelling"}:
+            return jsonify(error="Önce indirmeyi durdurun veya iptal edin."), 409
+        db.execute("DELETE FROM download_job WHERE id = ?", (job_id,))
+        db.commit()
+        return jsonify(ok=True)
+
+    return jsonify(error="Geçersiz kuyruk işlemi."), 400
+
+
+@bp.get("/jobs/<int:job_id>/report")
+@login_required
+def job_report(job_id):
+    row = get_db().execute(
+        "SELECT status, error, error_report FROM download_job WHERE id = ?", (job_id,)
+    ).fetchone()
+    if not row:
+        return jsonify(error="Kuyruk kaydı bulunamadı."), 404
+    return jsonify(status=row["status"], error=row["error"], report=row["error_report"] or "Hata raporu bulunamadı.")
+
 @bp.get("/jobs")
 @login_required
 def jobs():
@@ -706,6 +974,7 @@ def jobs():
                   j.series_id, j.season_id, j.episode_number, j.episode_name,
                   j.tmdb_id, j.movie_title, j.movie_release_year,
                   j.status, j.progress, j.file_path, j.error, j.created_at,
+                  j.speed, j.eta_seconds, j.downloaded_bytes,
                   CASE WHEN j.target_type = 'series'
                        THEN (SELECT name FROM series_category WHERE id = j.category_id)
                        ELSE (SELECT name FROM movie_category WHERE id = j.category_id)
@@ -713,19 +982,30 @@ def jobs():
                   (SELECT name FROM tv_series WHERE id = j.series_id) AS series_name,
                   (SELECT name FROM series_season WHERE id = j.season_id) AS season_name
            FROM download_job j
-           ORDER BY CASE j.status WHEN 'downloading' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,
-                    CASE WHEN j.status IN ('downloading', 'queued') THEN j.id END ASC,
+           ORDER BY CASE j.status WHEN 'downloading' THEN 0 WHEN 'paused' THEN 1
+                                 WHEN 'cancelling' THEN 2 WHEN 'queued' THEN 3 ELSE 4 END,
+                    CASE WHEN j.status IN ('downloading', 'paused', 'cancelling', 'queued')
+                         THEN j.priority END DESC,
+                    CASE WHEN j.status IN ('downloading', 'paused', 'cancelling', 'queued')
+                         THEN j.id END ASC,
                     j.id DESC
            LIMIT 50"""
     ).fetchall()
-    return jsonify(jobs=[{
-        "id": row["id"], "url": row["url"], "quality": row["quality"],
-        "source_type": row["source_type"], "target_type": row["target_type"],
-        "category_name": row["category_name"] or "",
-        "series_name": row["series_name"] or "", "season_name": row["season_name"] or "",
-        "episode_number": row["episode_number"], "episode_name": row["episode_name"] or "",
-        "movie_title": row["movie_title"] or "", "movie_release_year": row["movie_release_year"],
-        "status": row["status"], "progress": row["progress"],
-        "file_name": Path(row["file_path"]).name if row["file_path"] else "",
-        "error": row["error"], "created_at": row["created_at"],
-    } for row in rows])
+    active = next((row for row in rows if row["status"] in {"downloading", "paused", "cancelling"}), None)
+    return jsonify(
+        jobs=[{
+            "id": row["id"], "url": row["url"], "quality": row["quality"],
+            "source_type": row["source_type"], "target_type": row["target_type"],
+            "category_name": row["category_name"] or "",
+            "series_name": row["series_name"] or "", "season_name": row["season_name"] or "",
+            "episode_number": row["episode_number"], "episode_name": row["episode_name"] or "",
+            "movie_title": row["movie_title"] or "", "movie_release_year": row["movie_release_year"],
+            "status": row["status"], "progress": row["progress"],
+            "speed": row["speed"] or "", "eta_seconds": row["eta_seconds"],
+            "downloaded_bytes": row["downloaded_bytes"] or 0,
+            "file_name": Path(row["file_path"]).name if row["file_path"] else "",
+            "error": row["error"], "created_at": row["created_at"],
+        } for row in rows],
+        active_job=active["id"] if active else None,
+    )
+
