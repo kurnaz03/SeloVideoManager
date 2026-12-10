@@ -200,6 +200,8 @@ def _download_direct(app, row, target_dir):
                         last_update = now
             if downloaded == 0:
                 raise ValueError("Sunucu boş bir dosya gönderdi.")
+            if total > 0 and downloaded != total:
+                raise ValueError("İndirme tamamlanmadı; sunucudan gelen dosya eksik.")
             temporary.replace(destination)
             return destination
     except Exception:
@@ -220,7 +222,7 @@ def _register_media_file(app, row, path):
         relative_path = resolved.relative_to(root).as_posix()
         stat = resolved.stat()
         target_type = row["target_type"] if row["target_type"] in TARGET_TYPES else "movie"
-        category_id = int(row["category_id"]) if target_type == "movie" else None
+        category_id = int(row["category_id"]) if target_type == "movie" and row["category_id"] else None
         db = get_db()
         existing = db.execute(
             "SELECT id FROM movie WHERE relative_path = ?", (relative_path,)
