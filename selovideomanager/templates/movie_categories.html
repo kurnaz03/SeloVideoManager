@@ -20,12 +20,29 @@
     {% if categories %}
       <div class="category-list">
         {% for category in categories %}
-          <a class="category-row" href="{{ url_for('movies.index', category=category.id) }}">
-            <span class="category-row-icon" aria-hidden="true">▤</span>
-            <span class="category-row-name">{{ category.name }}</span>
-            <span class="category-row-count">{{ category.movie_count }} film</span>
-            <span class="category-row-arrow" aria-hidden="true">›</span>
-          </a>
+          <div class="category-row">
+            <a class="category-row-main" href="{{ url_for('movies.index', category=category.id) }}">
+              <span class="category-row-icon" aria-hidden="true">▤</span>
+              <span class="category-row-name">{{ category.name }}</span>
+              <span class="category-row-count">{{ category.movie_count }} film</span>
+              <span class="category-row-arrow" aria-hidden="true">›</span>
+            </a>
+            <div class="category-row-actions">
+              <details class="category-edit">
+                <summary>Düzenle</summary>
+                <form class="category-edit-form" method="post" action="{{ url_for('movies.edit_category', category_id=category.id) }}">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <label for="category-name-{{ category.id }}">Kategori adı</label>
+                  <input id="category-name-{{ category.id }}" name="name" maxlength="80" value="{{ category.name }}" required>
+                  <button type="submit">Değişiklikleri kaydet</button>
+                </form>
+              </details>
+              <form class="category-delete-form" method="post" action="{{ url_for('movies.delete_category', category_id=category.id) }}" onsubmit="return confirm('“{{ category.name }}” kategorisi silinsin mi? Filmler korunur ve Kategorisiz olarak kalır.');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="category-delete-button" type="submit">Sil</button>
+              </form>
+            </div>
+          </div>
         {% endfor %}
       </div>
     {% else %}
