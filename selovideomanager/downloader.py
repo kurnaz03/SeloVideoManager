@@ -21,6 +21,7 @@ from flask_login import login_required
 
 from . import get_db
 from .movies import VIDEO_EXTENSIONS, _media_root
+from .tmdb import TMDBError, tmdb_request
 
 bp = Blueprint("downloader", __name__, url_prefix="/downloader")
 ALLOWED_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}
@@ -57,6 +58,11 @@ def init_db(app):
             ("season_id", "INTEGER"),
             ("episode_number", "INTEGER"),
             ("episode_name", "TEXT NOT NULL DEFAULT ''"),
+            ("tmdb_id", "INTEGER"),
+            ("movie_title", "TEXT NOT NULL DEFAULT ''"),
+            ("movie_overview", "TEXT NOT NULL DEFAULT ''"),
+            ("movie_poster_path", "TEXT NOT NULL DEFAULT ''"),
+            ("movie_release_year", "INTEGER"),
         ):
             if name not in columns:
                 db.execute(f"ALTER TABLE download_job ADD COLUMN {name} {declaration}")
@@ -247,7 +253,19 @@ def _register_media_file(app, row, path):
             "SELECT id FROM movie WHERE relative_path = ?", (relative_path,)
         ).fetchone()
         if existing:
-            if target_type == "movie":
+            if target_type == "movie" and row["tmdb_id"]:
+                db.execute(
+                    """UPDATE movie SET title = ?, tmdb_id = ?, overview = ?, poster_path = ?,
+                       release_year = ?, category_id = ?, file_size = ?, file_mtime_ns = ?,
+                       container = ?, present = 1, scanned_at = CURRENT_TIMESTAMP WHERE id = ?""",
+                    (
+                        row["movie_title"], row["tmdb_id"], row["movie_overview"],
+                        row["movie_poster_path"], row["movie_release_year"], category_id,
+                        stat.st_size, stat.st_mtime_ns, resolved.suffix.lower().lstrip("."),
+                        existing["id"],
+                    ),
+                )
+            elif target_type == "movie":
                 db.execute(
                     """UPDATE movie SET category_id = ?, file_size = ?, file_mtime_ns = ?,
                        container = ?, present = 1, scanned_at = CURRENT_TIMESTAMP WHERE id = ?""",
@@ -260,14 +278,20 @@ def _register_media_file(app, row, path):
                     (stat.st_size, stat.st_mtime_ns, resolved.suffix.lower().lstrip("."), existing["id"]),
                 )
         else:
-            title = resolved.stem.replace("_", " ").replace(".", " ").replace("-", " ").strip()
+            title = row["movie_title"] if target_type == "movie" and row["tmdb_id"] else ""
+            title = title or resolved.stem.replace("_", " ").replace(".", " ").replace("-", " ").strip()
             db.execute(
                 """INSERT INTO movie
-                   (title, relative_path, category_id, file_size, container, file_mtime_ns, present)
-                   VALUES (?, ?, ?, ?, ?, ?, 1)""",
+                   (title, relative_path, category_id, tmdb_id, overview, poster_path, release_year,
+                    file_size, container, file_mtime_ns, present)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
                 (
-                    title or resolved.name, relative_path, category_id, stat.st_size,
-                    resolved.suffix.lower().lstrip("."), stat.st_mtime_ns,
+                    title or resolved.name, relative_path, category_id,
+                    row["tmdb_id"] if target_type == "movie" else None,
+                    row["movie_overview"] if target_type == "movie" else "",
+                    row["movie_poster_path"] if target_type == "movie" else "",
+                    row["movie_release_year"] if target_type == "movie" else None,
+                    stat.st_size, resolved.suffix.lower().lstrip("."), stat.st_mtime_ns,
                 ),
             )
         db.commit()
@@ -496,6 +520,36 @@ def page():
     )
 
 
+@bp.get("/movie-suggestions")
+@login_required
+def movie_suggestions():
+    query = request.args.get("q", "").strip()[:100]
+    if len(query) < 2:
+        return jsonify(suggestions=[])
+    try:
+        payload = tmdb_request(
+            "search/movie",
+            {"query": query, "language": "tr-TR", "include_adult": "false"},
+        )
+    except TMDBError as error:
+        return jsonify(error=str(error)), 400
+
+    suggestions = []
+    for item in payload.get("results", [])[:8]:
+        release_date = item.get("release_date") or ""
+        poster_path = item.get("poster_path") or ""
+        suggestions.append({
+            "tmdb_id": item.get("id"),
+            "title": item.get("title") or item.get("original_title") or "",
+            "original_title": item.get("original_title") or "",
+            "release_year": release_date[:4] if len(release_date) >= 4 else "",
+            "overview": item.get("overview") or "",
+            "poster_path": poster_path,
+            "poster_url": f"https://image.tmdb.org/t/p/w185{poster_path}" if poster_path else "",
+        })
+    return jsonify(suggestions=suggestions)
+
+
 @bp.get("/series-options")
 @login_required
 def series_options():
@@ -572,8 +626,25 @@ def create_job():
     if not db.execute(f"SELECT 1 FROM {table} WHERE id = ?", (category_id,)).fetchone():
         return jsonify(error="Seçilen kategori bulunamadı."), 400
 
-    series_id = season_id = episode_number = None
-    episode_name = ""
+    series_id = season_id = episode_number = tmdb_id = movie_release_year = None
+    episode_name = movie_title = movie_overview = movie_poster_path = ""
+    if target_type == "movie":
+        try:
+            tmdb_id = int(data.get("tmdb_id"))
+        except (TypeError, ValueError):
+            return jsonify(error="Film için önce TMDB önerilerinden bir film seçin."), 400
+        try:
+            details = tmdb_request(f"movie/{tmdb_id}", {"language": "tr-TR"})
+        except TMDBError as error:
+            return jsonify(error=str(error)), 400
+        movie_title = (details.get("title") or details.get("original_title") or "").strip()
+        if not movie_title:
+            return jsonify(error="TMDB film adı döndürmedi."), 400
+        release_date = details.get("release_date") or ""
+        if len(release_date) >= 4 and release_date[:4].isdigit():
+            movie_release_year = int(release_date[:4])
+        movie_overview = (details.get("overview") or "")[:4000]
+        movie_poster_path = (details.get("poster_path") or "")[:255]
     if target_type == "series":
         try:
             series_id = int(data.get("series_id"))
@@ -615,10 +686,12 @@ def create_job():
     cursor = db.execute(
         """INSERT INTO download_job
            (url, quality, source_type, target_type, category_id, series_id, season_id,
-            episode_number, episode_name)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            episode_number, episode_name, tmdb_id, movie_title, movie_overview,
+            movie_poster_path, movie_release_year)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (url, quality, source_type, target_type, category_id, series_id, season_id,
-         episode_number, episode_name),
+         episode_number, episode_name, tmdb_id, movie_title, movie_overview,
+         movie_poster_path, movie_release_year),
     )
     db.commit()
     ensure_worker(current_app._get_current_object())
@@ -631,6 +704,7 @@ def jobs():
     rows = get_db().execute(
         """SELECT j.id, j.url, j.quality, j.source_type, j.target_type, j.category_id,
                   j.series_id, j.season_id, j.episode_number, j.episode_name,
+                  j.tmdb_id, j.movie_title, j.movie_release_year,
                   j.status, j.progress, j.file_path, j.error, j.created_at,
                   CASE WHEN j.target_type = 'series'
                        THEN (SELECT name FROM series_category WHERE id = j.category_id)
@@ -650,6 +724,7 @@ def jobs():
         "category_name": row["category_name"] or "",
         "series_name": row["series_name"] or "", "season_name": row["season_name"] or "",
         "episode_number": row["episode_number"], "episode_name": row["episode_name"] or "",
+        "movie_title": row["movie_title"] or "", "movie_release_year": row["movie_release_year"],
         "status": row["status"], "progress": row["progress"],
         "file_name": Path(row["file_path"]).name if row["file_path"] else "",
         "error": row["error"], "created_at": row["created_at"],
