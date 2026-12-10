@@ -29,7 +29,7 @@
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[char]);
   const labels = {
-    queued: "Sırada", downloading: "İndiriliyor", paused: "Durduruldu", cancelling: "İptal ediliyor", cancelled: "İptal edildi", completed: "Tamamlandı", failed: "Hata"
+    pending_confirmation: "Onay bekliyor", queued: "Sırada", downloading: "İndiriliyor", paused: "Durduruldu", cancelling: "İptal ediliyor", cancelled: "İptal edildi", completed: "Tamamlandı", failed: "Hata"
   };
   const qualityLabels = {
     best: "En yüksek", "1080": "1920×1080", "720": "1280×720", "480": "854×480"
@@ -223,7 +223,11 @@
   }
   function jobActions(job) {
     const actions = [];
-    if (job.status === "queued") {
+    if (job.status === "pending_confirmation") {
+      actions.push(actionButton("start", "Onayla ve başlat", job.id, "button-primary"));
+      actions.push(actionButton("cancel", "İptal", job.id));
+      actions.push(actionButton("delete", "Sil", job.id));
+    } else if (job.status === "queued") {
       actions.push(actionButton("start", "Başlat", job.id, "button-primary"));
       actions.push(actionButton("pause", "Durdur", job.id));
       actions.push(actionButton("cancel", "İptal", job.id));
@@ -273,13 +277,11 @@
         live.textContent = "";
       }
       if (!data.jobs.length) {
-        body.innerHTML = '<tr><td colspan="8" class="empty-state">Henüz indirme eklenmedi.</td></tr>';
+        body.innerHTML = '<div class="empty-state">Henüz indirme eklenmedi.</div>';
         return;
       }
       body.innerHTML = data.jobs.map(job => {
-        const name = job.file_name || job.url;
-        const percent = Math.max(0, Math.min(100, Number(job.progress) || 0));
-        const source = job.source_type === "direct" ? "Doğrudan" : "YouTube";
+        const source = job.source_type === "direct" ? "Doğrudan indirme" : "YouTube";
         const hierarchy = job.target_type === "series"
           ? [job.category_name, job.series_name, job.season_name,
              job.episode_name ? "Bölüm " + (job.episode_number || "") + " · " + job.episode_name : ""]
@@ -288,27 +290,42 @@
         const movieTitle = job.movie_title
           ? job.movie_title + (job.movie_release_year ? " (" + job.movie_release_year + ")" : "")
           : "";
+        const name = movieTitle || (job.target_type === "series"
+          ? [job.series_name, job.season_name, job.episode_name].filter(Boolean).join(" / ")
+          : job.file_name || job.url);
         const target = (job.target_type === "series" ? "Dizi" : "Film") +
-          (job.target_type === "movie" && movieTitle
-            ? " · " + movieTitle + (hierarchy ? " / " + hierarchy : "")
-            : hierarchy ? " · " + hierarchy : "");
-        const liveDetails = job.status === "downloading" || job.status === "paused"
-          ? '<small>' + escapeHtml(job.speed || "Hız ölçülüyor") +
-            ' · kalan ' + escapeHtml(formatEta(job.eta_seconds)) +
-            ' · inen ' + escapeHtml(formatBytes(job.downloaded_bytes)) + '</small>'
+          (hierarchy ? " · " + hierarchy : "");
+        const percent = Math.max(0, Math.min(100, Number(job.progress) || 0));
+        const active = job.status === "downloading" || job.status === "paused";
+        const metrics = active
+          ? '<span>Hız: ' + escapeHtml(job.speed || "Ölçülüyor…") + '</span>' +
+            '<span>Kalan: ' + escapeHtml(formatEta(job.eta_seconds)) + '</span>' +
+            '<span>İnen: ' + escapeHtml(formatBytes(job.downloaded_bytes)) + '</span>'
+          : job.status === "pending_confirmation" ? '<span>Başlatmak için onayını bekliyor</span>'
+          : job.status === "queued" ? '<span>İndirme sırasını bekliyor</span>'
+          : job.status === "completed" ? '<span>İndirme tamamlandı</span>'
           : "";
-        return '<tr><td class="download-name">' + escapeHtml(name) +
-          (job.error ? '<small class="error">' + escapeHtml(job.error) + '</small>' : '') +
-          '</td><td>' + source + '</td><td>' + escapeHtml(target) +
-          '</td><td>' + escapeHtml(qualityLabels[job.quality] || job.quality) +
-          '</td><td>' + escapeHtml(labels[job.status] || job.status) +
-          '</td><td class="download-progress"><progress max="100" value="' + percent + '"></progress><small>' +
-          percent.toFixed(1) + '%</small>' + liveDetails + '</td><td>' +
-          (job.file_name ? escapeHtml(job.file_name) : '—') + '</td><td>' +
-          jobActions(job) + '</td></tr>';
+        const fileInfo = job.file_name ? escapeHtml(job.file_name)
+          : job.status === "pending_confirmation" ? "Henüz indirme başlamadı" : "Dosya henüz oluşmadı";
+        return '<article class="download-job-row">' +
+          '<div class="download-job-top"><div class="download-job-main">' +
+          '<strong class="download-job-title">' + escapeHtml(name) + '</strong>' +
+          '<p class="download-job-target">' + escapeHtml(target) + '</p>' +
+          '<div class="download-job-badges"><span class="download-job-badge">' + source + '</span>' +
+          (job.source_type === "youtube" ? '<span class="download-job-badge">' +
+            escapeHtml(qualityLabels[job.quality] || job.quality) + '</span>' : '') +
+          '</div></div><span class="download-job-status" data-status="' + escapeHtml(job.status) + '">' +
+          escapeHtml(labels[job.status] || job.status) + '</span></div>' +
+          '<div class="download-job-progress"><progress max="100" value="' + percent + '"></progress>' +
+          '<small>' + (job.status === "pending_confirmation" ? "Onay bekliyor" : percent.toFixed(1) + "%") +
+          '</small><small>' + escapeHtml(fileInfo) + '</small>' +
+          (metrics ? '<div class="download-job-metrics">' + metrics + '</div>' : '') +
+          '</div><div class="download-job-bottom"><div class="download-job-file">' +
+          (job.error ? '<span class="download-job-error">' + escapeHtml(job.error) + '</span>' : '') +
+          '</div>' + jobActions(job) + '</div></article>';
       }).join("");
     } catch (error) {
-      body.innerHTML = '<tr><td colspan="8" class="empty-state">İndirme durumu alınamadı.</td></tr>';
+      body.innerHTML = '<div class="empty-state">İndirme durumu alınamadı.</div>';
     }
   }
   sourceSelect.addEventListener("change", () => {
@@ -386,7 +403,7 @@
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "İndirme eklenemedi.");
       message.className = "notice success";
-      message.textContent = "İndirme kuyruğa eklendi. Önceki işler tamamlanınca başlayacak.";
+      message.textContent = "İndirme onayını bekliyor. Başlatmak için kuyruktaki “Onayla ve başlat” düğmesine bas.";
       form.elements.url.value = "";
       refresh();
     } catch (error) {
@@ -419,6 +436,8 @@
     if (!button) return;
     const action = button.dataset.jobAction;
     const id = button.dataset.jobId;
+    if (action === "start" && button.textContent.includes("Onayla") &&
+        !window.confirm("Bu indirmeyi onaylayıp başlatmak istiyor musun?")) return;
     if (action === "delete" && !window.confirm("Kuyruk kaydı silinsin mi? Tamamlanmış medya dosyası korunur.")) return;
     if (action === "cancel" && !window.confirm("Bu indirme iptal edilsin mi?")) return;
     button.disabled = true;
