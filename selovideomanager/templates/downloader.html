@@ -20,6 +20,18 @@
   .download-episode-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:.45rem}
   .download-form .download-episode-fields label,.download-form .download-episode-fields input{grid-column:1;grid-row:auto}
   .download-episode-fields .muted{margin:0}
+  .tmdb-movie-search{position:relative}
+  .tmdb-suggestions{position:absolute;z-index:20;top:100%;left:0;right:0;max-height:320px;overflow:auto;background:var(--surface,#fff);border:1px solid var(--border,#d9e1ea);border-radius:12px;box-shadow:0 12px 30px #172b4d24}
+  .tmdb-suggestion{display:grid;grid-template-columns:42px minmax(0,1fr);gap:.65rem;align-items:center;width:100%;padding:.55rem .7rem;border:0;border-bottom:1px solid var(--border,#e8edf2);background:transparent;text-align:left;color:inherit;cursor:pointer}
+  .tmdb-suggestion:hover,.tmdb-suggestion:focus{background:#edf8fb;outline:none}
+  .tmdb-suggestion img,.tmdb-preview img{width:42px;height:62px;object-fit:cover;border-radius:5px;background:#edf1f5}
+  .tmdb-suggestion strong,.tmdb-suggestion small{display:block}
+  .tmdb-suggestion small{margin-top:.15rem;color:var(--muted,#6b7280);font-size:.82rem}
+  .tmdb-preview{display:grid;grid-template-columns:72px minmax(0,1fr);gap:.85rem;align-items:start;padding:.8rem;border:1px solid var(--border,#d9e1ea);border-radius:12px;background:#f8fbfd}
+  .tmdb-preview img{width:72px;height:108px}
+  .tmdb-preview h3{margin:0 0 .35rem;font-size:1rem}
+  .tmdb-preview p{margin:0;color:var(--muted,#64748b);line-height:1.5;overflow-wrap:anywhere}
+  .tmdb-lookup-status{margin:0}
   .download-queue-card .table-wrap{overflow:auto}
   .download-queue-card .data-table{min-width:760px}
   .download-name{max-width:260px;overflow-wrap:anywhere}
@@ -68,6 +80,18 @@
           {% endfor %}
         </select>
         {% if not movie_categories %}<p class="muted">Önce Film Kategorileri sayfasında kategori oluşturun.</p>{% endif %}
+        <div class="tmdb-movie-search">
+          <label for="download-movie-title">Film adı (TMDB)</label>
+          <input id="download-movie-title" data-movie-title type="search" autocomplete="off"
+                 placeholder="Film adını yazın ve TMDB sonucunu seçin" required>
+          <div class="tmdb-suggestions" data-movie-suggestions role="listbox" aria-label="TMDB film önerileri" hidden></div>
+          <p class="muted tmdb-lookup-status" data-movie-search-status role="status" aria-live="polite" hidden></p>
+          <div class="tmdb-preview" data-movie-preview hidden>
+            <img data-movie-poster alt="" loading="lazy" hidden>
+            <div><h3><span data-movie-preview-title></span> <small data-movie-preview-year></small></h3>
+              <p data-movie-preview-overview></p></div>
+          </div>
+        </div>
       </div>
 
       <div data-category-for="series" hidden>
@@ -118,5 +142,5 @@
     </div>
   </section>
 </div>
-<script src="{{ url_for('static', filename='js/downloader.js', v='1.4.4') }}" defer></script>
+<script src="{{ url_for('static', filename='js/downloader.js', v='1.4.5') }}" defer></script>
 {% endblock %}
