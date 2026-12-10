@@ -630,6 +630,7 @@ def create_job():
 def jobs():
     rows = get_db().execute(
         """SELECT j.id, j.url, j.quality, j.source_type, j.target_type, j.category_id,
+                  j.series_id, j.season_id, j.episode_number, j.episode_name,
                   j.status, j.progress, j.file_path, j.error, j.created_at,
                   CASE WHEN j.target_type = 'series'
                        THEN (SELECT name FROM series_category WHERE id = j.category_id)
