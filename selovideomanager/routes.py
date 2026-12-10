@@ -3,6 +3,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import Request, urlopen
@@ -154,11 +155,43 @@ def _update_status():
         return None
 
 
+def _reconcile_update_status(status, current_version):
+    if not status or status.get("stage") != "restarting":
+        return status
+    target_version = status.get("version")
+    try:
+        reached_target = bool(target_version) and _version_tuple(current_version) >= _version_tuple(target_version)
+    except ValueError:
+        return status
+
+    updated_at = status.get("updated_at", 0)
+    try:
+        elapsed = time.time() - float(updated_at)
+    except (TypeError, ValueError):
+        elapsed = 0
+
+    if reached_target:
+        status["stage"] = "complete"
+        status["message"] = f"Güncelleme v{target_version} sürümüne tamamlandı."
+    elif elapsed >= 180:
+        status["stage"] = "failed"
+        status["message"] = "Yeni sürüm zamanında başlamadı. Servis durumunu kontrol edin."
+    else:
+        return status
+
+    database_path = Path(current_app.config["DATABASE_PATH"])
+    status_path = database_path.parent / "update-status.json"
+    temp_path = status_path.with_suffix(".tmp")
+    temp_path.write_text(json.dumps(status, ensure_ascii=False), encoding="utf-8")
+    os.replace(temp_path, status_path)
+    return status
+
+
 @bp.route("/updates", methods=["GET", "POST"])
 @login_required
 def updates():
     current_version = current_app.config["APP_VERSION"]
-    status = _update_status()
+    status = _reconcile_update_status(_update_status(), current_version)
     busy = status and status.get("stage") in {"downloading", "installing", "restarting"}
     latest_version = None
     error = None
