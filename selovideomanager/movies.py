@@ -394,6 +394,46 @@ def create_category():
             flash("Bu kategori zaten mevcut.", "error")
     return redirect(url_for("movies.categories"))
 
+@bp.post("/categories/<int:category_id>/edit")
+@login_required
+def edit_category(category_id):
+    db = get_db()
+    category = db.execute("SELECT id FROM movie_category WHERE id = ?", (category_id,)).fetchone()
+    name = request.form.get("name", "").strip()
+    if not category:
+        flash("Film kategorisi bulunamadı.", "error")
+    elif not name or len(name) > 80:
+        flash("Kategori adı 1–80 karakter olmalıdır.", "error")
+    else:
+        try:
+            db.execute("UPDATE movie_category SET name = ? WHERE id = ?", (name, category_id))
+            db.commit()
+            flash("Film kategorisi güncellendi.", "success")
+        except sqlite3.IntegrityError:
+            db.rollback()
+            flash("Bu kategori adı zaten kullanılıyor.", "error")
+    return redirect(url_for("movies.categories"))
+
+
+@bp.post("/categories/<int:category_id>/delete")
+@login_required
+def delete_category(category_id):
+    db = get_db()
+    category = db.execute("SELECT name FROM movie_category WHERE id = ?", (category_id,)).fetchone()
+    if not category:
+        flash("Film kategorisi bulunamadı.", "error")
+    else:
+        db.execute("UPDATE movie SET category_id = NULL WHERE category_id = ?", (category_id,))
+        affected_movies = db.execute("SELECT changes()").fetchone()[0]
+        db.execute("DELETE FROM movie_category WHERE id = ?", (category_id,))
+        db.commit()
+        flash(
+            f"“{category['name']}” kategorisi silindi. {affected_movies} filmin kaydı korundu ve Kategorisiz olarak bırakıldı.",
+            "success",
+        )
+    return redirect(url_for("movies.categories"))
+
+
 @bp.get("/categories")
 @login_required
 def categories():
