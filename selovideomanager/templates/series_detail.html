@@ -6,11 +6,11 @@
   <div class="top-actions">{% if series.category_id %}<a class="action-link button-secondary" href="{{ url_for('series.category', category_id=series.category_id) }}">Dizi grubuna dön</a>{% else %}<a class="action-link button-secondary" href="{{ url_for('series.categories') }}">Dizi kategorileri</a>{% endif %}</div>
 </header>
 <section class="card series-management-card">
-  <div class="section-heading"><h2>Dizi işlemleri</h2></div>
+  <div class="section-heading"><h2>Dizi kategorisi</h2></div>
   <div class="series-management-grid">
     <form method="post" action="{{ url_for('series.change_category', series_id=series.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <label for="series-category">Dizi kategorisi</label>
+      <label for="series-category">Kategori</label>
       <div class="series-management-controls">
         <select id="series-category" name="category_id">
           <option value="" {% if not series.category_id %}selected{% endif %}>Kategorisiz</option>
@@ -20,11 +20,6 @@
         </select>
         <button type="submit">Kategoriyi değiştir</button>
       </div>
-    </form>
-    <form method="post" action="{{ url_for('series.delete_series', series_id=series.id) }}" onsubmit="return confirm('Bu dizi ve tüm sezon kayıtları silinecek. Devam edilsin mi?')">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <p class="series-delete-warning">Diziyi silmek, bu diziye bağlı sezon kayıtlarını da kaldırır.</p>
-      <button class="series-delete-button" type="submit">Diziyi sil</button>
     </form>
   </div>
 </section>
