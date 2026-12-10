@@ -9,14 +9,10 @@
     <button type="submit">Filtrele</button>
     {% if query or category_value or state_filter != 'present' %}<a class="action-link button-secondary" href="{{ url_for('movies.index') }}">Temizle</a>{% endif %}
   </form>
-  <form class="movie-scan-compact" method="post" action="{{ url_for('movies.scan') }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <button type="submit" id="scan-button" {% if scan_status.stage == 'scanning' %}disabled{% endif %}>{{ 'Tarama sürüyor…' if scan_status.stage == 'scanning' else 'Medya klasörünü tara' }}</button>
-  </form>
 </section>
 
 <section class="card movie-library">
-  <div class="section-heading"><h2>Medya kütüphanesi</h2><span class="tag">{{ count }} kayıt · sayfa {{ page }} / {{ page_count }}</span></div>
+  <div class="section-heading"><h2>Medya kütüphanesi</h2><span class="tag" id="movie-sync-status" role="status" aria-live="polite">{{ 'Otomatik eşitleme sürüyor…' if scan_status.stage == 'scanning' else 'Otomatik eşitleme açık' }}</span><span class="tag">{{ count }} kayıt · sayfa {{ page }} / {{ page_count }}</span></div>
   {% if movies %}
   <div class="movie-table-wrap">
     <table class="movie-table">
@@ -48,7 +44,7 @@
     </table>
   </div>
   {% else %}
-    <div class="movie-empty"><div class="movie-empty-icon" aria-hidden="true">▤</div><h3>{% if query or category_value or state_filter == 'missing' %}Bu filtrelerle kayıt bulunamadı{% else %}Henüz video kaydı yok{% endif %}</h3><p class="muted">Medya klasöründe video varsa “Medya klasörünü tara” düğmesine bas. Desteklenen formatlar: MP4, MKV, AVI, MOV, WebM, M4V, TS, MPEG, WMV ve M2TS.</p></div>
+    <div class="movie-empty"><div class="movie-empty-icon" aria-hidden="true">▤</div><h3>{% if query or category_value or state_filter == 'missing' %}Bu filtrelerle kayıt bulunamadı{% else %}Henüz video kaydı yok{% endif %}</h3><p class="muted">Medya klasöründeki videolar otomatik eşitlenir ve bu listede gösterilir. Desteklenen formatlar: MP4, MKV, AVI, MOV, WebM, M4V, TS, MPEG, WMV ve M2TS.</p></div>
   {% endif %}
   {% if page_count > 1 %}
   <nav class="movie-pagination" aria-label="Film sayfaları">
@@ -62,22 +58,32 @@
 <script>
 (() => {
   const toolbar = document.getElementById("movie-tools");
-  if (!toolbar || toolbar.dataset.active !== "1") return;
+  if (!toolbar) return;
   const statusUrl = toolbar.dataset.statusUrl;
-  let completed = false;
+  const syncStatus = document.getElementById("movie-sync-status");
+  let wasActive = toolbar.dataset.active === "1";
+  let refreshed = false;
   window.setInterval(async () => {
     try {
       const response = await fetch(statusUrl, { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } });
       if (!response.ok) return;
-      const payload = await response.json();
-      if (!(payload.status || {}).active && !completed) {
-        completed = true;
-        window.setTimeout(() => window.location.reload(), 500);
+      const status = (await response.json()).status || {};
+      const active = Boolean(status.active);
+      syncStatus.textContent = active
+        ? "Otomatik eşitleme sürüyor…"
+        : status.stage === "failed"
+          ? "Otomatik eşitleme yeniden denenecek"
+          : "Otomatik eşitleme açık";
+      if (active) wasActive = true;
+      if (!active && wasActive && !refreshed && status.stage === "complete") {
+        refreshed = true;
+        syncStatus.textContent = "Liste yenileniyor…";
+        window.setTimeout(() => window.location.reload(), 700);
       }
     } catch (_error) {
-      // Keep the compact page usable if a status poll briefly fails.
+      // Keep the library visible if a status poll briefly fails.
     }
-  }, 2000);
+  }, 20000);
 })();
 </script>
 {% endblock %}
