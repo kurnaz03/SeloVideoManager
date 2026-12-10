@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% set https_busy = https_status and https_status.stage in ['validating', 'issuing', 'configuring', 'restarting'] %}
+{% block title %}Sunucular · SeloVideoManager{% endblock %}
+{% block content %}
+<header class="top">
+  <div><h1>Sunucular</h1><span class="tag">Sunucu bilgileri ve güvenli bağlantı</span></div>
+  <a class="button-link" href="{{ url_for('main.dashboard') }}">Panele dön</a>
+</header>
+
+<section class="card">
+  <h2>Sunucu durumu</h2>
+  <div class="grid">
+    <div class="tile"><strong>Sunucu</strong>{{ metrics.hostname }}</div>
+    <div class="tile"><strong>İşletim sistemi</strong>{{ metrics.platform }}</div>
+    <div class="tile"><strong>Uygulama sürümü</strong>v{{ version }}</div>
+    <div class="tile"><strong>İşlemci</strong>{{ metrics.cpu_cores }} çekirdek{% if metrics.load_1m is not none %} · yük {{ "%.2f"|format(metrics.load_1m) }}{% endif %}</div>
+    <div class="tile"><strong>Bellek</strong>{% if metrics.ram_total_gib is not none %}{{ metrics.ram_total_gib }} GiB · %{{ metrics.ram_used_percent }} kullanım{% else %}Bilgi alınamadı{% endif %}</div>
+    <div class="tile"><strong>Disk</strong>{{ metrics.disk_total_gib }} GiB · %{{ metrics.disk_used_percent }} kullanım · {{ metrics.disk_free_gib }} GiB boş</div>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Alan adı ve HTTPS</h2>
+  {% if https_status %}
+    <div id="https-live-status" class="notice {{ 'error' if https_status.stage == 'failed' else 'success' if https_status.stage == 'complete' else 'info' }}" role="status" aria-live="polite">{{ https_status.message }}</div>
+    {% if https_status.stage == 'complete' and https_status.domain %}<p>Güvenli panel: <a href="https://{{ https_status.domain }}/">https://{{ https_status.domain }}</a></p>{% endif %}
+  {% else %}
+    <div id="https-live-status" class="notice info" role="status" aria-live="polite">{% if helper_ready %}HTTPS kurulumu için alan adını girin.{% else %}HTTPS yardımcısı bir defaya mahsus kurulmalı.{% endif %}</div>
+  {% endif %}
+
+  {% if not helper_ready %}
+    <p class="muted">Aşağıdaki root komutunu PuTTY'de bir kez çalıştır. Bu, yalnızca HTTPS isteğini işleyen sınırlı bir systemd yardımcısı kurar.</p>
+    <pre class="command">{{ install_command }}</pre>
+    <p class="muted">Kurulumdan sonra sayfayı yenile. Sonraki sertifika ayarlarını buradan yapabilirsin.</p>
+  {% else %}
+    <p class="muted">Önce DNS'te alan adının A kaydını bu sunucuya yönlendir ve güvenlik duvarında TCP 80 ile 443'ü aç. Sertifika doğrulaması başarısız olursa DNS ve port durumunu kontrol et.</p>
+    <form method="post" action="{{ url_for('main.servers') }}" id="https-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="field">Alan adı
+        <input name="domain" type="text" value="{{ https_domain }}" placeholder="panel.ornekalanadi.com" autocomplete="url" required {% if https_busy %}disabled{% endif %}>
+      </label>
+      <label class="check-row"><input type="checkbox" name="dns_ready" value="yes" required {% if https_busy %}disabled{% endif %}> DNS kaydını bu sunucuya yönlendirdim; TCP 80 ve 443 erişilebilir.</label>
+      <label class="check-row"><input type="checkbox" name="agree_terms" value="yes" required {% if https_busy %}disabled{% endif %}> <a href="https://letsencrypt.org/repository/" target="_blank" rel="noopener">Let's Encrypt kullanım koşullarını</a> kabul ediyor ve bu alan adı için sertifika isteğini onaylıyorum.</label>
+      <button type="submit" id="https-submit" {% if https_busy %}disabled{% endif %}>HTTPS kurulumunu başlat</button>
+    </form>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Veri ve güvenlik</h2>
+  <p class="muted">HTTPS kurulumu uygulama veritabanına veya medya dosyalarına dokunmaz. Panel oturum çerezi HTTPS için güvenli moda alınır. Kurulum tamamlanınca panel alan adına yönlendirilir.</p>
+</section>
+
+{% if helper_ready %}
+<script>
+(() => {
+  const statusBox = document.getElementById("https-live-status");
+  const statusUrl = {{ url_for('main.servers_https_status')|tojson }};
+  let activeDomain = {{ https_status.domain|tojson if https_status and https_status.domain else '""' }};
+  let lastStage = {{ https_status.stage|tojson if https_status and https_status.stage else '""' }};
+  const messages = {
+    validating: "Alan adı ve Nginx yapılandırması kontrol ediliyor…",
+    issuing: "Let's Encrypt sertifikası alınıyor…",
+    configuring: "HTTPS Nginx ayarları uygulanıyor…",
+    restarting: "Panel güvenli bağlantı için yeniden başlatılıyor…",
+    complete: "HTTPS başarıyla etkinleştirildi.",
+    failed: "HTTPS kurulumu tamamlanamadı. Ayrıntı aşağıda gösteriliyor."
+  };
+
+  async function poll() {
+    try {
+      const response = await fetch(statusUrl, { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } });
+      if (!response.ok) throw new Error("Durum alınamadı");
+      const payload = await response.json();
+      const status = payload.status;
+      if (!status || !status.stage) return;
+      const previousStage = lastStage;
+      lastStage = status.stage;
+      activeDomain = status.domain || activeDomain;
+      statusBox.textContent = status.message || messages[lastStage] || "HTTPS durumu kontrol ediliyor…";
+      statusBox.className = "notice " + (lastStage === "failed" ? "error" : lastStage === "complete" ? "success" : "info");
+      if (lastStage === "complete") {
+        if (window.location.protocol !== "https:" && activeDomain) {
+          window.location.replace("https://" + activeDomain + "/servers");
+        } else if (["validating", "issuing", "configuring", "restarting"].includes(previousStage)) {
+          window.location.reload();
+        }
+      }
+    } catch (_error) {
+      if (lastStage === "restarting" && activeDomain && window.location.protocol !== "https:") {
+        window.location.replace("https://" + activeDomain + "/servers");
+        return;
+      }
+      statusBox.className = "notice info";
+      statusBox.textContent = "Sunucu yeniden başlıyor; bağlantı kurulunca durum güncellenecek…";
+    }
+  }
+
+  const form = document.getElementById("https-form");
+  if (form) form.addEventListener("submit", () => {
+    const button = document.getElementById("https-submit");
+    button.disabled = true;
+    statusBox.className = "notice info";
+    statusBox.textContent = "HTTPS isteği gönderiliyor…";
+  });
+  window.setInterval(poll, 2000);
+})();
+</script>
+{% endif %}
+{% endblock %}
