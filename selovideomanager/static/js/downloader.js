@@ -13,6 +13,17 @@
   const episodeFields = document.querySelector("[data-episode-fields]");
   const episodeNumber = document.querySelector("[data-episode-number]");
   const episodeName = document.querySelector("[data-episode-name]");
+  const movieTitleInput = document.querySelector("[data-movie-title]");
+  const movieSuggestions = document.querySelector("[data-movie-suggestions]");
+  const movieSearchStatus = document.querySelector("[data-movie-search-status]");
+  const moviePreview = document.querySelector("[data-movie-preview]");
+  const moviePoster = document.querySelector("[data-movie-poster]");
+  const moviePreviewTitle = document.querySelector("[data-movie-preview-title]");
+  const moviePreviewYear = document.querySelector("[data-movie-preview-year]");
+  const moviePreviewOverview = document.querySelector("[data-movie-preview-overview]");
+  let selectedMovie = null;
+  let movieSearchTimer = null;
+  let movieSearchSequence = 0;
   const csrf = form.dataset.csrf || "";
   const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -36,6 +47,9 @@
       select.disabled = !visible;
       select.required = visible;
     }
+    const movieTarget = target === "movie";
+    movieTitleInput.disabled = !movieTarget;
+    movieTitleInput.required = movieTarget;
     seriesSelect.disabled = !seriesTarget || !seriesCategory.value || seriesSelect.options.length < 2;
     seriesSelect.required = seriesTarget;
     seasonSelect.disabled = !seriesTarget || !seriesSelect.value || seasonSelect.options.length < 2;
@@ -44,6 +58,82 @@
     episodeNumber.required = seriesTarget;
     episodeName.disabled = !seriesTarget || !seasonSelect.value;
     episodeFields.hidden = !seriesTarget || !seasonSelect.value;
+  }
+
+  function clearMovieSuggestions() {
+    movieSuggestions.replaceChildren();
+    movieSuggestions.hidden = true;
+  }
+
+  function showMovieSearchStatus(text, isError = false) {
+    movieSearchStatus.hidden = !text;
+    movieSearchStatus.textContent = text;
+    movieSearchStatus.className = isError ? "muted tmdb-lookup-status error" : "muted tmdb-lookup-status";
+  }
+
+  function selectMovie(item) {
+    selectedMovie = item;
+    movieTitleInput.value = item.title;
+    clearMovieSuggestions();
+    showMovieSearchStatus("");
+    moviePreviewTitle.textContent = item.title;
+    moviePreviewYear.textContent = item.release_year ? "(" + item.release_year + ")" : "";
+    moviePreviewOverview.textContent = item.overview || "TMDB’de açıklama bulunmuyor.";
+    moviePoster.hidden = !item.poster_url;
+    if (item.poster_url) {
+      moviePoster.src = item.poster_url;
+      moviePoster.alt = item.title + " afişi";
+    } else {
+      moviePoster.removeAttribute("src");
+      moviePoster.alt = "";
+    }
+    moviePreview.hidden = false;
+  }
+
+  function renderMovieSuggestions(items) {
+    movieSuggestions.replaceChildren();
+    if (!items.length) {
+      movieSuggestions.hidden = true;
+      showMovieSearchStatus("TMDB’de eşleşen film bulunamadı.");
+      return;
+    }
+    for (const item of items) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "tmdb-suggestion";
+      button.setAttribute("role", "option");
+      const image = document.createElement("img");
+      image.alt = "";
+      image.loading = "lazy";
+      if (item.poster_url) image.src = item.poster_url;
+      const text = document.createElement("span");
+      const title = document.createElement("strong");
+      title.textContent = item.title;
+      const secondary = document.createElement("small");
+      secondary.textContent = [item.release_year, item.overview].filter(Boolean).join(" · ") || "TMDB film kaydı";
+      text.append(title, secondary);
+      button.append(image, text);
+      button.addEventListener("click", () => selectMovie(item));
+      movieSuggestions.append(button);
+    }
+    movieSuggestions.hidden = false;
+    showMovieSearchStatus("Bir filmi seçerek afiş ve açıklama bilgisini doğrulayın.");
+  }
+
+  async function searchMovies(query, sequence) {
+    try {
+      const response = await fetch("/downloader/movie-suggestions?q=" + encodeURIComponent(query), {
+        cache: "no-store", credentials: "same-origin"
+      });
+      const data = await response.json();
+      if (sequence !== movieSearchSequence || movieTitleInput.value.trim() !== query) return;
+      if (!response.ok) throw new Error(data.error || "TMDB film önerileri alınamadı.");
+      renderMovieSuggestions(data.suggestions || []);
+    } catch (error) {
+      if (sequence !== movieSearchSequence) return;
+      clearMovieSuggestions();
+      showMovieSearchStatus(error.message, true);
+    }
   }
 
   function resetSelect(select, placeholder) {
@@ -121,8 +211,13 @@
              job.episode_name ? "Bölüm " + (job.episode_number || "") + " · " + job.episode_name : ""]
               .filter(Boolean).join(" / ")
           : job.category_name;
+        const movieTitle = job.movie_title
+          ? job.movie_title + (job.movie_release_year ? " (" + job.movie_release_year + ")" : "")
+          : "";
         const target = (job.target_type === "series" ? "Dizi" : "Film") +
-          (hierarchy ? " · " + hierarchy : "");
+          (job.target_type === "movie" && movieTitle
+            ? " · " + movieTitle + (hierarchy ? " / " + hierarchy : "")
+            : hierarchy ? " · " + hierarchy : "");
         return '<tr><td class="download-name">' + escapeHtml(name) +
           (job.error ? '<small class="error">' + escapeHtml(job.error) + '</small>' : '') +
           '</td><td>' + source + '</td><td>' + escapeHtml(target) +
@@ -143,7 +238,27 @@
       : "https://site.com/video.mp4";
     updateFormOptions();
   });
-  targetSelect.addEventListener("change", updateFormOptions);
+  targetSelect.addEventListener("change", () => {
+    updateFormOptions();
+    if (targetSelect.value !== "movie") clearMovieSuggestions();
+  });
+  movieTitleInput.addEventListener("input", () => {
+    selectedMovie = null;
+    moviePreview.hidden = true;
+    clearMovieSuggestions();
+    const query = movieTitleInput.value.trim();
+    const sequence = ++movieSearchSequence;
+    window.clearTimeout(movieSearchTimer);
+    if (query.length < 2) {
+      showMovieSearchStatus(query ? "En az iki harf yazın." : "");
+      return;
+    }
+    showMovieSearchStatus("TMDB’de aranıyor…");
+    movieSearchTimer = window.setTimeout(() => searchMovies(query, sequence), 350);
+  });
+  document.addEventListener("click", event => {
+    if (!event.target.closest(".tmdb-movie-search")) clearMovieSuggestions();
+  });
   seriesCategory.addEventListener("change", loadSeries);
   seriesSelect.addEventListener("change", loadSeasons);
   seasonSelect.addEventListener("change", () => {
@@ -167,6 +282,15 @@
       category_id: categorySelect.value,
       quality: qualitySelect.value
     };
+    if (targetSelect.value === "movie") {
+      if (!selectedMovie) {
+        message.className = "notice error";
+        message.textContent = "Devam etmek için film adını yazıp TMDB önerilerinden bir kayıt seçin.";
+        movieTitleInput.focus();
+        return;
+      }
+      payload.tmdb_id = selectedMovie.tmdb_id;
+    }
     if (targetSelect.value === "series") {
       payload.series_id = seriesSelect.value;
       payload.season_id = seasonSelect.value;
