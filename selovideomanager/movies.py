@@ -327,7 +327,7 @@ def index():
     state_filter = request.args.get("state", "present")
     if state_filter not in {"present", "missing", "all"}:
         state_filter = "present"
-    clauses = []
+    clauses = ["NOT EXISTS (SELECT 1 FROM series_episode ep WHERE ep.relative_path = m.relative_path)"]
     params = []
     if state_filter == "present":
         clauses.append("m.present = 1")
@@ -345,7 +345,7 @@ def index():
         params.append(category_id)
     where_sql = " WHERE " + " AND ".join(clauses) if clauses else ""
     count = db.execute("SELECT COUNT(*) FROM movie m" + where_sql, params).fetchone()[0]
-    total_bytes = db.execute("SELECT COALESCE(SUM(file_size), 0) FROM movie WHERE present = 1").fetchone()[0]
+    total_bytes = db.execute("""SELECT COALESCE(SUM(m.file_size), 0) FROM movie m\n                              WHERE m.present = 1\n                                AND NOT EXISTS (SELECT 1 FROM series_episode ep WHERE ep.relative_path = m.relative_path)""").fetchone()[0]
     page_count = max(1, (count + PAGE_SIZE - 1) // PAGE_SIZE)
     page = min(max(request.args.get("page", 1, type=int), 1), page_count)
     movies = db.execute(
