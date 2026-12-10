@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% block title %}Filmler · SeloVideoManager{% endblock %}
+{% block content %}
+<header class="page-intro">
+  <div><h1>Filmler</h1><p>Medya klasöründeki video dosyalarını tara, bilgilerini düzenle ve kategorilere ayır.</p></div>
+  <div class="top-actions"><form method="post" action="{{ url_for('movies.scan') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" id="scan-button" {% if scan_status.stage == 'scanning' %}disabled{% endif %}>{{ 'Tarama sürüyor…' if scan_status.stage == 'scanning' else 'Medya klasörünü tara' }}</button></form></div>
+</header>
+
+<section class="movie-summary" aria-label="Film kütüphanesi özeti">
+  <div class="movie-summary-card"><span class="summary-label">Eşleşen kayıt</span><strong>{{ count }}</strong></div>
+  <div class="movie-summary-card"><span class="summary-label">Kayıtlı medya boyutu</span><strong>{{ total_bytes_label }}</strong></div>
+  <div class="movie-summary-card movie-root-card"><span class="summary-label">Tarama klasörü</span><strong>{{ media_root }}</strong></div>
+</section>
+
+<section class="card movie-scan-card" id="movie-scan-panel" data-status-url="{{ url_for('movies.scan_status') }}" data-active="{{ '1' if scan_status.stage == 'scanning' else '0' }}">
+  <div class="movie-scan-row"><div><h2>Medya taraması</h2><p class="muted">Kaynak video dosyaları değiştirilmez veya silinmez. Dosya adı, boyut, süre ve çözünürlük bilgileri okunup panele kaydedilir.</p></div><div class="scan-indicator {{ 'running' if scan_status.stage == 'scanning' else '' }}" aria-hidden="true"></div></div>
+  <div id="movie-scan-status" class="notice {{ 'success' if scan_status.stage == 'complete' else 'error' if scan_status.stage == 'failed' else 'info' if scan_status.stage == 'scanning' else '' }}" role="status" aria-live="polite">{{ scan_status.message }}</div>
+  <div class="scan-progress" id="movie-scan-progress" {% if scan_status.stage != 'scanning' %}hidden{% endif %}><span></span></div>
+  <div class="scan-counts"><span><strong id="scan-count">{{ scan_status.scanned or 0 }}</strong> incelendi</span><span><strong id="scan-new-count">{{ scan_status.discovered or 0 }}</strong> yeni kayıt</span><span><strong id="scan-error-count">{{ scan_status.errors or 0 }}</strong> bilgi uyarısı</span></div>
+</section>
+
+<section class="movie-tools">
+  <form class="movie-filter card" method="get" action="{{ url_for('movies.index') }}">
+    <label class="movie-search">Film veya dosya ara<input name="q" type="search" value="{{ query }}" placeholder="Başlık ya da dosya adı"></label>
+    <label>Kategori<select name="category"><option value="">Tüm kategoriler</option>{% for category in categories %}<option value="{{ category.id }}" {% if category_value|string == category.id|string %}selected{% endif %}>{{ category.name }}</option>{% endfor %}</select></label>
+    <label>Dosya durumu<select name="state"><option value="present" {% if state_filter == 'present' %}selected{% endif %}>Mevcut dosyalar</option><option value="missing" {% if state_filter == 'missing' %}selected{% endif %}>Eksik dosyalar</option><option value="all" {% if state_filter == 'all' %}selected{% endif %}>Tümü</option></select></label>
+    <button type="submit">Filtrele</button>
+    {% if query or category_value or state_filter != 'present' %}<a class="action-link button-secondary" href="{{ url_for('movies.index') }}">Temizle</a>{% endif %}
+  </form>
+  <details class="category-manager card">
+    <summary>Film kategorisi ekle</summary>
+    <form method="post" action="{{ url_for('movies.create_category') }}" class="category-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>Kategori adı<input name="name" maxlength="80" placeholder="Örn. Aksiyon" required></label>
+      <button type="submit">Kategori oluştur</button>
+    </form>
+  </details>
+</section>
+
+<section class="card movie-library">
+  <div class="section-heading"><h2>Medya kütüphanesi</h2><span class="tag">{{ count }} kayıt · sayfa {{ page }} / {{ page_count }}</span></div>
+  {% if movies %}
+  <div class="movie-table-wrap">
+    <table class="movie-table">
+      <thead><tr><th>Film adı / dosya</th><th>Kategori</th><th>Süre</th><th>Çözünürlük</th><th>Boyut</th><th>Format</th><th>Durum</th><th>İşlem</th></tr></thead>
+      <tbody>
+      {% for movie in movies %}
+        <tr>
+          <td data-label="Film adı / dosya"><div class="movie-file-title">{{ movie.title }}{% if movie.release_year %} <span class="movie-year">({{ movie.release_year }})</span>{% endif %}</div><div class="movie-file-path" title="{{ movie.relative_path }}">{{ movie.relative_path }}</div></td>
+          <td data-label="Kategori">{{ movie.category_name or 'Kategorisiz' }}</td>
+          <td data-label="Süre">{{ movie.duration_label }}</td>
+          <td data-label="Çözünürlük">{{ movie.resolution_label }}</td>
+          <td data-label="Boyut">{{ movie.size_label }}</td>
+          <td data-label="Format">{{ movie.container|upper or '—' }}</td>
+          <td data-label="Durum"><span class="movie-state {{ 'missing' if not movie.present else 'ready' }}">{{ 'Dosya eksik' if not movie.present else 'Hazır' }}</span>{% if movie.metadata_error %}<span class="movie-warning" title="{{ movie.metadata_error }}">Bilgi uyarısı</span>{% endif %}</td>
+          <td data-label="İşlem">
+            <details class="movie-edit"><summary>Düzenle</summary>
+              <form method="post" action="{{ url_for('movies.edit', movie_id=movie.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="return_q" value="{{ query }}"><input type="hidden" name="return_category" value="{{ category_value }}"><input type="hidden" name="return_state" value="{{ state_filter }}"><input type="hidden" name="return_page" value="{{ page }}">
+                <label>Film adı<input name="title" maxlength="250" value="{{ movie.title }}" required></label>
+                <label>Yıl<input name="release_year" type="number" min="1888" max="2200" value="{{ movie.release_year or '' }}" placeholder="Yıl"></label>
+                <label>Kategori<select name="category_id"><option value="">Kategorisiz</option>{% for category in categories %}<option value="{{ category.id }}" {% if movie.category_id == category.id %}selected{% endif %}>{{ category.name }}</option>{% endfor %}</select></label>
+                <button type="submit">Bilgileri kaydet</button>
+              </form>
+            </details>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <div class="movie-empty"><div class="movie-empty-icon" aria-hidden="true">▤</div><h3>{% if query or category_value or state_filter == 'missing' %}Bu filtrelerle kayıt bulunamadı{% else %}Henüz video kaydı yok{% endif %}</h3><p class="muted">Medya klasöründe video varsa “Medya klasörünü tara” düğmesine bas. Desteklenen formatlar: MP4, MKV, AVI, MOV, WebM, M4V, TS, MPEG, WMV ve M2TS.</p></div>
+  {% endif %}
+  {% if page_count > 1 %}
+  <nav class="movie-pagination" aria-label="Film sayfaları">
+    {% if page > 1 %}<a class="action-link button-secondary" href="{{ url_for('movies.index', q=query, category=category_value, state=state_filter, page=page-1) }}">Önceki</a>{% endif %}
+    <span>{{ page }} / {{ page_count }}</span>
+    {% if page < page_count %}<a class="action-link button-secondary" href="{{ url_for('movies.index', q=query, category=category_value, state=state_filter, page=page+1) }}">Sonraki</a>{% endif %}
+  </nav>
+  {% endif %}
+</section>
+
+<script>
+(() => {
+  const panel = document.getElementById("movie-scan-panel");
+  if (!panel || panel.dataset.active !== "1") return;
+  const statusBox = document.getElementById("movie-scan-status");
+  const progress = document.getElementById("movie-scan-progress");
+  const scanButton = document.getElementById("scan-button");
+  const statusUrl = panel.dataset.statusUrl;
+  let finished = false;
+  async function poll() {
+    try {
+      const response = await fetch(statusUrl, { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } });
+      if (!response.ok) return;
+      const payload = await response.json();
+      const status = payload.status || {};
+      statusBox.textContent = status.message || "Tarama sürüyor…";
+      statusBox.className = "notice " + (status.stage === "failed" ? "error" : status.stage === "complete" ? "success" : "info");
+      document.getElementById("scan-count").textContent = status.scanned || 0;
+      document.getElementById("scan-new-count").textContent = status.discovered || 0;
+      document.getElementById("scan-error-count").textContent = status.errors || 0;
+      if (!status.active && !finished) {
+        finished = true;
+        progress.hidden = true;
+        scanButton.disabled = false;
+        scanButton.textContent = "Medya klasörünü tara";
+        window.setTimeout(() => window.location.reload(), 900);
+      }
+    } catch (_error) {
+      statusBox.textContent = "Tarama durumu alınamadı; sayfayı yenileyip sonucu kontrol et.";
+    }
+  }
+  window.setInterval(poll, 2000);
+})();
+</script>
+{% endblock %}
