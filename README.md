@@ -2,17 +2,18 @@
 
 Flask tabanlı video yönetim paneli.
 
-- **Sürüm:** `1.0.2`
+- **Sürüm:** `1.0.3`
 - **Desteklenen sistemler:** Debian 12 ve Debian 13
 - **Teknoloji:** Python, Flask, SQLite, Gunicorn ve Nginx
 - **Panel portu:** TCP 8091
 
-## v1.0.2
+## v1.0.3
 
 - Yönetim paneline GitHub kararlı sürümlerini denetleyen güncelleme sayfası eklendi.
 - Yönetici, yeni sürümü panelden başlatabilir; işlem durumu ekranda gösterilir.
 - Güncelleyici arşiv yollarını doğrular, dosya türlerini sınırlar ve başarısızlıkta önceki uygulama dosyalarını geri yükler.
 - Güncelleme `.env`, veritabanı ve veri dizinine dokunmaz.
+- Debian servis hesabının yazma izni olan dizin güncelleme geçici dosyaları için kullanılır.
 
 ## v1.0.1
 
@@ -30,7 +31,7 @@ Flask tabanlı video yönetim paneli.
 
 Film, dizi, indirme, dönüştürme ve canlı yayın modülleri sonraki geliştirme adımlarında eklenecektir.
 
-## GitHub üzerinden ilk kurulum veya yükseltme
+## GitHub üzerinden ilk kurulum
 
 Depo herkese açıktır. Debian sunucusunda:
 
@@ -38,13 +39,31 @@ Depo herkese açıktır. Debian sunucusunda:
 sudo apt update
 sudo apt install -y ca-certificates curl tar
 cd /tmp
-curl -fL https://github.com/kurnaz03/SeloVideoManager/archive/refs/tags/v1.0.2.tar.gz -o SeloVideoManager-v1.0.2.tar.gz
-tar -xzf SeloVideoManager-v1.0.2.tar.gz
-cd SeloVideoManager-1.0.2
+curl -fL https://github.com/kurnaz03/SeloVideoManager/archive/refs/tags/v1.0.3.tar.gz -o SeloVideoManager-v1.0.3.tar.gz
+tar -xzf SeloVideoManager-v1.0.3.tar.gz
+cd SeloVideoManager-1.0.3
 sudo bash install.sh
 ```
 
 Kurulum uygulamayı `/opt/selovideomanager` altına kopyalar, `selovideomanager` systemd servisini oluşturur ve Nginx'i 8091 portunda yapılandırır. İlk yönetici hesabını `http://SUNUCU_IP:8091/setup` adresinden oluşturun.
+
+## v1.0.2 veya önceki sürümden bir defalık yükseltme
+
+Mevcut sunucuda Nginx zaten 8091 portunu kullandığı için kurulum betiğini tekrar çalıştırmayın. İlk panel güncelleme desteğini kurmak için uygulama dizinini yenileyip servisi yeniden başlatın. Bu işlem `.env` ve `/var/lib/selovideomanager` verilerini korur:
+
+```bash
+cd /tmp
+curl -fL https://github.com/kurnaz03/SeloVideoManager/archive/refs/tags/v1.0.3.tar.gz -o SeloVideoManager-v1.0.3.tar.gz
+tar -xzf SeloVideoManager-v1.0.3.tar.gz
+cd SeloVideoManager-1.0.3
+sudo rsync -a --delete selovideomanager/ /opt/selovideomanager/selovideomanager/
+sudo install -o selovideomanager -g selovideomanager -m 640 requirements.txt /opt/selovideomanager/requirements.txt
+sudo install -o selovideomanager -g selovideomanager -m 640 VERSION /opt/selovideomanager/VERSION
+sudo install -o selovideomanager -g selovideomanager -m 640 wsgi.py /opt/selovideomanager/wsgi.py
+sudo chown -R selovideomanager:selovideomanager /opt/selovideomanager/selovideomanager
+sudo /opt/selovideomanager/.venv/bin/pip install -r /opt/selovideomanager/requirements.txt
+sudo systemctl restart selovideomanager
+```
 
 ## Servis komutları
 
