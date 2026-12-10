@@ -2,12 +2,12 @@
 
 Flask tabanlı video yönetim paneli.
 
-- **Sürüm:** `1.0.4`
+- **Sürüm:** `1.0.5`
 - **Desteklenen sistemler:** Debian 12 ve Debian 13
 - **Teknoloji:** Python, Flask, SQLite, Gunicorn ve Nginx
 - **Panel portu:** TCP 8091
 
-## v1.0.4
+## v1.0.5
 
 - Yönetim paneline GitHub kararlı sürümlerini denetleyen güncelleme sayfası eklendi.
 - Yönetici, yeni sürümü panelden başlatabilir; işlem durumu ekranda gösterilir.
@@ -15,6 +15,7 @@ Flask tabanlı video yönetim paneli.
 - Güncelleme `.env`, veritabanı ve veri dizinine dokunmaz.
 - Debian servis hesabının yazma izni olan dizin güncelleme geçici dosyaları için kullanılır.
 - Paneldeki açıklama metni sürüm numarasını dinamik gösterir.
+- Panel, servis yeniden başladıktan sonra güncelleme durumunu tamamlandı olarak toparlar.
 
 ## v1.0.1
 
@@ -40,23 +41,23 @@ Depo herkese açıktır. Debian sunucusunda:
 sudo apt update
 sudo apt install -y ca-certificates curl tar
 cd /tmp
-curl -fL https://github.com/kurnaz03/SeloVideoManager/archive/refs/tags/v1.0.4.tar.gz -o SeloVideoManager-v1.0.4.tar.gz
-tar -xzf SeloVideoManager-v1.0.4.tar.gz
-cd SeloVideoManager-1.0.4
+curl -fL https://github.com/kurnaz03/SeloVideoManager/archive/refs/tags/v1.0.5.tar.gz -o SeloVideoManager-v1.0.5.tar.gz
+tar -xzf SeloVideoManager-v1.0.5.tar.gz
+cd SeloVideoManager-1.0.5
 sudo bash install.sh
 ```
 
 Kurulum uygulamayı `/opt/selovideomanager` altına kopyalar, `selovideomanager` systemd servisini oluşturur ve Nginx'i 8091 portunda yapılandırır. İlk yönetici hesabını `http://SUNUCU_IP:8091/setup` adresinden oluşturun.
 
-## v1.0.3 veya önceki sürümden bir defalık yükseltme
+## v1.0.4 veya önceki sürümden bir defalık yükseltme
 
 Mevcut sunucuda Nginx zaten 8091 portunu kullandığı için kurulum betiğini tekrar çalıştırmayın. İlk panel güncelleme desteğini kurmak için uygulama dizinini yenileyip servisi yeniden başlatın. Bu işlem `.env` ve `/var/lib/selovideomanager` verilerini korur:
 
 ```bash
 cd /tmp
-curl -fL https://github.com/kurnaz03/SeloVideoManager/archive/refs/tags/v1.0.4.tar.gz -o SeloVideoManager-v1.0.4.tar.gz
-tar -xzf SeloVideoManager-v1.0.4.tar.gz
-cd SeloVideoManager-1.0.4
+curl -fL https://github.com/kurnaz03/SeloVideoManager/archive/refs/tags/v1.0.5.tar.gz -o SeloVideoManager-v1.0.5.tar.gz
+tar -xzf SeloVideoManager-v1.0.5.tar.gz
+cd SeloVideoManager-1.0.5
 sudo rsync -a --delete selovideomanager/ /opt/selovideomanager/selovideomanager/
 sudo install -o selovideomanager -g selovideomanager -m 640 requirements.txt /opt/selovideomanager/requirements.txt
 sudo install -o selovideomanager -g selovideomanager -m 640 VERSION /opt/selovideomanager/VERSION
