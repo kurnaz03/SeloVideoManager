@@ -2,12 +2,28 @@
 
 Flask tabanlı video yönetim paneli.
 
-- **Sürüm:** `1.2.8`
+## v1.3.0
+
+- YouTube video bağlantıları için tek aktif iş kuyruğu ve ilerleme takibi eklendi.
+- İndirilen dosyalar seçili medya klasöründeki `YouTube Downloads` dizinine kaydedilir.
+- Ayarlar sayfasına sunucu tarayıcısında YouTube oturumu açma ve çerez aktarımı eklendi.
+- Oturum çerezleri şifrelenmiş olarak saklanır ve `yt-dlp` indirmelerinde kullanılır.
+- Debian kurucusu Chromium tabanlı özel sunucu tarayıcısını hazırlar.
+
+Mevcut sunucuda güncellemeden sonra sunucu tarayıcısını bir kez root olarak kurun:
+
+```bash
+sudo bash /opt/selovideomanager/selovideomanager/deploy/install_youtube_session.sh
+```
+
+Ardından panelde **Ayarlar → YouTube oturumu** sayfasını açın ve giriş yapın.
+
+- **Sürüm:** `1.3.0`
 - **Desteklenen sistemler:** Debian 12 ve Debian 13
 - **Teknoloji:** Python, Flask, SQLite, Gunicorn, Nginx ve FFmpeg
 - **Panel portu:** TCP 8091
 
-## v1.2.8
+## v1.3.0
 
 - Bölüm tablosunda yalnız medya dosyasıyla eklenmiş bölümler gösterilir; TMDB kayıtları sadece ekleme önerisidir.
 - Bölüm eklerken TMDB önerisi ve eşitlenmiş medya kütüphanesinden video dosyası seçilir.
@@ -69,9 +85,9 @@ Flask tabanlı video yönetim paneli.
 sudo apt update
 sudo apt install -y ca-certificates curl tar
 cd /tmp
-curl -fL https://github.com/kurnaz03/SeloVideoManager/archive/refs/tags/v1.2.8.tar.gz -o SeloVideoManager-v1.2.8.tar.gz
-tar -xzf SeloVideoManager-v1.2.8.tar.gz
-cd SeloVideoManager-1.2.8
+curl -fL https://github.com/kurnaz03/SeloVideoManager/archive/refs/tags/v1.3.0.tar.gz -o SeloVideoManager-v1.3.0.tar.gz
+tar -xzf SeloVideoManager-v1.3.0.tar.gz
+cd SeloVideoManager-1.3.0
 sudo bash install.sh
 ```
 
@@ -79,7 +95,7 @@ Kurulum `/opt/selovideomanager` altında uygulamayı, systemd servisini, Nginx'i
 
 ## Mevcut sunucuyu güncelleme
 
-Panelde **Güncellemeler** sayfasından v1.2.8 sürümünü yükleyin. Güncelleme mevcut uygulama veritabanını, `.env` dosyasını ve medya dosyalarını korur.
+Panelde **Güncellemeler** sayfasından v1.3.0 sürümünü yükleyin. Güncelleme mevcut uygulama veritabanını, `.env` dosyasını ve medya dosyalarını korur.
 
 ## Servis komutları
 
