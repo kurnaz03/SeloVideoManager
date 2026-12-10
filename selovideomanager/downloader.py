@@ -1,5 +1,8 @@
-import fcntl
 import os
+try:
+    import fcntl
+except ImportError:  # Windows development fallback; production is Debian.
+    fcntl = None
 import re
 import subprocess
 import sys
@@ -156,12 +159,13 @@ def ensure_worker(app):
             lock_path = Path(app.config["DATABASE_PATH"]).resolve().parent / "youtube-download-worker.lock"
             lock_path.parent.mkdir(parents=True, exist_ok=True)
             with lock_path.open("a+") as lock_file:
-                while True:
-                    try:
-                        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                        break
-                    except BlockingIOError:
-                        time.sleep(3)
+                if fcntl is not None:
+                    while True:
+                        try:
+                            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                            break
+                        except BlockingIOError:
+                            time.sleep(3)
                 with app.app_context():
                     db = get_db()
                     db.execute(
