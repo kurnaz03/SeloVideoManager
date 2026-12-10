@@ -2,10 +2,15 @@
 
 Flask tabanlı video yönetim paneli.
 
-- **Sürüm:** `1.1.2`
+- **Sürüm:** `1.1.3`
 - **Desteklenen sistemler:** Debian 12 ve Debian 13
 - **Teknoloji:** Python, Flask, SQLite, Gunicorn, Nginx ve FFmpeg
 - **Panel portu:** TCP 8091
+
+## v1.1.3
+
+- Sayfa zeminleri beyaz kaldı; turkuaz-mavi geçişli vurgu rengi eklendi.
+- Butonlar, seçili menü, ikonlar ve ilerleme çizgileri yeni tona uyarlandı.
 
 ## v1.1.2
 
@@ -43,9 +48,9 @@ Flask tabanlı video yönetim paneli.
 sudo apt update
 sudo apt install -y ca-certificates curl tar
 cd /tmp
-curl -fL https://github.com/kurnaz03/SeloVideoManager/archive/refs/tags/v1.1.2.tar.gz -o SeloVideoManager-v1.1.2.tar.gz
-tar -xzf SeloVideoManager-v1.1.2.tar.gz
-cd SeloVideoManager-1.1.2
+curl -fL https://github.com/kurnaz03/SeloVideoManager/archive/refs/tags/v1.1.3.tar.gz -o SeloVideoManager-v1.1.3.tar.gz
+tar -xzf SeloVideoManager-v1.1.3.tar.gz
+cd SeloVideoManager-1.1.3
 sudo bash install.sh
 ```
 
@@ -53,7 +58,7 @@ Kurulum `/opt/selovideomanager` altında uygulamayı, systemd servisini, Nginx'i
 
 ## Mevcut sunucuyu güncelleme
 
-Panelde **Güncellemeler** sayfasından v1.1.2'yi yükleyin. Güncelleme mevcut uygulama veritabanını, `.env` dosyasını ve medya dosyalarını korur. Film taraması, **Depolama** sayfasında seçilmiş medya klasörünü okur.
+Panelde **Güncellemeler** sayfasından v1.1.3'ü yükleyin. Güncelleme mevcut uygulama veritabanını, `.env` dosyasını ve medya dosyalarını korur. Film taraması, **Depolama** sayfasında seçilmiş medya klasörünü okur.
 
 ## Servis komutları
 
