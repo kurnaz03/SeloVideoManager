@@ -306,7 +306,7 @@ def delete_season(series_id, season_id):
 def season_detail(series_id, season_id):
     db = get_db()
     season = db.execute(
-        """SELECT se.*, s.tmdb_id, s.name AS series_name, s.category_id
+        """SELECT se.*, s.id AS parent_series_id, s.tmdb_id, s.name AS series_name, s.category_id
            FROM series_season se
            JOIN tv_series s ON s.id = se.series_id
            WHERE se.id = ? AND se.series_id = ?""",
