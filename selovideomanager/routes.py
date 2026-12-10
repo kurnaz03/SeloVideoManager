@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import Request, urlopen
@@ -165,13 +166,95 @@ def _media_info(path):
 @login_required
 def dashboard():
     media_path = _media_path()
+    media_info = _media_info(media_path)
+    metrics = _server_metrics()
+    db = get_db()
+    movie_count = db.execute("SELECT COUNT(*) FROM movie WHERE present = 1").fetchone()[0]
+    category_count = db.execute("SELECT COUNT(*) FROM movie_category").fetchone()[0]
+    recent_movies = db.execute(
+        """SELECT m.id, m.title, m.release_year, m.duration_seconds, m.width, m.height,
+                  m.file_size, m.container, c.name AS category_name, m.created_at
+           FROM movie m
+           LEFT JOIN movie_category c ON c.id = m.category_id
+           WHERE m.present = 1
+           ORDER BY m.created_at DESC, m.id DESC
+           LIMIT 5"""
+    ).fetchall()
+
+    activities = []
+
+    def add_activity(timestamp, title, detail, icon):
+        try:
+            event_time = datetime.strptime(timestamp, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+            sort_time = event_time.timestamp()
+            display_time = event_time.strftime("%d.%m.%Y %H:%M")
+        except (TypeError, ValueError):
+            sort_time = 0
+            display_time = ""
+        activities.append({
+            "sort_time": sort_time, "title": title, "detail": detail,
+            "when": display_time, "icon": icon,
+        })
+
+    latest_category = db.execute(
+        "SELECT name, created_at FROM movie_category ORDER BY created_at DESC, id DESC LIMIT 1"
+    ).fetchone()
+    if latest_category:
+        add_activity(latest_category["created_at"], "Film kategorisi oluşturuldu",
+                     latest_category["name"], "category")
+
+    latest_movie = db.execute(
+        "SELECT title, created_at FROM movie WHERE present = 1 ORDER BY created_at DESC, id DESC LIMIT 1"
+    ).fetchone()
+    if latest_movie:
+        add_activity(latest_movie["created_at"], "Film kataloğa eklendi",
+                     latest_movie["title"], "movie")
+
+    scan_status = {}
+    scan_status_path = Path(current_app.config["DATABASE_PATH"]).resolve().parent / "movie-scan-status.json"
+    try:
+        scan_status = json.loads(scan_status_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    if scan_status.get("stage") in {"complete", "failed", "scanning"}:
+        updated_at = scan_status.get("updated_at") or scan_status.get("started_at")
+        try:
+            event_time = datetime.fromtimestamp(float(updated_at), tz=timezone.utc)
+            activities.append({
+                "sort_time": event_time.timestamp(),
+                "title": "Medya taraması" if scan_status.get("stage") != "scanning" else "Medya taraması sürüyor",
+                "detail": scan_status.get("message", ""),
+                "when": event_time.strftime("%d.%m.%Y %H:%M"),
+                "icon": "scan",
+            })
+        except (TypeError, ValueError, OSError):
+            pass
+    activities.sort(key=lambda item: item["sort_time"], reverse=True)
+
+    cpu_load_percent = None
+    if metrics["load_1m"] is not None:
+        cpu_load_percent = min(100, max(0, round(metrics["load_1m"] * 100 / metrics["cpu_cores"])))
+    ram_used_gib = None
+    if metrics["ram_total_gib"] is not None and metrics["ram_used_percent"] is not None:
+        ram_used_gib = round(metrics["ram_total_gib"] * metrics["ram_used_percent"] / 100, 1)
+    media_used_gib = None
+    if media_info["exists"] and media_info["total_gib"] is not None and media_info["free_gib"] is not None:
+        media_used_gib = round(media_info["total_gib"] - media_info["free_gib"], 1)
+
     return render_template(
         "dashboard.html",
         version=current_app.config["APP_VERSION"],
         media_path=media_path,
-        media_info=_media_info(media_path),
+        media_info=media_info,
+        server_metrics=metrics,
+        cpu_load_percent=cpu_load_percent,
+        ram_used_gib=ram_used_gib,
+        movie_count=movie_count,
+        category_count=category_count,
+        recent_movies=recent_movies,
+        activities=activities[:5],
+        media_used_gib=media_used_gib,
     )
-
 
 @bp.route("/storage", methods=["GET", "POST"])
 @login_required
