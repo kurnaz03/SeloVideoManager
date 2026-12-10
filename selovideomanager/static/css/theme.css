@@ -245,3 +245,24 @@ code { color: #a2f5ee; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }
+
+.category-page-grid { display: grid; grid-template-columns: minmax(250px, .75fr) minmax(0, 1.25fr); align-items: start; gap: 16px; }
+.category-create-card, .category-list-card { min-width: 0; }
+.category-create-card .section-heading, .category-list-card .section-heading { align-items: center; margin-bottom: 18px; }
+.category-create-card .section-heading h2, .category-list-card .section-heading h2 { margin: 0 0 4px; }
+.category-create-card .section-heading p, .category-list-card .section-heading p { margin: 0; font-size: 12px; }
+.category-create-icon { display: grid; width: 38px; height: 38px; flex: 0 0 38px; place-items: center; border: 1px solid #197b8d; border-radius: 12px; color: var(--cyan); background: #0b3547; font-size: 23px; }
+.category-create-card > label { display: block; margin: 0 0 6px; color: #9fb6cc; font-size: 11px; }
+.category-create-card > input { margin-bottom: 12px; }
+.category-create-card > button { width: 100%; }
+.category-list { display: grid; gap: 8px; }
+.category-row { display: flex; min-width: 0; align-items: center; gap: 11px; padding: 12px; border: 1px solid #1a3a55; border-radius: 11px; color: #deebf8; background: #0a1c30; text-decoration: none; transition: border-color .16s ease, background .16s ease; }
+.category-row:hover { border-color: #16869a; background: #102b42; }
+.category-row-icon { display: grid; width: 35px; height: 35px; flex: 0 0 35px; place-items: center; border: 1px solid #1a6678; border-radius: 10px; color: var(--cyan); background: #0b3445; }
+.category-row-name { min-width: 0; flex: 1; overflow-wrap: anywhere; font-size: 13px; font-weight: 700; }
+.category-row-count { color: #91a9c0; font-size: 11px; white-space: nowrap; }
+.category-row-arrow { color: var(--cyan); font-size: 22px; line-height: 1; }
+.category-empty { padding: 32px 12px; color: #8fa9c1; text-align: center; }
+.category-empty > span { color: var(--cyan); font-size: 25px; }
+.category-empty h3 { margin: 8px 0 4px; color: #e7f6ff; font-size: 15px; }
+.category-empty p { margin: 0; font-size: 12px; }
