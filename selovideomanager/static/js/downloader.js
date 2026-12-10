@@ -20,7 +20,6 @@
   const moviePoster = document.querySelector("[data-movie-poster]");
   const moviePreviewTitle = document.querySelector("[data-movie-preview-title]");
   const moviePreviewYear = document.querySelector("[data-movie-preview-year]");
-  const moviePreviewOverview = document.querySelector("[data-movie-preview-overview]");
   let selectedMovie = null;
   let movieSearchTimer = null;
   let movieSearchSequence = 0;
@@ -78,7 +77,6 @@
     showMovieSearchStatus("");
     moviePreviewTitle.textContent = item.title;
     moviePreviewYear.textContent = item.release_year ? "(" + item.release_year + ")" : "";
-    moviePreviewOverview.textContent = item.overview || "TMDB’de açıklama bulunmuyor.";
     moviePoster.hidden = !item.poster_url;
     if (item.poster_url) {
       moviePoster.src = item.poster_url;
@@ -110,7 +108,7 @@
       const title = document.createElement("strong");
       title.textContent = item.title;
       const secondary = document.createElement("small");
-      secondary.textContent = [item.release_year, item.overview].filter(Boolean).join(" · ") || "TMDB film kaydı";
+      secondary.textContent = item.release_year || "TMDB film kaydı";
       text.append(title, secondary);
       button.append(image, text);
       button.addEventListener("click", () => selectMovie(item));
