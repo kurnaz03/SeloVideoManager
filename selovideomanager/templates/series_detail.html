@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}{{ series.name }} · SeloVideoManager{% endblock %}
+{% block content %}
+<header class="page-intro">
+  <div><h1>{{ series.name }}</h1><p>{% if series.first_air_date %}{{ series.first_air_date[:4] }} · {% endif %}{{ series.category_name or 'Kategorisiz' }}</p></div>
+  <div class="top-actions">{% if series.category_id %}<a class="action-link button-secondary" href="{{ url_for('series.category', category_id=series.category_id) }}">Dizi grubuna dön</a>{% else %}<a class="action-link button-secondary" href="{{ url_for('series.categories') }}">Dizi kategorileri</a>{% endif %}</div>
+</header>
+<section class="card series-detail-card">
+  {% if poster_url %}<img class="series-detail-poster" src="{{ poster_url }}" alt="{{ series.name }} afişi">{% endif %}
+  <div class="series-detail-info">
+    <span class="tag">TMDB · {{ series.tmdb_id }}</span>
+    {% if series.overview %}<p>{{ series.overview }}</p>{% endif %}
+    <h2>Sezonlar <span class="tag">{{ seasons|length }}</span></h2>
+    {% if seasons %}
+    <div class="season-list">
+      {% for season in seasons %}
+      <article class="season-row">
+        {% if season.poster_path %}<img src="https://image.tmdb.org/t/p/w185{{ season.poster_path }}" alt="" loading="lazy">{% else %}<span class="series-poster-placeholder">Sezon</span>{% endif %}
+        <div><h3>{{ season.name }}</h3><p class="muted">{% if season.air_date %}{{ season.air_date[:4] }} · {% endif %}{{ season.episode_count }} bölüm</p>{% if season.overview %}<p>{{ season.overview }}</p>{% endif %}</div>
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}
+      <div class="category-empty"><h3>TMDB’de sezon bilgisi bulunamadı</h3><p>Ayarlar ve TMDB anahtarını kontrol edebilirsin.</p></div>
+    {% endif %}
+  </div>
+</section>
+<p class="tmdb-credit">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+{% endblock %}
