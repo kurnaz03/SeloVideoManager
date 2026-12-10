@@ -93,8 +93,13 @@
   });
   status();
   sync();
-  setInterval(status, 10000);
-  setInterval(sync, 15000);
-  setInterval(screen, 2500);
-  window.addEventListener("pagehide", () => { opened = false; });
+  const statusTimer = setInterval(status, 10000);
+  const syncTimer = setInterval(sync, 15000);
+  const screenTimer = setInterval(screen, 2500);
+  window.addEventListener("pagehide", () => {
+    opened = false;
+    clearInterval(statusTimer);
+    clearInterval(syncTimer);
+    clearInterval(screenTimer);
+  });
 })();
