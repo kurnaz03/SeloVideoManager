@@ -1,6 +1,9 @@
 import json
 import os
+import platform
 import re
+import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -15,6 +18,14 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from . import get_db, login_manager
 
 bp = Blueprint("main", __name__)
+
+HTTPS_REQUEST_PATH = Path("/var/lib/selovideomanager/https-request.json")
+HTTPS_STATUS_PATH = Path("/var/lib/selovideomanager/https-status.json")
+HTTPS_HELPER_PATH = Path("/usr/local/sbin/selovideomanager-https-apply")
+DOMAIN_PATTERN = re.compile(
+    r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$",
+    re.IGNORECASE,
+)
 
 
 class AdminUser(UserMixin):
@@ -251,3 +262,109 @@ def update_status():
     status = _reconcile_update_status(_update_status(), current_version)
     busy = bool(status and status.get("stage") in {"downloading", "installing", "restarting"})
     return jsonify(current_version=current_version, status=status, busy=busy)
+
+
+def _read_https_status():
+    try:
+        return json.loads(HTTPS_STATUS_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _https_helper_ready():
+    if not HTTPS_HELPER_PATH.is_file():
+        return False
+    try:
+        result = subprocess.run(
+            ["systemctl", "is-active", "--quiet", "selovideomanager-https.path"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+            timeout=3,
+        )
+        return result.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def _server_metrics():
+    data_dir = Path(current_app.config["DATABASE_PATH"]).resolve().parent
+    disk = shutil.disk_usage(data_dir)
+    memory = {}
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="ascii").splitlines():
+            key, value = line.split(":", 1)
+            memory[key] = int(value.strip().split()[0])
+    except (OSError, ValueError, IndexError):
+        memory = {}
+    total_kib = memory.get("MemTotal", 0)
+    available_kib = memory.get("MemAvailable", 0)
+    try:
+        load_1m = os.getloadavg()[0]
+    except (AttributeError, OSError):
+        load_1m = None
+    return {
+        "hostname": socket.gethostname(),
+        "platform": platform.platform(),
+        "cpu_cores": os.cpu_count() or 1,
+        "load_1m": load_1m,
+        "ram_total_gib": round(total_kib / 1024 / 1024, 1) if total_kib else None,
+        "ram_used_percent": round((total_kib - available_kib) * 100 / total_kib) if total_kib else None,
+        "disk_total_gib": round(disk.total / 1024**3, 1),
+        "disk_used_percent": round(disk.used * 100 / disk.total) if disk.total else 0,
+        "disk_free_gib": round(disk.free / 1024**3, 1),
+    }
+
+
+@bp.route("/servers", methods=["GET", "POST"])
+@login_required
+def servers():
+    helper_ready = _https_helper_ready()
+    status = _read_https_status()
+    current_domain = status.get("domain", "") if status else ""
+    if request.method == "POST":
+        domain = request.form.get("domain", "").strip().rstrip(".")
+        dns_ready = request.form.get("dns_ready") == "yes"
+        terms_accepted = request.form.get("agree_terms") == "yes"
+        try:
+            domain = domain.encode("idna").decode("ascii").lower()
+        except UnicodeError:
+            domain = ""
+        if not helper_ready:
+            flash("HTTPS yardımcı servisi kurulu değil. PuTTY'deki tek seferlik komutu çalıştırın.", "error")
+        elif not dns_ready:
+            flash("Önce DNS kaydini bu sunucuya yönlendirin ve TCP 80/443 erişimini dogrulayin.", "error")
+        elif not terms_accepted:
+            flash("Sertifika istegi icin Let's Encrypt kullanım koşullarını kabul edin.", "error")
+        elif not DOMAIN_PATTERN.fullmatch(domain):
+            flash("Geçerli bir alan adi girin; http://, port veya yol eklemeyin.", "error")
+        else:
+            payload = json.dumps(
+                {"domain": domain, "requested_at": int(time.time())},
+                ensure_ascii=False,
+            )
+            temp_path = HTTPS_REQUEST_PATH.with_suffix(".tmp")
+            temp_path.write_text(payload, encoding="utf-8")
+            os.chmod(temp_path, 0o640)
+            os.replace(temp_path, HTTPS_REQUEST_PATH)
+            flash("HTTPS istegi sıraya alindi. Kurulum aşamalarını bu sayfada izleyebilirsiniz.", "info")
+            return redirect(url_for("main.servers"))
+
+    data_dir = Path(current_app.config["DATABASE_PATH"]).resolve().parent
+    install_command = "bash /opt/selovideomanager/selovideomanager/deploy/install_https_helper.sh"
+    return render_template(
+        "servers.html",
+        version=current_app.config["APP_VERSION"],
+        metrics=_server_metrics(),
+        helper_ready=helper_ready,
+        https_status=status,
+        https_domain=current_domain,
+        install_command=install_command,
+        data_dir=str(data_dir),
+    )
+
+
+@bp.get("/servers/https-status")
+@login_required
+def servers_https_status():
+    return jsonify(status=_read_https_status(), helper_ready=_https_helper_ready())
