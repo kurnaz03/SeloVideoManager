@@ -64,8 +64,7 @@ def load_request():
             request = json.load(handle)
     finally:
         os.close(fd)
-
-    REQUEST_FILE.unlink(missing_ok=True)
+        REQUEST_FILE.unlink(missing_ok=True)
     if not isinstance(request, dict) or set(request) != {"domain", "requested_at"}:
         raise ValueError("HTTPS isteği beklenen biçimde değil.")
     domain = request["domain"]
