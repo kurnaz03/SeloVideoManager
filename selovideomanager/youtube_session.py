@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet, InvalidToken
-from flask import Blueprint, current_app, jsonify, render_template, request
+from flask import Blueprint, abort, current_app, jsonify, render_template, request
 from flask_login import login_required
 import websocket
 
@@ -141,7 +141,8 @@ def connection():
 @bp.before_request
 @login_required
 def require_login():
-    pass
+    if not current_app.testing and request.headers.get("X-Forwarded-Proto", request.scheme) != "https":
+        abort(400)
 
 
 @bp.get("/")
@@ -230,3 +231,13 @@ def sync():
     except Exception:
         current_app.logger.warning("YouTube cookie synchronization failed.")
         return jsonify(ok=False, message="Oturum çerezleri doğrulanamadı; mevcut kayıt korunuyor."), 503
+
+
+@bp.post("/clear")
+def clear():
+    db = get_db()
+    db.execute("DELETE FROM app_setting WHERE key = 'youtube_cookies_encrypted'")
+    db.commit()
+    response = jsonify(ok=True)
+    response.headers["Cache-Control"] = "no-store"
+    return response
