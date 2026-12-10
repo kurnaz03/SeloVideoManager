@@ -70,6 +70,14 @@ def _init_db(app):
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )"""
         )
+        movie_columns = {row[1] for row in connection.execute("PRAGMA table_info(movie)").fetchall()}
+        for name, declaration in (
+            ("tmdb_id", "INTEGER"),
+            ("overview", "TEXT NOT NULL DEFAULT ''"),
+            ("poster_path", "TEXT NOT NULL DEFAULT ''"),
+        ):
+            if name not in movie_columns:
+                connection.execute(f"ALTER TABLE movie ADD COLUMN {name} {declaration}")
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_movie_title ON movie(title COLLATE NOCASE)"
         )
