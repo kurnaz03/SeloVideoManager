@@ -7,13 +7,17 @@
   {% block head_extra %}{% endblock %}
   <style>
     :root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#17212b;background:#f2f5f8}
-    *{box-sizing:border-box}body{margin:0}.wrap{max-width:980px;margin:8vh auto;padding:24px}
+    *{box-sizing:border-box}body{margin:0}.wrap{max-width:1080px;margin:6vh auto;padding:24px}
     .card{background:white;border:1px solid #dfe5eb;border-radius:14px;padding:28px;box-shadow:0 10px 32px #16283a0d}
     h1{margin-top:0;font-size:1.55rem}.muted{color:#607080}.field{display:block;margin:16px 0}
     label{display:block;font-weight:600;margin-bottom:6px}input{width:100%;padding:11px 12px;border:1px solid #c9d2dc;border-radius:8px;font:inherit}
     button{border:0;border-radius:8px;background:#087f8c;color:white;padding:11px 16px;font:inherit;font-weight:650;cursor:pointer}
     a.button-link{display:inline-block;border-radius:8px;background:#087f8c;color:white;padding:11px 16px;font-weight:650;text-decoration:none}
     .top-actions{display:flex;align-items:center;gap:10px}.top-actions form{margin:0}
+    input[type=checkbox]{width:auto;margin:0 9px 0 0;vertical-align:middle}
+    .check-row{display:flex;align-items:flex-start;gap:4px;margin:15px 0;font-weight:500;line-height:1.45}
+    .check-row input{flex:0 0 auto;margin-top:4px}.check-row a{color:#087f8c}
+    pre.command{overflow:auto;padding:14px;background:#17212b;color:#f2f5f8;border-radius:8px;white-space:pre-wrap;word-break:break-all}
     .notice{padding:10px 12px;border-radius:8px;background:#eef5f8;margin:10px 0}.error{background:#fff0ee;color:#8a2418}
     .success{background:#e8f7ed;color:#155a2b}.notice.info{background:#eef5f8}
     .top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:22px}.top h1{margin:0}
@@ -21,7 +25,7 @@
     .progress-track{height:10px;background:#e6edf1;border-radius:999px;overflow:hidden;margin:16px 0 22px}
     .progress-track span{display:block;height:100%;background:#087f8c;border-radius:inherit;transition:width .4s ease}
     .tile{border:1px solid #e1e7ec;border-radius:10px;padding:18px}.tile strong{display:block;margin-bottom:8px}
-    @media(max-width:600px){.wrap{margin:3vh auto;padding:14px}.card{padding:20px}.top{align-items:flex-start}}
+    @media(max-width:600px){.wrap{margin:3vh auto;padding:14px}.card{padding:20px}.top{align-items:flex-start}.top-actions{flex-wrap:wrap;justify-content:flex-end}}
   </style>
 </head>
 <body>
