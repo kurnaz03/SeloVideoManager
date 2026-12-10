@@ -29,7 +29,7 @@
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[char]);
   const labels = {
-    queued: "Sırada", downloading: "İndiriliyor", completed: "Tamamlandı", failed: "Hata"
+    queued: "Sırada", downloading: "İndiriliyor", paused: "Durduruldu", cancelling: "İptal ediliyor", cancelled: "İptal edildi", completed: "Tamamlandı", failed: "Hata"
   };
   const qualityLabels = {
     best: "En yüksek", "1080": "1920×1080", "720": "1280×720", "480": "854×480"
@@ -196,13 +196,84 @@
     message.className = isError ? "notice error" : "notice";
     message.textContent = text;
   }
+  function formatBytes(bytes) {
+    const value = Number(bytes) || 0;
+    if (value < 1024) return value + " B";
+    const units = ["KB", "MB", "GB", "TB"];
+    let amount = value / 1024;
+    let unit = 0;
+    while (amount >= 1024 && unit < units.length - 1) {
+      amount /= 1024;
+      unit += 1;
+    }
+    return amount.toFixed(1) + " " + units[unit];
+  }
+  function formatEta(seconds) {
+    const value = Number(seconds);
+    if (!Number.isFinite(value) || value < 0) return "Hesaplanıyor";
+    if (value < 60) return value + " sn";
+    const minutes = Math.floor(value / 60);
+    const rest = value % 60;
+    if (minutes < 60) return minutes + " dk " + rest + " sn";
+    return Math.floor(minutes / 60) + " sa " + Math.floor((minutes % 60)) + " dk";
+  }
+  function actionButton(action, label, jobId, extraClass) {
+    return '<button type="button" class="button button-light ' + (extraClass || "") +
+      '" data-job-action="' + action + '" data-job-id="' + jobId + '">' + label + '</button>';
+  }
+  function jobActions(job) {
+    const actions = [];
+    if (job.status === "queued") {
+      actions.push(actionButton("start", "Başlat", job.id, "button-primary"));
+      actions.push(actionButton("pause", "Durdur", job.id));
+      actions.push(actionButton("cancel", "İptal", job.id));
+      actions.push(actionButton("delete", "Sil", job.id));
+    } else if (job.status === "downloading") {
+      actions.push(actionButton("pause", "Durdur", job.id));
+      actions.push(actionButton("cancel", "İptal", job.id));
+    } else if (job.status === "paused") {
+      actions.push(actionButton("start", "Devam et", job.id, "button-primary"));
+      actions.push(actionButton("cancel", "İptal", job.id));
+    } else if (job.status === "cancelling") {
+      actions.push('<small>İptal ediliyor…</small>');
+    } else if (job.status === "failed" || job.status === "cancelled") {
+      actions.push('<button type="button" class="button button-light" data-job-report="' + job.id + '">Hata raporu</button>');
+      actions.push(actionButton("start", "Yeniden dene", job.id, "button-primary"));
+      actions.push(actionButton("delete", "Sil", job.id));
+    } else if (job.status === "completed") {
+      actions.push(actionButton("delete", "Sil", job.id));
+    }
+    return '<div class="download-actions">' + actions.join("") + '</div>';
+  }
   async function refresh() {
     try {
       const response = await fetch("/downloader/jobs", {cache: "no-store"});
       const data = await response.json();
       if (!response.ok) throw new Error("Kuyruk alınamadı.");
+      const active = data.jobs.find(job => job.id === data.active_job);
+      if (active) {
+        const activeName = active.movie_title
+          ? active.movie_title + (active.movie_release_year ? " (" + active.movie_release_year + ")" : "")
+          : active.target_type === "series"
+            ? [active.series_name, active.season_name, active.episode_name].filter(Boolean).join(" / ")
+            : active.file_name || active.url;
+        const percent = Math.max(0, Math.min(100, Number(active.progress) || 0));
+        const live = document.querySelector("[data-download-live]");
+        live.hidden = false;
+        live.innerHTML = '<div class="download-live-heading"><strong>Şu an indiriliyor: ' +
+          escapeHtml(activeName) + '</strong><span>' + escapeHtml(labels[active.status] || active.status) +
+          '</span></div><progress max="100" value="' + percent + '"></progress>' +
+          '<div class="download-live-meta"><span>' + percent.toFixed(1) + '%</span>' +
+          '<span>Hız: ' + escapeHtml(active.speed || "Ölçülüyor…") + '</span>' +
+          '<span>Kalan: ' + escapeHtml(formatEta(active.eta_seconds)) + '</span>' +
+          '<span>İnen: ' + escapeHtml(formatBytes(active.downloaded_bytes)) + '</span></div>';
+      } else {
+        const live = document.querySelector("[data-download-live]");
+        live.hidden = true;
+        live.textContent = "";
+      }
       if (!data.jobs.length) {
-        body.innerHTML = '<tr><td colspan="7" class="empty-state">Henüz indirme eklenmedi.</td></tr>';
+        body.innerHTML = '<tr><td colspan="8" class="empty-state">Henüz indirme eklenmedi.</td></tr>';
         return;
       }
       body.innerHTML = data.jobs.map(job => {
@@ -221,17 +292,23 @@
           (job.target_type === "movie" && movieTitle
             ? " · " + movieTitle + (hierarchy ? " / " + hierarchy : "")
             : hierarchy ? " · " + hierarchy : "");
+        const liveDetails = job.status === "downloading" || job.status === "paused"
+          ? '<small>' + escapeHtml(job.speed || "Hız ölçülüyor") +
+            ' · kalan ' + escapeHtml(formatEta(job.eta_seconds)) +
+            ' · inen ' + escapeHtml(formatBytes(job.downloaded_bytes)) + '</small>'
+          : "";
         return '<tr><td class="download-name">' + escapeHtml(name) +
           (job.error ? '<small class="error">' + escapeHtml(job.error) + '</small>' : '') +
           '</td><td>' + source + '</td><td>' + escapeHtml(target) +
           '</td><td>' + escapeHtml(qualityLabels[job.quality] || job.quality) +
           '</td><td>' + escapeHtml(labels[job.status] || job.status) +
           '</td><td class="download-progress"><progress max="100" value="' + percent + '"></progress><small>' +
-          percent.toFixed(1) + '%</small></td><td>' +
-          (job.file_name ? escapeHtml(job.file_name) : '—') + '</td></tr>';
+          percent.toFixed(1) + '%</small>' + liveDetails + '</td><td>' +
+          (job.file_name ? escapeHtml(job.file_name) : '—') + '</td><td>' +
+          jobActions(job) + '</td></tr>';
       }).join("");
     } catch (error) {
-      body.innerHTML = '<tr><td colspan="7" class="empty-state">İndirme durumu alınamadı.</td></tr>';
+      body.innerHTML = '<tr><td colspan="8" class="empty-state">İndirme durumu alınamadı.</td></tr>';
     }
   }
   sourceSelect.addEventListener("change", () => {
@@ -316,6 +393,64 @@
       message.className = "notice error";
       message.textContent = error.message;
     }
+  });
+  body.addEventListener("click", async event => {
+    const reportButton = event.target.closest("[data-job-report]");
+    if (reportButton) {
+      const id = reportButton.dataset.jobReport;
+      const dialog = document.querySelector("[data-download-report-dialog]");
+      const errorText = document.querySelector("[data-report-error]");
+      const reportText = document.querySelector("[data-report-content]");
+      errorText.textContent = "";
+      reportText.textContent = "Rapor yükleniyor…";
+      dialog.showModal();
+      try {
+        const response = await fetch("/downloader/jobs/" + encodeURIComponent(id) + "/report", {cache: "no-store"});
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Hata raporu alınamadı.");
+        errorText.textContent = result.error || "";
+        reportText.textContent = result.report || "Hata raporu bulunamadı.";
+      } catch (error) {
+        reportText.textContent = error.message;
+      }
+      return;
+    }
+    const button = event.target.closest("[data-job-action]");
+    if (!button) return;
+    const action = button.dataset.jobAction;
+    const id = button.dataset.jobId;
+    if (action === "delete" && !window.confirm("Kuyruk kaydı silinsin mi? Tamamlanmış medya dosyası korunur.")) return;
+    if (action === "cancel" && !window.confirm("Bu indirme iptal edilsin mi?")) return;
+    button.disabled = true;
+    try {
+      const response = await fetch("/downloader/jobs/" + encodeURIComponent(id) + "/action", {
+        method: "POST",
+        headers: {"Content-Type": "application/json", "X-CSRFToken": csrf},
+        body: JSON.stringify({action})
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Kuyruk işlemi tamamlanamadı.");
+      if (message) {
+        message.hidden = false;
+        message.className = "notice success";
+        message.textContent = action === "pause" ? "İndirme durduruldu."
+          : action === "start" ? "İndirme başlatıldı veya devam ettiriliyor."
+          : action === "cancel" ? "İptal isteği gönderildi."
+          : "Kuyruk kaydı silindi; medya dosyası korundu.";
+      }
+      await refresh();
+    } catch (error) {
+      if (message) {
+        message.hidden = false;
+        message.className = "notice error";
+        message.textContent = error.message;
+      }
+    } finally {
+      button.disabled = false;
+    }
+  });
+  document.querySelector("[data-report-close]").addEventListener("click", () => {
+    document.querySelector("[data-download-report-dialog]").close();
   });
   document.querySelector("[data-download-refresh]").addEventListener("click", refresh);
   updateFormOptions();
