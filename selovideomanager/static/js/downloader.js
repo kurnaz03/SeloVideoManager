@@ -20,6 +20,7 @@
   const moviePoster = document.querySelector("[data-movie-poster]");
   const moviePreviewTitle = document.querySelector("[data-movie-preview-title]");
   const moviePreviewYear = document.querySelector("[data-movie-preview-year]");
+  const moviePreviewOverview = document.querySelector("[data-movie-preview-overview]");
   let selectedMovie = null;
   let movieSearchTimer = null;
   let movieSearchSequence = 0;
@@ -31,7 +32,7 @@
     queued: "Sırada", downloading: "İndiriliyor", completed: "Tamamlandı", failed: "Hata"
   };
   const qualityLabels = {
-    best: "En yüksek", "1080": "1080p", "720": "720p", "480": "480p"
+    best: "En yüksek", "1080": "1920×1080", "720": "1280×720", "480": "854×480"
   };
   function updateFormOptions() {
     const source = sourceSelect.value;
@@ -77,6 +78,10 @@
     showMovieSearchStatus("");
     moviePreviewTitle.textContent = item.title;
     moviePreviewYear.textContent = item.release_year ? "(" + item.release_year + ")" : "";
+    const overview = String(item.overview || "").trim();
+    moviePreviewOverview.textContent = overview.length > 420
+      ? overview.slice(0, 417).trimEnd() + "…"
+      : overview || "TMDB açıklaması bulunmuyor.";
     moviePoster.hidden = !item.poster_url;
     if (item.poster_url) {
       moviePoster.src = item.poster_url;
@@ -115,7 +120,7 @@
       movieSuggestions.append(button);
     }
     movieSuggestions.hidden = false;
-    showMovieSearchStatus("Bir filmi seçerek afiş, film adı ve yıl bilgisini doğrulayın.");
+    showMovieSearchStatus("Bir filmi seçerek afişi ve kısa açıklamasını görüntüleyin.");
   }
 
   async function searchMovies(query, sequence) {
