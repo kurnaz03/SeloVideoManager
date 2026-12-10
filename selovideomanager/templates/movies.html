@@ -4,7 +4,10 @@
 <style>
   .movie-title-meta{display:grid;grid-template-columns:48px minmax(0,1fr);gap:.7rem;align-items:start}
   .movie-title-meta img{width:48px;height:72px;object-fit:cover;border-radius:6px;background:#edf1f5}
-  @media(max-width:640px){.movie-title-meta{grid-template-columns:40px minmax(0,1fr)}.movie-title-meta img{width:40px;height:60px}}
+  .movie-title-meta-copy{height:72px;min-width:0;overflow:hidden}
+  .movie-title-meta-copy .movie-file-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .movie-short-overview{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;margin:.2rem 0 0;color:var(--muted,#64748b);font-size:.75rem;line-height:1.25;overflow-wrap:anywhere}
+  @media(max-width:640px){.movie-title-meta{grid-template-columns:40px minmax(0,1fr)}.movie-title-meta img{width:40px;height:60px}.movie-title-meta-copy{height:60px}.movie-short-overview{-webkit-line-clamp:2;font-size:.7rem}}
 </style>
 <section class="movie-tools" id="movie-tools" data-status-url="{{ url_for('movies.scan_status') }}" data-active="{{ '1' if scan_status.stage == 'scanning' else '0' }}">
   <form class="movie-filter card" method="get" action="{{ url_for('movies.index') }}">
@@ -27,7 +30,10 @@
         <tr>
           <td data-label="Film adı"><div class="movie-title-meta">
             {% if movie.poster_path %}<img src="https://image.tmdb.org/t/p/w185{{ movie.poster_path }}" alt="{{ movie.title }} afişi" loading="lazy">{% endif %}
-            <div class="movie-file-title">{{ movie.title }}{% if movie.release_year %} <span class="movie-year">({{ movie.release_year }})</span>{% endif %}</div>
+            <div class="movie-title-meta-copy">
+              <div class="movie-file-title">{{ movie.title }}{% if movie.release_year %} <span class="movie-year">({{ movie.release_year }})</span>{% endif %}</div>
+              {% if movie.overview %}<p class="movie-short-overview">{{ movie.overview }}</p>{% endif %}
+            </div>
           </div></td>
           <td data-label="Kategori">{{ movie.category_name or 'Kategorisiz' }}</td>
           <td data-label="Süre">{{ movie.duration_label }}</td>
