@@ -343,7 +343,19 @@ def create_category():
         except sqlite3.IntegrityError:
             get_db().rollback()
             flash("Bu kategori zaten mevcut.", "error")
-    return redirect(url_for("movies.index"))
+    return redirect(url_for("movies.categories"))
+
+@bp.get("/categories")
+@login_required
+def categories():
+    rows = get_db().execute(
+        """SELECT c.id, c.name, c.created_at, COUNT(m.id) AS movie_count
+           FROM movie_category c
+           LEFT JOIN movie m ON m.category_id = c.id
+           GROUP BY c.id
+           ORDER BY c.name COLLATE NOCASE"""
+    ).fetchall()
+    return render_template("movie_categories.html", categories=rows)
 
 
 @bp.post("/<int:movie_id>/edit")
