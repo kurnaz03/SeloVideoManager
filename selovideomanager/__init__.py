@@ -49,6 +49,8 @@ def create_app(test_config=None):
         else "1.0.0",
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE", "false").lower()
+        in {"1", "true", "yes", "on"},
     )
     if test_config:
         app.config.update(test_config)
