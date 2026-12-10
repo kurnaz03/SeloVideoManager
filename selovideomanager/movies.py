@@ -72,6 +72,66 @@ def _lock_is_held(database_path):
         return False
 
 
+SCAN_INTERVAL_SECONDS = 300
+
+def _start_scan_if_due(media_root, database_path):
+    """Start a background library sync at first view and at most every five minutes."""
+    media_root = Path(media_root)
+    try:
+        if not media_root.is_dir():
+            return _read_scan_status(database_path)
+    except OSError:
+        return _read_scan_status(database_path)
+
+    status = _read_scan_status(database_path)
+    if status.get("stage") == "scanning":
+        if _lock_is_held(database_path):
+            return status
+        status.update(stage="failed", completed_at=time.time(),
+                      message="Önceki otomatik eşitleme beklenmedik şekilde kesildi.")
+        _write_scan_status(database_path, status)
+
+    completed_at = float(status.get("completed_at") or 0)
+    if status.get("stage") != "idle" and time.time() - completed_at < SCAN_INTERVAL_SECONDS:
+        return status
+
+    lock_handle = _lock_path(database_path).open("a+")
+    if fcntl is None:
+        if not _windows_scan_lock.acquire(blocking=False):
+            lock_handle.close()
+            return _read_scan_status(database_path)
+    else:
+        try:
+            fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            lock_handle.close()
+            return _read_scan_status(database_path)
+
+    # Re-check after acquiring the cross-worker lock to avoid duplicate scans.
+    status = _read_scan_status(database_path)
+    completed_at = float(status.get("completed_at") or 0)
+    due = status.get("stage") == "idle" or time.time() - completed_at >= SCAN_INTERVAL_SECONDS
+    if not due:
+        if fcntl is not None:
+            fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
+        else:
+            _windows_scan_lock.release()
+        lock_handle.close()
+        return status
+
+    status = {"stage": "scanning", "scanned": 0, "discovered": 0, "errors": 0,
+              "message": "Medya klasörü otomatik eşitleniyor…", "started_at": time.time()}
+    _write_scan_status(database_path, status)
+    thread = threading.Thread(
+        target=_scan_worker,
+        args=(str(media_root), database_path, lock_handle, status),
+        name="selovideomanager-movie-scan",
+        daemon=True,
+    )
+    thread.start()
+    return status
+
+
 def _probe_file(path):
     result = subprocess.run(
         [
@@ -112,9 +172,9 @@ def _scan_worker(media_root, database_path, lock_handle, status):
         ffprobe_available = shutil.which("ffprobe") is not None
         connection = sqlite3.connect(database_path, timeout=30)
         connection.execute("PRAGMA foreign_keys = ON")
-        connection.execute("UPDATE movie SET present = 0")
-        connection.commit()
-        status.update(stage="scanning", message="Medya klasörü taranıyor…", scanned=0, discovered=0, errors=0)
+        connection.execute("CREATE TEMP TABLE IF NOT EXISTS scanned_movie_paths (relative_path TEXT PRIMARY KEY)")
+        connection.execute("DELETE FROM scanned_movie_paths")
+        status.update(stage="scanning", message="Medya klasörü otomatik eşitleniyor…", scanned=0, discovered=0, errors=0)
         _write_scan_status(database_path, status)
 
         def walk_error(_error):
@@ -137,6 +197,25 @@ def _scan_worker(media_root, database_path, lock_handle, status):
                     errors += 1
                     continue
 
+                connection.execute(
+                    "INSERT OR IGNORE INTO scanned_movie_paths (relative_path) VALUES (?)",
+                    (relative_path,),
+                )
+                existing = connection.execute(
+                    "SELECT id, file_size, file_mtime_ns, present, metadata_error FROM movie WHERE relative_path = ?",
+                    (relative_path,),
+                ).fetchone()
+                unchanged = (
+                    existing
+                    and existing["file_size"] == file_stat.st_size
+                    and existing["file_mtime_ns"] == file_stat.st_mtime_ns
+                    and existing["present"] == 1
+                    and (not existing["metadata_error"] or not ffprobe_available)
+                )
+                if unchanged:
+                    scanned += 1
+                    continue
+
                 duration = width = height = None
                 metadata_error = ""
                 if ffprobe_available:
@@ -152,16 +231,17 @@ def _scan_worker(media_root, database_path, lock_handle, status):
 
                 title = resolved.stem.replace("_", " ").replace(".", " ").replace("-", " ").strip()
                 scanned_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
-                existing = connection.execute(
-                    "SELECT id FROM movie WHERE relative_path = ?", (relative_path,)
-                ).fetchone()
+                values = (
+                    file_stat.st_size, duration, width, height,
+                    resolved.suffix.lower().lstrip("."), file_stat.st_mtime_ns,
+                    metadata_error, scanned_at,
+                )
                 if existing:
                     connection.execute(
                         """UPDATE movie SET file_size = ?, duration_seconds = ?, width = ?, height = ?,
                            container = ?, file_mtime_ns = ?, present = 1, metadata_error = ?, scanned_at = ?
                            WHERE id = ?""",
-                        (file_stat.st_size, duration, width, height, resolved.suffix.lower().lstrip("."),
-                         file_stat.st_mtime_ns, metadata_error, scanned_at, existing[0]),
+                        (*values, existing["id"]),
                     )
                 else:
                     connection.execute(
@@ -169,8 +249,7 @@ def _scan_worker(media_root, database_path, lock_handle, status):
                            (title, relative_path, file_size, duration_seconds, width, height,
                             container, file_mtime_ns, present, metadata_error, scanned_at)
                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)""",
-                        (title or filename, relative_path, file_stat.st_size, duration, width, height,
-                         resolved.suffix.lower().lstrip("."), file_stat.st_mtime_ns, metadata_error, scanned_at),
+                        (title or filename, relative_path, *values),
                     )
                     discovered += 1
                 scanned += 1
@@ -178,20 +257,31 @@ def _scan_worker(media_root, database_path, lock_handle, status):
                     connection.commit()
                 if scanned % 10 == 0:
                     status.update(scanned=scanned, discovered=discovered, errors=errors,
-                                  message=f"{scanned} video dosyası incelendi…")
+                                  message=f"{scanned} video dosyası eşitlendi…")
                     _write_scan_status(database_path, status)
 
+        # Only reconcile missing files after a successful walk, so the current
+        # library remains intact while a large folder is being scanned.
+        connection.execute(
+            """UPDATE movie SET present = CASE
+                   WHEN EXISTS (SELECT 1 FROM scanned_movie_paths p WHERE p.relative_path = movie.relative_path)
+                   THEN 1 ELSE 0 END"""
+        )
         connection.commit()
+        completed_at = time.time()
         status.update(stage="complete", scanned=scanned, discovered=discovered, errors=errors,
-                      message=f"Tarama tamamlandı. {scanned} video bulundu; {discovered} yeni kayıt eklendi.")
+                      completed_at=completed_at,
+                      message=f"Eşitleme tamamlandı. {scanned} video listede; {discovered} yeni kayıt eklendi.")
         if not ffprobe_available:
             status["message"] += " ffprobe kurulu olmadığı için süre ve çözünürlük alınamadı."
         _write_scan_status(database_path, status)
     except Exception as error:
         if connection:
             connection.rollback()
+        completed_at = time.time()
         status.update(stage="failed", scanned=scanned, discovered=discovered, errors=errors + 1,
-                      message=f"Tarama tamamlanamadı: {str(error)[:250]}")
+                      completed_at=completed_at,
+                      message=f"Otomatik eşitleme tamamlanamadı: {str(error)[:250]}")
         _write_scan_status(database_path, status)
     finally:
         if connection:
@@ -228,10 +318,7 @@ def _human_duration(value):
 @login_required
 def index():
     database_path = current_app.config["DATABASE_PATH"]
-    status = _read_scan_status(database_path)
-    if status.get("stage") == "scanning" and not _lock_is_held(database_path):
-        status.update(stage="failed", message="Tarama işlemi kesilmiş. Yeniden taratabilirsin.")
-        _write_scan_status(database_path, status)
+    status = _start_scan_if_due(_media_root(), database_path)
 
     db = get_db()
     categories = db.execute("SELECT id, name FROM movie_category ORDER BY name COLLATE NOCASE").fetchall()
@@ -282,49 +369,11 @@ def index():
     )
 
 
-@bp.post("/scan")
-@login_required
-def scan():
-    media_root = _media_root()
-    if not media_root.is_dir():
-        flash("Medya klasörü hazır değil. Önce Depolama sayfasından yolu ayarla.", "error")
-        return redirect(url_for("movies.index"))
-    database_path = current_app.config["DATABASE_PATH"]
-    lock_handle = _lock_path(database_path).open("a+")
-    if fcntl is None:
-        if not _windows_scan_lock.acquire(blocking=False):
-            lock_handle.close()
-            flash("Medya taraması zaten devam ediyor.", "info")
-            return redirect(url_for("movies.index"))
-    else:
-        try:
-            fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            lock_handle.close()
-            flash("Medya taraması zaten devam ediyor.", "info")
-            return redirect(url_for("movies.index"))
-    status = {"stage": "scanning", "scanned": 0, "discovered": 0, "errors": 0,
-              "message": "Tarama kuyruğa alındı…", "started_at": time.time()}
-    _write_scan_status(database_path, status)
-    thread = threading.Thread(
-        target=_scan_worker,
-        args=(str(media_root), database_path, lock_handle, status),
-        name="selovideomanager-movie-scan",
-        daemon=True,
-    )
-    thread.start()
-    flash("Medya taraması başlatıldı.", "info")
-    return redirect(url_for("movies.index"))
-
-
 @bp.get("/scan/status")
 @login_required
 def scan_status():
     database_path = current_app.config["DATABASE_PATH"]
-    status = _read_scan_status(database_path)
-    if status.get("stage") == "scanning" and not _lock_is_held(database_path):
-        status.update(stage="failed", message="Tarama işlemi kesilmiş. Yeniden taratabilirsin.")
-        _write_scan_status(database_path, status)
+    status = _start_scan_if_due(_media_root(), database_path)
     status["active"] = status.get("stage") == "scanning"
     return jsonify(status=status)
 
