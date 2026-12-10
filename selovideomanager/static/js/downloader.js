@@ -2,7 +2,7 @@
   const form = document.querySelector("[data-download-form]");
   const body = document.querySelector("[data-download-jobs]");
   const message = document.querySelector("[data-download-message]");
-  const csrf = document.querySelector('meta[name="csrf-token"]')?.content || "";
+  const csrf = form.dataset.csrf || "";
   const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[char]);
