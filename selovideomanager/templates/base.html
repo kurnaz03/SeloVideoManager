@@ -19,6 +19,7 @@
       <div class="sidebar-caption">YÖNETİM</div>
       <nav class="main-nav">
         <a class="nav-link {{ 'active' if request.endpoint == 'main.dashboard' else '' }}" href="{{ url_for('main.dashboard') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1V10Z"/></svg><span>Dashboard</span></a>
+        <a class="nav-link {{ 'active' if request.endpoint and request.endpoint.startswith('movies.') else '' }}" href="{{ url_for('movies.index') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M17 9h4M3 15h4M17 15h4"/></svg><span>Filmler</span></a>
         <a class="nav-link {{ 'active' if request.endpoint == 'main.storage' else '' }}" href="{{ url_for('main.storage') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span>Depolama</span></a>
         <a class="nav-link {{ 'active' if request.endpoint == 'main.servers' else '' }}" href="{{ url_for('main.servers') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="8" rx="2"/><rect x="3" y="13" width="18" height="8" rx="2"/><path d="M7 7h.01M7 17h.01M11 7h6M11 17h6"/></svg><span>Sunucular</span></a>
         <a class="nav-link {{ 'active' if request.endpoint in ['main.updates', 'main.update_status'] else '' }}" href="{{ url_for('main.updates') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9A7 7 0 0 1 18 6l2 2M4 16l2 2a7 7 0 0 0 12.5-3"/></svg><span>Güncellemeler</span></a>
@@ -35,7 +36,7 @@
     <div class="main-region">
       <header class="topbar">
         <button class="menu-toggle" id="menu-toggle" type="button" aria-label="Menüyü aç" aria-controls="app-sidebar" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
-        <div class="topbar-title">{% if request.endpoint == 'main.dashboard' %}Dashboard{% elif request.endpoint == 'main.storage' %}Depolama{% elif request.endpoint == 'main.servers' %}Sunucular{% elif request.endpoint in ['main.updates', 'main.update_status'] %}Güncellemeler{% else %}SeloVideoManager{% endif %}</div>
+        <div class="topbar-title">{% if request.endpoint == 'main.dashboard' %}Dashboard{% elif request.endpoint and request.endpoint.startswith('movies.') %}Filmler{% elif request.endpoint == 'main.storage' %}Depolama{% elif request.endpoint == 'main.servers' %}Sunucular{% elif request.endpoint in ['main.updates', 'main.update_status'] %}Güncellemeler{% else %}SeloVideoManager{% endif %}</div>
         <div class="topbar-user"><span class="user-avatar" aria-hidden="true">{{ current_user.username[:1]|upper }}</span><span class="user-name">{{ current_user.username }}</span></div>
       </header>
       <main class="wrap">
