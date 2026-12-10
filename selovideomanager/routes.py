@@ -6,6 +6,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from urllib.error import URLError
@@ -125,10 +126,112 @@ def index():
     return redirect(url_for("main.dashboard"))
 
 
+def _default_media_path():
+    return str(Path(current_app.config["DATABASE_PATH"]).resolve().parent / "media")
+
+
+def _media_path():
+    row = get_db().execute(
+        "SELECT value FROM app_setting WHERE key = ?", ("media_root",)
+    ).fetchone()
+    return row["value"] if row else _default_media_path()
+
+
+def _media_info(path):
+    target = Path(path)
+    try:
+        disk = shutil.disk_usage(target)
+        writable = os.access(target, os.W_OK)
+        return {
+            "exists": target.is_dir(),
+            "writable": writable,
+            "total_gib": round(disk.total / 1024**3, 1),
+            "free_gib": round(disk.free / 1024**3, 1),
+            "used_percent": round(disk.used * 100 / disk.total) if disk.total else 0,
+            "error": None,
+        }
+    except OSError as error:
+        return {
+            "exists": False,
+            "writable": False,
+            "total_gib": None,
+            "free_gib": None,
+            "used_percent": None,
+            "error": error.strerror or str(error),
+        }
+
+
 @bp.get("/dashboard")
 @login_required
 def dashboard():
-    return render_template("dashboard.html", version=current_app.config["APP_VERSION"])
+    media_path = _media_path()
+    return render_template(
+        "dashboard.html",
+        version=current_app.config["APP_VERSION"],
+        media_path=media_path,
+        media_info=_media_info(media_path),
+    )
+
+
+@bp.route("/storage", methods=["GET", "POST"])
+@login_required
+def storage():
+    media_path = _media_path()
+    if request.method == "POST":
+        submitted = request.form.get("media_path", "").strip()
+        if not submitted or len(submitted) > 1024:
+            flash("Mutlak bir medya klasörü yolu girin (en fazla 1024 karakter).", "error")
+        else:
+            candidate = Path(submitted)
+            if not candidate.is_absolute():
+                flash("Klasör yolu / ile başlayan mutlak bir yol olmalıdır.", "error")
+            else:
+                try:
+                    target = candidate.resolve(strict=False)
+                    data_dir = Path(current_app.config["DATABASE_PATH"]).resolve().parent
+                    app_root = Path(__file__).resolve().parent.parent
+                    blocked = (
+                        target == Path("/")
+                        or target == data_dir
+                        or target in data_dir.parents
+                        or target == app_root
+                        or target in app_root.parents
+                        or app_root in target.parents
+                    )
+                    if blocked:
+                        raise ValueError("Sistem, uygulama veya veritabanı kök klasörünü medya dizini olarak kullanmayın.")
+                    if target.exists() and not target.is_dir():
+                        raise ValueError("Girilen yol bir klasör değil.")
+                    target.mkdir(parents=True, exist_ok=True)
+                    target = target.resolve(strict=True)
+                    file_descriptor, probe_name = tempfile.mkstemp(
+                        prefix=".selovideomanager-write-check-", dir=str(target)
+                    )
+                    os.close(file_descriptor)
+                    os.unlink(probe_name)
+                    db = get_db()
+                    db.execute(
+                        """INSERT INTO app_setting (key, value, updated_at)
+                           VALUES (?, ?, CURRENT_TIMESTAMP)
+                           ON CONFLICT(key) DO UPDATE SET
+                             value = excluded.value,
+                             updated_at = CURRENT_TIMESTAMP""",
+                        ("media_root", str(target)),
+                    )
+                    db.commit()
+                    media_path = str(target)
+                    flash("Medya klasörü kaydedildi; yazma izni doğrulandı.", "success")
+                except ValueError as error:
+                    flash(str(error), "error")
+                except OSError as error:
+                    flash(f"Klasör oluşturulamadı veya yazma izni yok: {error.strerror or error}", "error")
+
+    media_info = _media_info(media_path)
+    return render_template(
+        "storage.html",
+        media_path=media_path,
+        media_info=media_info,
+    )
 
 
 GITHUB_LATEST_RELEASE = "https://api.github.com/repos/kurnaz03/SeloVideoManager/releases/latest"
@@ -203,7 +306,7 @@ def _reconcile_update_status(status, current_version):
 def updates():
     current_version = current_app.config["APP_VERSION"]
     status = _reconcile_update_status(_update_status(), current_version)
-    busy = status and status.get("stage") in {"downloadıng", "installing", "restarting"}
+    busy = status and status.get("stage") in {"downloading", "installing", "restarting"}
     latest_version = None
     error = None
     try:
