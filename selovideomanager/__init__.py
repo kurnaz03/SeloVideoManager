@@ -113,6 +113,31 @@ def _init_db(app):
                 UNIQUE(series_id, season_number)
             )"""
         )
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS series_episode (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                series_id INTEGER NOT NULL REFERENCES tv_series(id) ON DELETE CASCADE,
+                season_id INTEGER NOT NULL REFERENCES series_season(id) ON DELETE CASCADE,
+                tmdb_episode_id INTEGER,
+                episode_number INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                air_date TEXT NOT NULL DEFAULT '',
+                still_path TEXT NOT NULL DEFAULT '',
+                relative_path TEXT NOT NULL UNIQUE,
+                file_size INTEGER NOT NULL DEFAULT 0,
+                duration_seconds REAL,
+                width INTEGER,
+                height INTEGER,
+                video_bitrate INTEGER,
+                audio_bitrate INTEGER,
+                video_codec TEXT NOT NULL DEFAULT '',
+                audio_codec TEXT NOT NULL DEFAULT '',
+                container TEXT NOT NULL DEFAULT '',
+                added_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(season_id, episode_number)
+            )"""
+        )
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_series_episode_season ON series_episode(season_id, episode_number)")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_tv_series_category ON tv_series(category_id)")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_series_season_series ON series_season(series_id)")
 
