@@ -115,7 +115,7 @@
       movieSuggestions.append(button);
     }
     movieSuggestions.hidden = false;
-    showMovieSearchStatus("Bir filmi seçerek afiş ve açıklama bilgisini doğrulayın.");
+    showMovieSearchStatus("Bir filmi seçerek afiş, film adı ve yıl bilgisini doğrulayın.");
   }
 
   async function searchMovies(query, sequence) {
