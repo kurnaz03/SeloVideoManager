@@ -1,4 +1,11 @@
+import json
+import os
 import re
+import subprocess
+import sys
+from pathlib import Path
+from urllib.error import URLError
+from urllib.request import Request, urlopen
 
 from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, url_for
 from flask_login import UserMixin, current_user, login_required, login_user, logout_user
@@ -110,3 +117,95 @@ def index():
 @login_required
 def dashboard():
     return render_template("dashboard.html", version=current_app.config["APP_VERSION"])
+
+
+GITHUB_LATEST_RELEASE = "https://api.github.com/repos/kurnaz03/SeloVideoManager/releases/latest"
+UPDATE_HELPER = Path(__file__).with_name("updater.py")
+VERSION_PATTERN = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
+
+
+def _version_tuple(value):
+    match = VERSION_PATTERN.fullmatch(value.strip())
+    if not match:
+        raise ValueError("Geçersiz sürüm numarası")
+    return tuple(int(part) for part in match.groups())
+
+
+def _latest_release():
+    github_request = Request(
+        GITHUB_LATEST_RELEASE,
+        headers={"Accept": "application/vnd.github+json", "User-Agent": "SeloVideoManager-Updater"},
+    )
+    with urlopen(github_request, timeout=8) as response:
+        payload = json.loads(response.read(1024 * 1024).decode("utf-8"))
+    if payload.get("draft") or payload.get("prerelease"):
+        raise ValueError("GitHub kararlı sürüm döndürmedi")
+    tag = payload.get("tag_name", "")
+    _version_tuple(tag)
+    return tag.removeprefix("v")
+
+
+def _update_status():
+    database_path = Path(current_app.config["DATABASE_PATH"])
+    status_path = database_path.parent / "update-status.json"
+    try:
+        return json.loads(status_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+@bp.route("/updates", methods=["GET", "POST"])
+@login_required
+def updates():
+    current_version = current_app.config["APP_VERSION"]
+    status = _update_status()
+    busy = status and status.get("stage") in {"downloading", "installing", "restarting"}
+    latest_version = None
+    error = None
+    try:
+        latest_version = _latest_release()
+        update_available = _version_tuple(latest_version) > _version_tuple(current_version)
+    except (OSError, URLError, ValueError, TimeoutError, json.JSONDecodeError):
+        update_available = False
+        error = "GitHub sürümü kontrol edilemedi. Sunucunun internet bağlantısını kontrol edin."
+
+    if request.method == "POST":
+        if busy:
+            flash("Güncelleme zaten devam ediyor.", "info")
+        elif error:
+            flash(error, "error")
+        elif not update_available:
+            flash("Sistem zaten en güncel kararlı sürümde.", "info")
+        else:
+            try:
+                # Gunicorn worker'ın ebeveyni master süreçtir. Güncelleme bitince
+                # SIGKILL systemd'nin Restart=on-failure kuralını çalıştırır.
+                master_pid = os.getppid()
+                environment = {
+                    "DATABASE_PATH": current_app.config["DATABASE_PATH"],
+                    "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                    "PYTHONUNBUFFERED": "1",
+                }
+                subprocess.Popen(
+                    [sys.executable, str(UPDATE_HELPER), str(master_pid)],
+                    cwd=str(UPDATE_HELPER.parent.parent),
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    close_fds=True,
+                    start_new_session=True,
+                    env=environment,
+                )
+                flash("Güncelleme başlatıldı. Sayfa işlem sırasında yenilenecek.", "info")
+            except OSError:
+                flash("Güncelleme başlatılamadı. Servis günlüklerini kontrol edin.", "error")
+        return redirect(url_for("main.updates"))
+
+    return render_template(
+        "updates.html",
+        current_version=current_version,
+        latest_version=latest_version,
+        update_available=update_available,
+        update_error=error,
+        update_status=status,
+    )
