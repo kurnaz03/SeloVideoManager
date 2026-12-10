@@ -2,10 +2,17 @@
 
 Flask tabanlı video yönetim paneli.
 
-- **Sürüm:** `1.2.7`
+- **Sürüm:** `1.2.8`
 - **Desteklenen sistemler:** Debian 12 ve Debian 13
 - **Teknoloji:** Python, Flask, SQLite, Gunicorn, Nginx ve FFmpeg
 - **Panel portu:** TCP 8091
+
+## v1.2.8
+
+- Bölüm tablosunda yalnız medya dosyasıyla eklenmiş bölümler gösterilir; TMDB kayıtları sadece ekleme önerisidir.
+- Bölüm eklerken TMDB önerisi ve eşitlenmiş medya kütüphanesinden video dosyası seçilir.
+- Dosya boyutu, çözünürlük, video/ses bitrate’i, codec, uzantı ve süre ffprobe ile kaydedilir.
+- Bölüm dosyası film sayfasından ayrılır; listeden kaldırma kaynak video dosyasını silmez.
 
 ## v1.2.7
 
@@ -62,9 +69,9 @@ Flask tabanlı video yönetim paneli.
 sudo apt update
 sudo apt install -y ca-certificates curl tar
 cd /tmp
-curl -fL https://github.com/kurnaz03/SeloVideoManager/archive/refs/tags/v1.2.7.tar.gz -o SeloVideoManager-v1.2.7.tar.gz
-tar -xzf SeloVideoManager-v1.2.7.tar.gz
-cd SeloVideoManager-1.2.7
+curl -fL https://github.com/kurnaz03/SeloVideoManager/archive/refs/tags/v1.2.8.tar.gz -o SeloVideoManager-v1.2.8.tar.gz
+tar -xzf SeloVideoManager-v1.2.8.tar.gz
+cd SeloVideoManager-1.2.8
 sudo bash install.sh
 ```
 
@@ -72,7 +79,7 @@ Kurulum `/opt/selovideomanager` altında uygulamayı, systemd servisini, Nginx'i
 
 ## Mevcut sunucuyu güncelleme
 
-Panelde **Güncellemeler** sayfasından v1.2.7 sürümünü yükleyin. Güncelleme mevcut uygulama veritabanını, `.env` dosyasını ve medya dosyalarını korur.
+Panelde **Güncellemeler** sayfasından v1.2.8 sürümünü yükleyin. Güncelleme mevcut uygulama veritabanını, `.env` dosyasını ve medya dosyalarını korur.
 
 ## Servis komutları
 
