@@ -1,6 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Filmler · SeloVideoManager{% endblock %}
 {% block content %}
+<style>
+  .movie-title-meta{display:grid;grid-template-columns:48px minmax(0,1fr);gap:.7rem;align-items:start}
+  .movie-title-meta img{width:48px;height:72px;object-fit:cover;border-radius:6px;background:#edf1f5}
+  .movie-overview{margin-top:.35rem}
+  .movie-overview summary{font-size:.8rem;color:var(--accent,#168ca0);cursor:pointer}
+  .movie-overview p{max-width:520px;margin:.35rem 0 0;white-space:normal;line-height:1.45}
+  @media(max-width:640px){.movie-title-meta{grid-template-columns:40px minmax(0,1fr)}.movie-title-meta img{width:40px;height:60px}}
+</style>
 <section class="movie-tools" id="movie-tools" data-status-url="{{ url_for('movies.scan_status') }}" data-active="{{ '1' if scan_status.stage == 'scanning' else '0' }}">
   <form class="movie-filter card" method="get" action="{{ url_for('movies.index') }}">
     <label class="movie-search">Film veya dosya ara<input name="q" type="search" value="{{ query }}" placeholder="Başlık ya da dosya adı"></label>
@@ -20,7 +28,12 @@
       <tbody>
       {% for movie in movies %}
         <tr>
-          <td data-label="Film adı / dosya"><div class="movie-file-title">{{ movie.title }}{% if movie.release_year %} <span class="movie-year">({{ movie.release_year }})</span>{% endif %}</div><div class="movie-file-path" title="{{ movie.relative_path }}">{{ movie.relative_path }}</div></td>
+          <td data-label="Film adı / dosya"><div class="movie-title-meta">
+            {% if movie.poster_path %}<img src="https://image.tmdb.org/t/p/w185{{ movie.poster_path }}" alt="{{ movie.title }} afişi" loading="lazy">{% endif %}
+            <div><div class="movie-file-title">{{ movie.title }}{% if movie.release_year %} <span class="movie-year">({{ movie.release_year }})</span>{% endif %}</div>
+              <div class="movie-file-path" title="{{ movie.relative_path }}">{{ movie.relative_path }}</div>
+              {% if movie.overview %}<details class="movie-overview"><summary>Film açıklamasını göster</summary><p>{{ movie.overview }}</p></details>{% endif %}
+            </div></div></td>
           <td data-label="Kategori">{{ movie.category_name or 'Kategorisiz' }}</td>
           <td data-label="Süre">{{ movie.duration_label }}</td>
           <td data-label="Çözünürlük">{{ movie.resolution_label }}</td>
