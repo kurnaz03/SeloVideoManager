@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}SeloVideoManager{% endblock %}</title>
+  <style>
+    :root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#17212b;background:#f2f5f8}
+    *{box-sizing:border-box}body{margin:0}.wrap{max-width:980px;margin:8vh auto;padding:24px}
+    .card{background:white;border:1px solid #dfe5eb;border-radius:14px;padding:28px;box-shadow:0 10px 32px #16283a0d}
+    h1{margin-top:0;font-size:1.55rem}.muted{color:#607080}.field{display:block;margin:16px 0}
+    label{display:block;font-weight:600;margin-bottom:6px}input{width:100%;padding:11px 12px;border:1px solid #c9d2dc;border-radius:8px;font:inherit}
+    button{border:0;border-radius:8px;background:#087f8c;color:white;padding:11px 16px;font:inherit;font-weight:650;cursor:pointer}
+    .notice{padding:10px 12px;border-radius:8px;background:#eef5f8;margin:10px 0}.error{background:#fff0ee;color:#8a2418}
+    .top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:22px}.top h1{margin:0}
+    .tag{font-size:.9rem;color:#607080}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
+    .tile{border:1px solid #e1e7ec;border-radius:10px;padding:18px}.tile strong{display:block;margin-bottom:8px}
+    @media(max-width:600px){.wrap{margin:3vh auto;padding:14px}.card{padding:20px}.top{align-items:flex-start}}
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, message in messages %}<div class="notice {{ 'error' if category == 'error' else '' }}">{{ message }}</div>{% endfor %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>
+
