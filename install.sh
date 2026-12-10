@@ -27,7 +27,7 @@ export DEBIAN_FRONTEND=noninteractive
 
 log "Debian ${VERSION_ID} sistem paketleri kuruluyor"
 apt-get update
-apt-get install -y ca-certificates ffmpeg git iproute2 nginx openssl python3 python3-dev python3-pip python3-venv rsync sqlite3
+apt-get install -y ca-certificates curl ffmpeg git iproute2 nginx openssl python3 python3-dev python3-pip python3-venv rsync sqlite3 unzip
 
 if ss -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "(^|:)${NGINX_PORT}$"; then
   fail "TCP ${NGINX_PORT} portu zaten kullanımda. NGINX_PORT ile başka bir port seçin."
@@ -61,6 +61,14 @@ if [[ ! -x "$PROJECT_DIR/.venv/bin/python" ]]; then
 fi
 "$PROJECT_DIR/.venv/bin/python" -m pip install --upgrade pip setuptools wheel
 "$PROJECT_DIR/.venv/bin/pip" install -r "$PROJECT_DIR/requirements.txt"
+
+log "Deno JavaScript çalışma zamanı kuruluyor"
+if [[ ! -x "$PROJECT_DIR/.local/bin/deno" ]]; then
+  DENO_INSTALL="$PROJECT_DIR/.local" sh -c 'curl -fsSL https://deno.land/install.sh | sh'
+fi
+chown -R "$SERVICE_USER:$SERVICE_USER" "$PROJECT_DIR/.local"
+chmod 750 "$PROJECT_DIR/.local" "$PROJECT_DIR/.local/bin"
+chmod 750 "$PROJECT_DIR/.local/bin/deno"
 
 log "Systemd servisi yapılandırılıyor"
 cat > "$SERVICE_FILE" <<EOF
