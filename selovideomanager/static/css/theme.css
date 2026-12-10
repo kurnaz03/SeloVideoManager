@@ -677,3 +677,32 @@ a.button-link:not(.button-secondary):hover,
   .series-list-delete button { width: 100%; }
   .season-row-delete { margin-left: 0; }
 }
+
+
+/* Clickable seasons and responsive episode catalog */
+.season-row-main { display: flex; min-width: 0; flex: 1 1 auto; align-items: flex-start; gap: 12px; color: inherit; text-decoration: none; }
+.season-row-main:hover h3 { color: #087caa; }
+.season-open-link { display: inline-flex; margin-top: 5px; color: #078cbd; font-size: 11px; font-weight: 700; }
+.episode-library-card { min-width: 0; padding: clamp(14px, 2vw, 22px); }
+.episode-heading { align-items: flex-start; }
+.episode-heading h2 { margin: 0; }
+.episode-heading p { margin: 5px 0 0; font-size: 11px; }
+.episode-table-wrap { width: 100%; overflow-x: auto; border: 1px solid #dfe8ef; border-radius: 10px; }
+.episode-table { width: 100%; min-width: 940px; border-collapse: collapse; background: #fff; font-size: 11px; text-align: left; }
+.episode-table th { padding: 11px 9px; color: #64758b; background: #f4f8fb; border-bottom: 1px solid #dfe8ef; font-size: 10px; font-weight: 700; text-transform: uppercase; white-space: nowrap; }
+.episode-table td { padding: 9px; color: #52657b; border-bottom: 1px solid #e8eff4; vertical-align: middle; }
+.episode-table tbody tr:last-child td { border-bottom: 0; }
+.episode-table tbody tr:hover { background: #f8fcfe; }
+.episode-id { color: #718198 !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.episode-cover { display: block; width: 82px; height: 48px; object-fit: cover; border: 1px solid #dce7ef; border-radius: 6px; background: #f2f7fa; }
+.episode-cover-placeholder { display: grid; width: 82px; height: 48px; place-items: center; border: 1px solid #dce7ef; border-radius: 6px; color: #8493a4; background: #f6f9fb; font-size: 9px; }
+.episode-name { min-width: 220px; }
+.episode-name strong { display: block; max-width: 400px; color: #263d57; font-size: 11px; font-weight: 700; line-height: 1.45; }
+.episode-name small { display: block; margin-top: 3px; color: #8190a1; font-size: 10px; }
+.episode-runtime { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.episode-overview { min-width: 220px; max-width: 360px; color: #687b90 !important; line-height: 1.5; }
+@media (max-width: 760px) {
+  .season-row-main { flex: 1 1 100%; }
+  .episode-library-card { padding: 13px; }
+  .episode-heading { align-items: flex-start; }
+}
