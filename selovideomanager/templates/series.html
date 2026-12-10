@@ -46,11 +46,17 @@
   {% if series %}
     <div class="series-list">
     {% for item in series %}
-      <a class="series-list-row" href="{{ url_for('series.detail', series_id=item.id) }}">
-        {% if item.poster_path %}<img src="https://image.tmdb.org/t/p/w185{{ item.poster_path }}" alt="" loading="lazy">{% else %}<span class="series-poster-placeholder">Dizi</span>{% endif %}
-        <span class="series-list-name"><strong>{{ item.name }}</strong><small>{% if item.first_air_date %}{{ item.first_air_date[:4] }} · {% endif %}{{ item.season_count }} sezon</small></span>
-        <span class="category-row-arrow" aria-hidden="true">›</span>
-      </a>
+      <div class="series-list-row">
+        <a class="series-list-main" href="{{ url_for('series.detail', series_id=item.id) }}">
+          {% if item.poster_path %}<img src="https://image.tmdb.org/t/p/w185{{ item.poster_path }}" alt="" loading="lazy">{% else %}<span class="series-poster-placeholder">Dizi</span>{% endif %}
+          <span class="series-list-name"><strong>{{ item.name }}</strong><small>{% if item.first_air_date %}{{ item.first_air_date[:4] }} · {% endif %}{{ item.season_count }} sezon</small></span>
+          <span class="category-row-arrow" aria-hidden="true">›</span>
+        </a>
+        <form class="series-list-delete" method="post" action="{{ url_for('series.delete_series', series_id=item.id) }}" onsubmit="return confirm('“{{ item.name }}” dizisi ve tüm sezonları silinsin mi?')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit">Diziyi sil</button>
+        </form>
+      </div>
     {% endfor %}
     </div>
   {% else %}
