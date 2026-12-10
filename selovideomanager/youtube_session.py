@@ -157,7 +157,7 @@ def page():
 def status():
     response = jsonify(
         has_cookies=bool(get_saved_cookie_text()),
-        message="YouTube oturumu sunucuya aktarıldı." if get_saved_cookie_text() else "Sunucu tarayıcısında YouTube hesabınıza giriş yapın.",
+        message="YouTube çerezleri kayıtlı. İndirmede reddedilirse yeniden giriş yapıp çerezleri tek sefer aktarın." if get_saved_cookie_text() else "Sunucu tarayıcısında YouTube hesabınıza giriş yapın.",
     )
     response.headers["Cache-Control"] = "no-store"
     return response
@@ -221,9 +221,12 @@ def action():
 def sync():
     try:
         with connection() as call:
+            cookies = call("Storage.getCookies").get("cookies", [])
+            cookie_text(cookies)  # Do not disturb the page unless a valid session exists.
+            call("Page.navigate", {"url": "about:blank"})
             value = cookie_text(call("Storage.getCookies").get("cookies", []))
         _save_cookie_text(value)
-        return jsonify(ok=True, message="YouTube oturum çerezleri güvenli şekilde kaydedildi.")
+        return jsonify(ok=True, message="YouTube çerezleri aktarıldı. Tarayıcı boş sayfada bırakıldı; indirmede kullanılacak.")
     except SessionError as error:
         if str(error) == "login_required":
             return jsonify(ok=False, message="YouTube hesabında oturum açın; çerezler girişten sonra otomatik aktarılır."), 200
