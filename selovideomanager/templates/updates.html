@@ -1,34 +1,90 @@
 {% extends "base.html" %}
-{% set busy = update_status and update_status.stage in ['downloading', 'installing', 'restarting'] %}
-{% block head_extra %}{% if busy %}<meta http-equiv="refresh" content="30">{% endif %}{% endblock %}
+{% set status = update_status or {} %}
+{% set busy = status.stage in ['downloading', 'installing', 'restarting'] %}
 {% block title %}Güncellemeler · SeloVideoManager{% endblock %}
 {% block content %}
 <header class="top">
   <div><h1>Güncellemeler</h1><span class="tag">GitHub kararlı sürüm denetimi</span></div>
   <a class="button-link" href="{{ url_for('main.dashboard') }}">Panele dön</a>
 </header>
-<section class="card">
+<section class="card" id="update-panel"
+         data-current-version="{{ current_version }}"
+         data-status-url="{{ url_for('main.update_status') }}"
+         data-poll="{{ '1' if busy or update_available else '0' }}">
   <h2>SeloVideoManager güncellemesi</h2>
   <div class="grid">
     <div class="tile"><strong>Yüklü sürüm</strong>v{{ current_version }}</div>
     <div class="tile"><strong>GitHub sürümü</strong>{% if latest_version %}v{{ latest_version }}{% else %}Kontrol edilemedi{% endif %}</div>
   </div>
   {% if update_error %}<div class="notice error">{{ update_error }}</div>{% endif %}
-  {% if update_status %}
-    <div class="notice {{ 'error' if update_status.stage == 'failed' else 'success' if update_status.stage == 'complete' else 'info' }}">
-      {{ update_status.message }}
-    </div>
-  {% endif %}
+
+  <div id="update-live-status" class="notice {{ 'error' if status.stage == 'failed' else 'success' if status.stage == 'complete' else 'info' }}" role="status" aria-live="polite">
+    {% if status.message %}{{ status.message }}{% elif update_available %}Yeni kararlı sürüm hazır.{% else %}Güncelleme durumu hazır.{% endif %}
+  </div>
+  <div class="progress-track" aria-label="Güncelleme ilerlemesi"><span id="update-progress-bar" style="width: {{ '90%' if status.stage == 'restarting' else '60%' if status.stage == 'installing' else '20%' if status.stage == 'downloading' else '100%' if status.stage == 'complete' else '0%' }}"></span></div>
+
   {% if busy %}
-    <p class="muted">Güncelleme devam ediyor. İşlem bitince sayfa kendini yenileyecek.</p>
+    <p class="muted">Aşama değişiklikleri otomatik gösterilecek. Yeni sürüm açılınca sayfa kendini yenileyecek.</p>
   {% elif update_available %}
-    <p class="muted">Yeni kararlı sürüm hazır. Uygulama dosyaları güncellenecek ve servis yeniden başlayacak. Veritabanı, yönetici hesabı, `.env` ve veri dizini korunur.</p>
-    <form method="post" action="{{ url_for('main.updates') }}">
+    <p class="muted">Güncelleme `.env`, veritabanı ve veri dizinini korur.</p>
+    <form method="post" action="{{ url_for('main.updates') }}" id="update-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button type="submit">v{{ latest_version }} sürümüne güncelle</button>
+      <button type="submit" id="start-update-button">v{{ latest_version }} sürümüne güncelle</button>
     </form>
   {% elif latest_version %}
     <p class="muted">Panel en güncel kararlı sürümde.</p>
   {% endif %}
 </section>
+<script>
+(() => {
+  const panel = document.getElementById("update-panel");
+  const live = document.getElementById("update-live-status");
+  const bar = document.getElementById("update-progress-bar");
+  const initialVersion = panel.dataset.currentVersion;
+  const url = panel.dataset.statusUrl;
+  const labels = {
+    downloading: "GitHub sürümü indiriliyor…",
+    installing: "Uygulama ve Python paketleri kuruluyor…",
+    restarting: "Servis yeni sürümle yeniden başlatılıyor…",
+    complete: "Güncelleme tamamlandı.",
+    failed: "Güncelleme tamamlanamadı."
+  };
+  const progress = { downloading: 20, installing: 60, restarting: 90, complete: 100, failed: 100 };
+
+  async function refreshStatus() {
+    try {
+      const response = await fetch(url, { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } });
+      if (!response.ok) return;
+      const data = await response.json();
+      const status = data.status;
+      if (!status || !status.stage) return;
+      const stage = status.stage;
+      live.className = "notice " + (stage === "failed" ? "error" : stage === "complete" ? "success" : "info");
+      live.textContent = status.message || labels[stage] || "Güncelleme durumu kontrol ediliyor…";
+      bar.style.width = (progress[stage] ?? 0) + "%";
+
+      if (stage === "complete" && data.current_version !== initialVersion) {
+        live.textContent = "Güncelleme tamamlandı. Sayfa yenileniyor…";
+        window.setTimeout(() => window.location.reload(), 1200);
+      }
+    } catch (_error) {
+      live.className = "notice info";
+      live.textContent = "Servis yeniden başlıyor; bağlantı kurulunca durum güncellenecek…";
+    }
+  }
+
+  const form = document.getElementById("update-form");
+  if (form) {
+    form.addEventListener("submit", () => {
+      const button = document.getElementById("start-update-button");
+      button.disabled = true;
+      live.className = "notice info";
+      live.textContent = "Güncelleme başlatılıyor…";
+      bar.style.width = "10%";
+      window.setInterval(refreshStatus, 2000);
+    });
+  }
+  if (panel.dataset.poll === "1") window.setInterval(refreshStatus, 2000);
+})();
+</script>
 {% endblock %}
