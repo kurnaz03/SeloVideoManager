@@ -5,7 +5,7 @@
   <div><h1>YouTube İndirici</h1><p>YouTube video bağlantısını kuyruğa ekle. Tamamlanan dosya medya kütüphanesindeki YouTube Downloads klasörüne kaydedilir.</p></div>
 </header>
 <section class="card download-form-card">
-  <form data-download-form class="download-form">
+  <form data-download-form data-csrf="{{ csrf_token() }}" class="download-form">
     <label for="download-url">YouTube video bağlantısı</label>
     <input id="download-url" name="url" type="url" inputmode="url" maxlength="2048" placeholder="https://www.youtube.com/watch?v=..." required>
     <label for="download-quality">Video kalitesi</label>
