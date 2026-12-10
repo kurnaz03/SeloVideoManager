@@ -706,3 +706,74 @@ a.button-link:not(.button-secondary):hover,
   .episode-library-card { padding: 13px; }
   .episode-heading { align-items: flex-start; }
 }
+
+
+/* Series episode management table */
+.episode-add-card, .episode-library-card { min-width: 0; padding: clamp(14px, 2vw, 22px); }
+.episode-add { padding: 14px; border: 1px solid #dfe8ef; border-radius: 11px; background: #fbfdfe; }
+.episode-add > summary { display: flex; align-items: center; gap: 12px; color: #263d57; cursor: pointer; list-style: none; }
+.episode-add > summary::-webkit-details-marker { display: none; }
+.episode-add > summary::before { content: "+"; color: #078cbd; font-size: 19px; font-weight: 700; }
+.episode-add > summary span { font-size: 14px; font-weight: 700; }
+.episode-add > summary small { color: #718198; font-size: 11px; }
+.episode-add form { display: grid; justify-items: start; gap: 10px; margin-top: 16px; }
+.episode-add-grid { display: grid; width: 100%; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.episode-add-grid label, .episode-table-toolbar label { display: grid; min-width: 0; gap: 5px; margin: 0; color: #64758b; font-size: 10px; font-weight: 700; }
+.episode-add-grid input, .episode-add-grid select, .episode-table-toolbar input, .episode-table-toolbar select { min-width: 0; min-height: 38px; padding: 7px 9px; color: #304860; border: 1px solid #d5e0e9; border-radius: 8px; background: #fff; font-size: 11px; }
+.episode-add-grid input:focus, .episode-add-grid select:focus, .episode-table-toolbar input:focus, .episode-table-toolbar select:focus { border-color: #0bbbd3; outline: 2px solid #0bbbd326; }
+.episode-file-field { grid-column: span 2; }
+.episode-add-hint { margin: 0; color: #74859a; font-size: 10px; line-height: 1.5; }
+.episode-add form > button { min-height: 36px; padding: 7px 13px; font-size: 11px; }
+.episode-no-files { margin-top: 14px; }
+.episode-tmdb-note { margin: 0 0 12px; font-size: 11px; }
+.episode-table-toolbar { display: flex; align-items: end; gap: 10px; margin: 0 0 12px; }
+.episode-table-toolbar label { min-width: 125px; }
+.episode-table-toolbar .episode-search { flex: 1 1 230px; }
+.episode-result-count { margin: 0 0 9px auto; color: #718198; font-size: 10px; white-space: nowrap; }
+.episode-table-wrap { width: 100%; overflow-x: auto; border: 1px solid #dfe8ef; border-radius: 9px; }
+.episode-table { width: 100%; min-width: 1450px; border-collapse: collapse; background: #fff; font-size: 10px; text-align: left; }
+.episode-table th { padding: 10px 8px; color: #68798d; background: #f7f9fb; border-bottom: 1px solid #dfe8ef; font-size: 9px; font-weight: 600; text-transform: uppercase; white-space: nowrap; }
+.episode-table td { padding: 8px; color: #52657b; border-bottom: 1px solid #e8edf2; vertical-align: middle; }
+.episode-table tbody tr:last-child td { border-bottom: 0; }
+.episode-table tbody tr:hover { background: #f9fcfd; }
+.episode-table tbody tr[hidden] { display: none; }
+.episode-id, .episode-added, .episode-runtime { color: #718198 !important; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.episode-cover { display: block; width: 64px; height: 39px; object-fit: cover; border: 1px solid #dce5ec; border-radius: 4px; background: #f3f6f8; }
+.episode-cover-placeholder { display: grid; width: 64px; height: 39px; place-items: center; border: 1px solid #dce5ec; border-radius: 4px; color: #8a98a9; background: #f7f9fa; }
+.episode-name { min-width: 280px; }
+.episode-name strong { display: block; max-width: 430px; color: #40546b; font-size: 10px; font-weight: 600; line-height: 1.4; }
+.episode-name small { display: block; margin-top: 3px; color: #a26b55; font-size: 9px; }
+.episode-server, .episode-clients { white-space: nowrap; }
+.episode-clients { text-align: center; }
+.episode-state { display: inline-flex; min-width: 54px; justify-content: center; padding: 5px 8px; border-radius: 3px; color: #8c5555; background: #f9eded; font-size: 9px; font-weight: 700; }
+.episode-state.is-ready { color: #fff; background: #20ab8d; }
+.episode-state.is-missing { color: #fff; background: #cf5962; }
+.episode-table td form { margin: 0; }
+.episode-remove { width: 29px; min-height: 28px !important; padding: 2px !important; color: #fff !important; border: 0 !important; border-radius: 3px !important; background: #68788c !important; box-shadow: none !important; font-size: 17px !important; line-height: 1 !important; }
+.episode-player { display: grid; width: 31px; height: 28px; place-items: center; color: #178fa2 !important; border: 1px solid #8ccbd3; border-radius: 2px; background: #fff; text-decoration: none; font-size: 12px; }
+.episode-player.is-disabled { color: #a9b5c0 !important; border-color: #e0e6ea; }
+.duration-clock { color: #59a878; font-size: 14px; }
+.episode-stream-info { min-width: 220px; white-space: nowrap; }
+.episode-stream-info strong { display: block; color: #596d81; font-size: 10px; font-weight: 500; }
+.episode-stream-info small { display: block; margin-top: 4px; color: #6f8093; font-size: 9px; }
+.episode-mobile-hint { display: none; margin: 8px 0 0; color: #7a8a9d; font-size: 10px; }
+.episode-empty-filter { padding: 20px; color: #718198; text-align: center; font-size: 11px; }
+@media (max-width: 900px) {
+  .episode-add-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .episode-table-toolbar { flex-wrap: wrap; }
+  .episode-table-toolbar .episode-search { flex-basis: 100%; }
+  .episode-mobile-hint { display: block; }
+}
+@media (max-width: 560px) {
+  .episode-add-card, .episode-library-card { padding: 12px; }
+  .episode-add { padding: 11px; }
+  .episode-add > summary { align-items: flex-start; flex-wrap: wrap; gap: 6px 9px; }
+  .episode-add > summary small { flex-basis: 100%; padding-left: 26px; }
+  .episode-add-grid { grid-template-columns: minmax(0, 1fr); }
+  .episode-file-field { grid-column: auto; }
+  .episode-add form > button { width: 100%; }
+  .episode-table-toolbar { align-items: stretch; }
+  .episode-table-toolbar label { flex: 1 1 calc(50% - 6px); }
+  .episode-table-toolbar .episode-search { flex-basis: 100%; }
+  .episode-result-count { flex-basis: 100%; margin: 0; text-align: right; }
+}
