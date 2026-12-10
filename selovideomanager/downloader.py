@@ -70,7 +70,10 @@ def _update(app, job_id, **values):
 def _run_job(app, row):
     job_id = int(row["id"])
     quality = row["quality"]
-    target_dir = _media_root() / "YouTube Downloads"
+    with app.app_context():
+        target_dir = _media_root()
+        database_dir = Path(app.config["DATABASE_PATH"]).resolve().parent
+    target_dir = target_dir / "YouTube Downloads"
     target_dir.mkdir(parents=True, exist_ok=True)
     output_template = str(target_dir / "%(title).180B [%(id)s].%(ext)s")
     format_value = {
@@ -94,7 +97,7 @@ def _run_job(app, row):
             import tempfile
             handle = tempfile.NamedTemporaryFile(
                 mode="w", encoding="utf-8", prefix="selo-youtube-", suffix=".txt",
-                dir=Path(current_app.config["DATABASE_PATH"]).resolve().parent,
+                dir=database_dir,
                 delete=False,
             )
             cookie_file = Path(handle.name)
@@ -204,7 +207,7 @@ def create_job():
     data = request.get_json(silent=True) or {}
     url = (data.get("url") or "").strip()
     quality = data.get("quality", "best")
-    if not _valid_youtube_url(url) or quality not in QUALITIES:
+    if not isinstance(data, dict) or not _valid_youtube_url(url) or not isinstance(quality, str) or quality not in QUALITIES:
         return jsonify(error="YouTube bağlantısını ve kalite seçimini kontrol edin."), 400
     db = get_db()
     count = db.execute(
