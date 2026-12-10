@@ -301,6 +301,52 @@ def delete_season(series_id, season_id):
         flash(f"“{season['name']}” sezonu silindi.", "success")
     return redirect(url_for("series.detail", series_id=series_id))
 
+@bp.get("/<int:series_id>/seasons/<int:season_id>")
+@login_required
+def season_detail(series_id, season_id):
+    db = get_db()
+    season = db.execute(
+        """SELECT se.*, s.tmdb_id, s.name AS series_name, s.category_id
+           FROM series_season se
+           JOIN tv_series s ON s.id = se.series_id
+           WHERE se.id = ? AND se.series_id = ?""",
+        (season_id, series_id),
+    ).fetchone()
+    if not season:
+        flash("Bu diziye ait sezon bulunamadı.", "error")
+        return redirect(url_for("series.detail", series_id=series_id))
+
+    episodes = []
+    episode_error = ""
+    if not get_tmdb_api_key():
+        episode_error = "Bölüm listesini göstermek için Ayarlar sayfasına TMDB API anahtarını kaydedin."
+    else:
+        try:
+            payload = tmdb_request(
+                f"tv/{season['tmdb_id']}/season/{season['season_number']}",
+                {"language": "tr-TR"},
+            )
+            for episode in payload.get("episodes", []):
+                episode_number = int(episode.get("episode_number") or 0)
+                runtime = episode.get("runtime")
+                episodes.append({
+                    **episode,
+                    "code": f"S{int(season['season_number']):02d}E{episode_number:02d}",
+                    "still_url": _image_url(episode.get("still_path"), "w300"),
+                    "runtime_label": f"{runtime} dk" if runtime else "—",
+                })
+        except (TMDBError, TypeError, ValueError) as error:
+            episode_error = str(error) if isinstance(error, TMDBError) else "TMDB bölüm bilgileri okunamadı."
+
+    return render_template(
+        "series_season.html",
+        series=season,
+        season=season,
+        episodes=episodes,
+        episode_error=episode_error,
+    )
+
+
 @bp.post("/<int:series_id>/category")
 @login_required
 def change_category(series_id):
