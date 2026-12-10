@@ -205,10 +205,12 @@ def page():
 @bp.post("/jobs")
 @login_required
 def create_job():
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="Geçersiz istek."), 400
     url = (data.get("url") or "").strip()
     quality = data.get("quality", "best")
-    if not isinstance(data, dict) or not _valid_youtube_url(url) or not isinstance(quality, str) or quality not in QUALITIES:
+    if not _valid_youtube_url(url) or not isinstance(quality, str) or quality not in QUALITIES:
         return jsonify(error="YouTube bağlantısını ve kalite seçimini kontrol edin."), 400
     db = get_db()
     count = db.execute(
