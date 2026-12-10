@@ -19,6 +19,7 @@ def get_db():
         db_path.parent.mkdir(parents=True, exist_ok=True)
         connection = sqlite3.connect(db_path)
         connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
         g.db = connection
     return g.db
 
@@ -27,6 +28,7 @@ def _init_db(app):
     db_path = Path(app.config["DATABASE_PATH"])
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(db_path) as connection:
+        connection.execute("PRAGMA foreign_keys = ON")
         connection.execute(
             """CREATE TABLE IF NOT EXISTS admin_user (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -77,6 +79,42 @@ def _init_db(app):
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_movie_present ON movie(present)"
         )
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS series_category (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )"""
+        )
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS tv_series (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                category_id INTEGER REFERENCES series_category(id) ON DELETE SET NULL,
+                tmdb_id INTEGER NOT NULL UNIQUE,
+                name TEXT NOT NULL,
+                original_name TEXT NOT NULL DEFAULT '',
+                overview TEXT NOT NULL DEFAULT '',
+                first_air_date TEXT NOT NULL DEFAULT '',
+                poster_path TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )"""
+        )
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS series_season (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                series_id INTEGER NOT NULL REFERENCES tv_series(id) ON DELETE CASCADE,
+                tmdb_season_id INTEGER,
+                season_number INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                overview TEXT NOT NULL DEFAULT '',
+                air_date TEXT NOT NULL DEFAULT '',
+                episode_count INTEGER NOT NULL DEFAULT 0,
+                poster_path TEXT NOT NULL DEFAULT '',
+                UNIQUE(series_id, season_number)
+            )"""
+        )
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_tv_series_category ON tv_series(category_id)")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_series_season_series ON series_season(series_id)")
 
 
 def create_app(test_config=None):
@@ -104,9 +142,11 @@ def create_app(test_config=None):
 
     from .routes import bp
     from .movies import bp as movies_bp
+    from .series import bp as series_bp
 
     app.register_blueprint(bp)
     app.register_blueprint(movies_bp)
+    app.register_blueprint(series_bp)
 
     @app.teardown_appcontext
     def close_db(_error=None):
