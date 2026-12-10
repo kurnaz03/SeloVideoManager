@@ -235,6 +235,13 @@ def sync():
 
 @bp.post("/clear")
 def clear():
+    # This profile is dedicated to YouTube, so clearing its browser cookie jar
+    # signs out the remote browser as well as removing the encrypted download copy.
+    try:
+        with connection() as call:
+            call("Network.clearBrowserCookies")
+    except Exception:
+        pass
     db = get_db()
     db.execute("DELETE FROM app_setting WHERE key = 'youtube_cookies_encrypted'")
     db.commit()
