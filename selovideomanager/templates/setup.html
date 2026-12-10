@@ -1,16 +1,15 @@
 {% extends "base.html" %}
-{% block title %}�lk Kurulum � SeloVideoManager{% endblock %}
+{% block title %}İlk Kurulum · SeloVideoManager{% endblock %}
 {% block content %}
 <section class="card">
   <h1>SeloVideoManager ilk kurulumu</h1>
-  <p class="muted">Paneli kullanmaya ba�lamak i�in y�netici hesab�n�z� olu�turun. Parolan�z en az 12 karakter olmal�d�r.</p>
+  <p class="muted">Paneli kullanmaya başlamak için yönetici hesabınızı oluşturun. Parolanız en az 12 karakter olmalıdır.</p>
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <div class="field"><label for="username">Y�netici kullan�c� ad�</label><input id="username" name="username" minlength="3" maxlength="32" autocomplete="username" required></div>
+    <div class="field"><label for="username">Yönetici kullanıcı adı</label><input id="username" name="username" minlength="3" maxlength="32" autocomplete="username" required></div>
     <div class="field"><label for="password">Parola</label><input id="password" name="password" type="password" minlength="12" autocomplete="new-password" required></div>
-    <div class="field"><label for="password_confirmation">Parola tekrar�</label><input id="password_confirmation" name="password_confirmation" type="password" minlength="12" autocomplete="new-password" required></div>
-    <button type="submit">Y�netici hesab�n� olu�tur</button>
+    <div class="field"><label for="password_confirmation">Parola tekrarı</label><input id="password_confirmation" name="password_confirmation" type="password" minlength="12" autocomplete="new-password" required></div>
+    <button type="submit">Yönetici hesabını oluştur</button>
   </form>
 </section>
 {% endblock %}
-
