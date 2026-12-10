@@ -2,12 +2,18 @@
 
 Flask tabanlı video yönetim paneli.
 
-- **Sürüm:** `1.2.1`
+- **Sürüm:** `1.2.2`
 - **Desteklenen sistemler:** Debian 12 ve Debian 13
 - **Teknoloji:** Python, Flask, SQLite, Gunicorn, Nginx ve FFmpeg
 - **Panel portu:** TCP 8091
 
-## v1.2.1
+## v1.2.2
+
+- Dizi arama alanında TMDB önerileri yazarken anlık görünür.
+- TMDB’den dizi eklenince bulunan sezonlar içe aktarılır; dizi sayfasından ek sezonlar elle oluşturulabilir.
+- Dizi arama betiğinin sayfaya yerleşimi düzeltildi.
+
+## v1.2.2
 
 - Dizi adı yazılırken TMDB eşleşmeleri anlık öneri olarak gösterilir.
 - Seçilen TMDB dizisi ve mevcut sezon bilgileri kataloğa eklenir.
@@ -78,9 +84,9 @@ Flask tabanlı video yönetim paneli.
 sudo apt update
 sudo apt install -y ca-certificates curl tar
 cd /tmp
-curl -fL https://github.com/kurnaz03/SeloVideoManager/archive/refs/tags/v1.2.1.tar.gz -o SeloVideoManager-v1.2.0.tar.gz
+curl -fL https://github.com/kurnaz03/SeloVideoManager/archive/refs/tags/v1.2.2.tar.gz -o SeloVideoManager-v1.2.0.tar.gz
 tar -xzf SeloVideoManager-v1.2.0.tar.gz
-cd SeloVideoManager-1.2.1
+cd SeloVideoManager-1.2.2
 sudo bash install.sh
 ```
 
