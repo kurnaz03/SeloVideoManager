@@ -42,6 +42,41 @@ def _init_db(app):
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )"""
         )
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS movie_category (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )"""
+        )
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS movie (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                relative_path TEXT NOT NULL UNIQUE,
+                category_id INTEGER REFERENCES movie_category(id) ON DELETE SET NULL,
+                release_year INTEGER,
+                file_size INTEGER NOT NULL DEFAULT 0,
+                duration_seconds REAL,
+                width INTEGER,
+                height INTEGER,
+                container TEXT NOT NULL DEFAULT '',
+                file_mtime_ns INTEGER NOT NULL DEFAULT 0,
+                present INTEGER NOT NULL DEFAULT 1,
+                metadata_error TEXT NOT NULL DEFAULT '',
+                scanned_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )"""
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_movie_title ON movie(title COLLATE NOCASE)"
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_movie_category ON movie(category_id)"
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_movie_present ON movie(present)"
+        )
 
 
 def create_app(test_config=None):
@@ -68,8 +103,10 @@ def create_app(test_config=None):
     login_manager.init_app(app)
 
     from .routes import bp
+    from .movies import bp as movies_bp
 
     app.register_blueprint(bp)
+    app.register_blueprint(movies_bp)
 
     @app.teardown_appcontext
     def close_db(_error=None):
@@ -78,4 +115,3 @@ def create_app(test_config=None):
             connection.close()
 
     return app
-
