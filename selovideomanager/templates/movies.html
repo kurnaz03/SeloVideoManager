@@ -27,14 +27,7 @@
     <button type="submit">Filtrele</button>
     {% if query or category_value or state_filter != 'present' %}<a class="action-link button-secondary" href="{{ url_for('movies.index') }}">Temizle</a>{% endif %}
   </form>
-  <details class="category-manager card">
-    <summary>Film kategorisi ekle</summary>
-    <form method="post" action="{{ url_for('movies.create_category') }}" class="category-form">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <label>Kategori adı<input name="name" maxlength="80" placeholder="Örn. Aksiyon" required></label>
-      <button type="submit">Kategori oluştur</button>
-    </form>
-  </details>
+  <a class="action-link" href="{{ url_for('movies.categories') }}">Film kategorileri</a>
 </section>
 
 <section class="card movie-library">
