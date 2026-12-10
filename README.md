@@ -2,72 +2,48 @@
 
 Flask tabanlı video yönetim paneli.
 
-- **Sürüm:** `1.0.6`
+- **Sürüm:** `1.0.7`
 - **Desteklenen sistemler:** Debian 12 ve Debian 13
 - **Teknoloji:** Python, Flask, SQLite, Gunicorn ve Nginx
 - **Panel portu:** TCP 8091
 
-## v1.0.6
+## v1.0.7
 
-- Yönetim paneline GitHub kararlı sürümlerini denetleyen güncelleme sayfası eklendi.
-- Yönetici, yeni sürümü panelden başlatabilir; işlem durumu ekranda gösterilir.
-- Güncelleyici arşiv yollarını doğrular, dosya türlerini sınırlar ve başarısızlıkta önceki uygulama dosyalarını geri yükler.
-- Güncelleme `.env`, veritabanı ve veri dizinine dokunmaz.
-- Debian servis hesabının yazma izni olan dizin güncelleme geçici dosyaları için kullanılır.
-- Paneldeki açıklama metni sürüm numarasını dinamik gösterir.
-- Panel, servis yeniden başladıktan sonra güncelleme durumunu tamamlandı olarak toparlar.
-- İndirme, kurulum ve yeniden başlatma aşamaları sayfa yenilenmeden anlık gösterilir.
-- Yeni sürüm açıldığında güncelleme ekranı otomatik yenilenir.
+- Sunucular sayfasında işletim sistemi, işlemci, bellek ve disk bilgileri gösterilir.
+- Panelden alan adı girerek Let's Encrypt HTTPS sertifikası kurulabilir.
+- HTTPS ayarları sınırlı bir systemd yardımcısı üzerinden uygulanır; uygulama hesabına genel sudo yetkisi verilmez.
+- Nginx HTTPS yönlendirmesi, sertifika yenileme ve güvenli oturum çerezi yapılandırılır.
+- HTTPS kurulum aşamaları sayfada anlık görünür.
 
-## v1.0.1
-
-- Türkçe metinlerdeki karakter bozulmaları düzeltildi.
-- Kurulum betiğinin satır sonları Linux ile uyumlu hale getirildi.
-- Panel sürüm bilgisini dinamik gösterir.
-
-## v1.0.0 kapsamı
-
-- İlk açılışta yönetici hesabı oluşturma
-- En az 12 karakterli parola ve CSRF koruması
-- Oturum açma, kapatma ve oturum korumalı başlangıç paneli
-- Sağlık kontrolü: `/health`
-- Debian 12/13 için systemd ve Nginx yapılandırması
-
-Film, dizi, indirme, dönüştürme ve canlı yayın modülleri sonraki geliştirme adımlarında eklenecektir.
-
-## GitHub üzerinden ilk kurulum
-
-Depo herkese açıktır. Debian sunucusunda:
+## Yeni Debian kurulumu
 
 ```bash
 sudo apt update
 sudo apt install -y ca-certificates curl tar
 cd /tmp
-curl -fL https://github.com/kurnaz03/SeloVideoManager/archive/refs/tags/v1.0.6.tar.gz -o SeloVideoManager-v1.0.6.tar.gz
-tar -xzf SeloVideoManager-v1.0.6.tar.gz
-cd SeloVideoManager-1.0.6
+curl -fL https://github.com/kurnaz03/SeloVideoManager/archive/refs/tags/v1.0.7.tar.gz -o SeloVideoManager-v1.0.7.tar.gz
+tar -xzf SeloVideoManager-v1.0.7.tar.gz
+cd SeloVideoManager-1.0.7
 sudo bash install.sh
 ```
 
-Kurulum uygulamayı `/opt/selovideomanager` altına kopyalar, `selovideomanager` systemd servisini oluşturur ve Nginx'i 8091 portunda yapılandırır. İlk yönetici hesabını `http://SUNUCU_IP:8091/setup` adresinden oluşturun.
+Kurulum `/opt/selovideomanager` altında uygulamayı, systemd servisini, Nginx'i ve HTTPS yardımcısını hazırlar. İlk yönetici hesabını `http://SUNUCU_IP:8091/setup` adresinden oluşturun.
 
-## v1.0.5 veya önceki sürümden bir defalık yükseltme
+## Mevcut v1.0.6 sunucusunu güncelleme
 
-Mevcut sunucuda Nginx zaten 8091 portunu kullandığı için kurulum betiğini tekrar çalıştırmayın. İlk panel güncelleme desteğini kurmak için uygulama dizinini yenileyip servisi yeniden başlatın. Bu işlem `.env` ve `/var/lib/selovideomanager` verilerini korur:
+Önce panelde **Güncellemeler** sayfasından v1.0.7'yi yükleyin. Ardından PuTTY'de root hesabıyla şu komutu bir kez çalıştırın:
 
 ```bash
-cd /tmp
-curl -fL https://github.com/kurnaz03/SeloVideoManager/archive/refs/tags/v1.0.6.tar.gz -o SeloVideoManager-v1.0.6.tar.gz
-tar -xzf SeloVideoManager-v1.0.6.tar.gz
-cd SeloVideoManager-1.0.6
-sudo rsync -a --delete selovideomanager/ /opt/selovideomanager/selovideomanager/
-sudo install -o selovideomanager -g selovideomanager -m 640 requirements.txt /opt/selovideomanager/requirements.txt
-sudo install -o selovideomanager -g selovideomanager -m 640 VERSION /opt/selovideomanager/VERSION
-sudo install -o selovideomanager -g selovideomanager -m 640 wsgi.py /opt/selovideomanager/wsgi.py
-sudo chown -R selovideomanager:selovideomanager /opt/selovideomanager/selovideomanager
-sudo /opt/selovideomanager/.venv/bin/pip install -r /opt/selovideomanager/requirements.txt
-sudo systemctl restart selovideomanager
+bash /opt/selovideomanager/selovideomanager/deploy/install_https_helper.sh
 ```
+
+Komut certbot'u ve HTTPS isteğini uygulayan sınırlı systemd yardımcısını kurar. Bundan sonra panelde **Sunucular** sayfasını açın:
+
+1. Alan adının DNS A kaydını `94.23.217.55` adresine yönlendirin.
+2. Sunucu güvenlik duvarında TCP 80 ve 443 bağlantılarına izin verin.
+3. Alan adını girip DNS ve Let's Encrypt onay kutularını işaretleyin, sonra HTTPS kurulumunu başlatın.
+
+Sertifika alındığında panel HTTPS adresine yönlendirilir ve 8091 adresi de HTTPS'e yönlendirir. Bu kurulum uygulama veritabanına veya medya dosyalarına dokunmaz.
 
 ## Servis komutları
 
@@ -78,4 +54,4 @@ sudo journalctl -u selovideomanager -f
 sudo nginx -t
 ```
 
-Yönetici panelini internete açmadan önce alan adı, HTTPS ve güvenlik duvarı erişimini yapılandırın. Gerçek `SECRET_KEY` değerlerini GitHub'a eklemeyin.
+Gerçek `SECRET_KEY`, `.env` ve veritabanı dosyalarını GitHub'a eklemeyin.
