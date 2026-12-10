@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Giri� � SeloVideoManager{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>SeloVideoManager</h1>
+  <p class="muted">Y�netici hesab�n�zla giri� yap�n.</p>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field"><label for="username">Kullan�c� ad�</label><input id="username" name="username" autocomplete="username" required></div>
+    <div class="field"><label for="password">Parola</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>
+    <button type="submit">Giri� yap</button>
+  </form>
+</section>
+{% endblock %}
+
