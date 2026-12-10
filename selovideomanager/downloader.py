@@ -430,7 +430,8 @@ def create_job():
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify(error="Geçersiz istek."), 400
-    url = (data.get("url") or "").strip()
+    raw_url = data.get("url", "")
+    url = raw_url.strip() if isinstance(raw_url, str) else ""
     source_type = data.get("source_type", "youtube")
     target_type = data.get("target_type", "movie")
     quality = data.get("quality", "best")
@@ -439,7 +440,10 @@ def create_job():
     except (TypeError, ValueError):
         return jsonify(error="Önce hedef kategoriyi seçin."), 400
 
-    if source_type not in SOURCE_TYPES or target_type not in TARGET_TYPES:
+    if (
+        not isinstance(source_type, str) or source_type not in SOURCE_TYPES
+        or not isinstance(target_type, str) or target_type not in TARGET_TYPES
+    ):
         return jsonify(error="İndirme kaynağını ve hedef türünü kontrol edin."), 400
     if not isinstance(quality, str) or quality not in QUALITIES:
         return jsonify(error="Video kalite seçimini kontrol edin."), 400
