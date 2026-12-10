@@ -44,7 +44,7 @@ def init_db(app):
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 url TEXT NOT NULL,
                 quality TEXT NOT NULL,
-                status TEXT NOT NULL DEFAULT 'queued',
+                status TEXT NOT NULL DEFAULT 'pending_confirmation',
                 progress REAL NOT NULL DEFAULT 0,
                 file_path TEXT NOT NULL DEFAULT '',
                 error TEXT NOT NULL DEFAULT '',
@@ -840,14 +840,14 @@ def create_job():
         ).fetchone()
         queued_duplicate = db.execute(
             """SELECT 1 FROM download_job
-               WHERE season_id = ? AND episode_number = ? AND status IN ('queued', 'downloading', 'paused', 'cancelling')""",
+               WHERE season_id = ? AND episode_number = ? AND status IN ('pending_confirmation', 'queued', 'downloading', 'paused', 'cancelling')""",
             (season_id, episode_number),
         ).fetchone()
         if duplicate or queued_duplicate:
             return jsonify(error="Bu bölüm numarası bu sezonda zaten kayıtlı veya kuyrukta."), 409
 
     count = db.execute(
-        "SELECT COUNT(*) FROM download_job WHERE status IN ('queued', 'downloading', 'paused', 'cancelling')"
+        "SELECT COUNT(*) FROM download_job WHERE status IN ('pending_confirmation', 'queued', 'downloading', 'paused', 'cancelling')"
     ).fetchone()[0]
     if count >= 50:
         return jsonify(error="İndirme kuyruğu dolu. Önce mevcut indirmelerin tamamlanmasını bekleyin."), 429
@@ -855,11 +855,11 @@ def create_job():
         """INSERT INTO download_job
            (url, quality, source_type, target_type, category_id, series_id, season_id,
             episode_number, episode_name, tmdb_id, movie_title, movie_overview,
-            movie_poster_path, movie_release_year)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            movie_poster_path, movie_release_year, status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (url, quality, source_type, target_type, category_id, series_id, season_id,
          episode_number, episode_name, tmdb_id, movie_title, movie_overview,
-         movie_poster_path, movie_release_year),
+         movie_poster_path, movie_release_year, "pending_confirmation"),
     )
     db.commit()
     ensure_worker(current_app._get_current_object())
@@ -886,7 +886,7 @@ def job_action(job_id):
                 (resumed_status, job_id),
             )
             resume_pid = job["process_pid"]
-        elif status in {"queued", "failed", "cancelled"}:
+        elif status in {"pending_confirmation", "queued", "failed", "cancelled"}:
             db.execute(
                 """UPDATE download_job SET status = 'queued', progress = 0, error = '',
                    error_report = '', pause_requested = 0, cancel_requested = 0,
@@ -921,7 +921,7 @@ def job_action(job_id):
         return jsonify(ok=True, status="paused")
 
     if action == "cancel":
-        if status == "queued":
+        if status in {"pending_confirmation", "queued"}:
             db.execute(
                 """UPDATE download_job SET status = 'cancelled', cancel_requested = 0, worker_active = 0,
                    error = 'İndirme iptal edildi.', error_report = 'İndirme kuyruktayken kullanıcı tarafından iptal edildi.', updated_at = CURRENT_TIMESTAMP WHERE id = ?""",
@@ -983,7 +983,8 @@ def jobs():
                   (SELECT name FROM series_season WHERE id = j.season_id) AS season_name
            FROM download_job j
            ORDER BY CASE j.status WHEN 'downloading' THEN 0 WHEN 'paused' THEN 1
-                                 WHEN 'cancelling' THEN 2 WHEN 'queued' THEN 3 ELSE 4 END,
+                                 WHEN 'cancelling' THEN 2 WHEN 'queued' THEN 3
+                                 WHEN 'pending_confirmation' THEN 4 ELSE 5 END,
                     CASE WHEN j.status IN ('downloading', 'paused', 'cancelling', 'queued')
                          THEN j.priority END DESC,
                     CASE WHEN j.status IN ('downloading', 'paused', 'cancelling', 'queued')
