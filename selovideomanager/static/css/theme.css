@@ -535,3 +535,25 @@ a.button-link:not(.button-secondary):hover,
   .sidebar { background: #ffffff; }
   .topbar { background: #ffffff; }
 }
+
+
+/* Category management actions */
+.category-row { align-items: center; }
+.category-row-main { display: flex; min-width: 0; flex: 1 1 220px; align-items: center; gap: 11px; color: inherit; text-decoration: none; }
+.category-row-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 7px; }
+.category-edit { position: relative; }
+.category-edit[open] { z-index: 5; }
+.category-edit summary { display: inline-flex; min-height: 34px; align-items: center; padding: 6px 10px; border: 1px solid #d5e0e9; border-radius: 9px; color: #35516c; background: #fff; cursor: pointer; font-size: 11px; font-weight: 700; list-style: none; }
+.category-edit summary::-webkit-details-marker { display: none; }
+.category-edit-form { position: absolute; z-index: 5; top: calc(100% + 7px); right: 0; display: grid; width: min(290px, 75vw); gap: 9px; padding: 13px; border: 1px solid #d7e0eb; border-radius: 12px; background: #fff; box-shadow: var(--shadow); }
+.category-edit-form label { margin: 0; color: #64758b; font-size: 11px; }
+.category-edit-form input { min-width: 0; }
+.category-edit-form button, .category-delete-button { min-height: 34px; padding: 6px 10px; font-size: 11px; }
+.category-delete-form { margin: 0; }
+.category-delete-button { border: 1px solid #f1c8cc; color: #a63e4b; background: #fff7f7; }
+.category-delete-button:hover { border-color: #e7a5ac; background: #fff0f1; }
+@media (max-width: 760px) {
+  .category-row { align-items: flex-start; flex-wrap: wrap; }
+  .category-row-main { flex-basis: 100%; }
+  .category-row-actions { width: 100%; justify-content: flex-end; }
+}
