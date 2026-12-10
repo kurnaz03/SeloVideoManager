@@ -630,19 +630,16 @@ a.button-link:not(.button-secondary):hover,
 /* Series category move and deletion controls */
 .series-management-card { padding: clamp(16px, 2vw, 23px); }
 .series-management-card .section-heading { margin-bottom: 12px; }
-.series-management-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, .7fr); gap: 14px; }
+.series-management-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .series-management-grid form { min-width: 0; padding: 14px; border: 1px solid #dfe8ef; border-radius: 11px; background: #f9fbfd; }
 .series-management-grid label { color: #52657b; font-size: 11px; }
 .series-management-controls { display: flex; align-items: center; gap: 9px; }
 .series-management-controls select { min-width: 0; flex: 1; min-height: 41px; padding: 8px 10px; color: #263d57; border-color: #d3e0e9; background: #fff; font-size: 12px; }
-.series-management-controls button, .series-delete-button { min-height: 41px; padding: 8px 12px; white-space: nowrap; }
-.series-delete-warning { margin: 0 0 10px; color: #8a5660; font-size: 11px; line-height: 1.5; }
-.series-management-grid .series-delete-button { color: #9c3443 !important; border: 1px solid #edc6cb !important; background: #fff4f5 !important; box-shadow: none !important; }
-.series-management-grid .series-delete-button:hover { color: #7f2331 !important; border-color: #e5a8b0 !important; background: #ffebed !important; }
+.series-management-controls button { min-height: 41px; padding: 8px 12px; white-space: nowrap; }
 @media (max-width: 700px) {
   .series-management-grid { grid-template-columns: minmax(0, 1fr); }
   .series-management-controls { align-items: stretch; flex-direction: column; }
-  .series-management-controls button, .series-delete-button { width: 100%; }
+  .series-management-controls button { width: 100%; }
 }
 
 
