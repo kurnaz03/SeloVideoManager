@@ -604,3 +604,24 @@ a.button-link:not(.button-secondary):hover,
   .series-detail-card { grid-template-columns: minmax(0,1fr); }
   .series-detail-poster { width: 160px; }
 }
+
+
+/* Live TV search suggestions and manual season form */
+.series-live-results:empty { display: none; }
+.series-live-results { margin-top: 16px; }
+.series-live-results > p { margin: 0; padding: 11px 12px; border-radius: 9px; color: #64758b; background: #f5f9fc; font-size: 12px; }
+.series-live-results > p.notice { color: #175c6c; }
+.series-live-results .series-search-results { margin-top: 0; }
+.series-live-results .series-search-results h2 { margin-bottom: 10px; }
+.season-create { margin: 0 0 16px; padding: 13px 14px; border: 1px solid #dce7ef; border-radius: 11px; background: #f8fbfd; }
+.season-create summary { color: #087caa; font-size: 13px; font-weight: 700; cursor: pointer; }
+.season-create form { display: grid; justify-items: start; gap: 12px; margin-top: 13px; }
+.season-create-grid { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
+.season-create-grid label { display: grid; min-width: 0; gap: 6px; margin: 0; color: #52657b; font-size: 11px; }
+.season-create-grid input, .season-create-grid textarea { min-width: 0; min-height: 40px; padding: 8px 10px; color: #263d57; border-color: #d3e0e9; background: #fff; font-size: 12px; }
+.season-create-grid textarea { resize: vertical; }
+.season-overview-field { grid-column: 1 / -1; }
+@media (max-width: 560px) {
+  .season-create-grid { grid-template-columns: minmax(0, 1fr); }
+  .season-overview-field { grid-column: auto; }
+}
