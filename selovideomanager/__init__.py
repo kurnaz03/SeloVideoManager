@@ -9,7 +9,7 @@ from flask_wtf.csrf import CSRFProtect
 csrf = CSRFProtect()
 login_manager = LoginManager()
 login_manager.login_view = "main.login"
-login_manager.login_message = "Devam etmek i�in giri� yap�n."
+login_manager.login_message = "Devam etmek için giriş yapın."
 login_manager.login_message_category = "info"
 
 
