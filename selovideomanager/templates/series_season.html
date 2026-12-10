@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}{{ series.series_name }} · {{ season.name }} · SeloVideoManager{% endblock %}
+{% block content %}
+<header class="page-intro">
+  <div>
+    <h1>{{ series.series_name }} · {{ season.name }}</h1>
+    <p>Bu sezondaki bölümler ve TMDB bölüm bilgileri</p>
+  </div>
+  <div class="top-actions">
+    <a class="action-link button-secondary" href="{{ url_for('series.detail', series_id=series.id) }}">Diziye dön</a>
+  </div>
+</header>
+
+<section class="card episode-library-card">
+  <div class="section-heading episode-heading">
+    <div>
+      <h2>Bölüm listesi</h2>
+      <p class="muted">{% if season.air_date %}{{ season.air_date[:4] }} · {% endif %}{{ episodes|length }} bölüm</p>
+    </div>
+    <span class="tag">Sezon {{ "%02d"|format(season.season_number) }}</span>
+  </div>
+
+  {% if episode_error %}
+    <div class="notice error">{{ episode_error }}</div>
+  {% elif episodes %}
+    <div class="episode-table-wrap">
+      <table class="episode-table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Kapak</th>
+            <th>Bölüm</th>
+            <th>Yayın tarihi</th>
+            <th>Süre</th>
+            <th>Bölüm bilgisi</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for episode in episodes %}
+          <tr>
+            <td class="episode-id">{{ episode.id or "—" }}</td>
+            <td>
+              {% if episode.still_url %}
+                <img class="episode-cover" src="{{ episode.still_url }}" alt="{{ episode.name }} sahnesi" loading="lazy">
+              {% else %}
+                <span class="episode-cover-placeholder">Görsel yok</span>
+              {% endif %}
+            </td>
+            <td class="episode-name">
+              <strong>{{ series.series_name }} · {{ episode.code }} · {{ episode.name or "İsimsiz bölüm" }}</strong>
+              <small>{{ episode.code }}</small>
+            </td>
+            <td>{{ episode.air_date or "—" }}</td>
+            <td class="episode-runtime">{{ episode.runtime_label }}</td>
+            <td class="episode-overview">{{ episode.overview or "TMDB’de bölüm açıklaması yok." }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="category-empty">
+      <h3>Bu sezon için bölüm bulunamadı</h3>
+      <p>TMDB’de bu sezona ait kayıtlı bölüm görünmüyor.</p>
+    </div>
+  {% endif %}
+</section>
+<p class="tmdb-credit">Bölüm bilgileri TMDB’den alınır. Bu ürün TMDB tarafından onaylanmamış veya sertifikalandırılmamıştır.</p>
+{% endblock %}
