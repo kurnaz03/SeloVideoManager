@@ -147,9 +147,7 @@ code { color: #a2f5ee; }
 @keyframes scan-progress { to { transform: translateX(200%); } }
 .scan-counts { display: flex; flex-wrap: wrap; gap: 19px; margin-top: 12px; color: var(--muted); font-size: 12px; }
 .scan-counts strong { color: #e7f6ff; }
-.movie-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 12px; margin-bottom: 16px; }
-.movie-scan-compact { margin: 0; }
-.movie-scan-compact button { min-height: 41px; white-space: nowrap; }
+.movie-tools { display: grid; grid-template-columns: minmax(0, 1fr); align-items: end; gap: 12px; margin-bottom: 16px; }
 .movie-filter { display: flex; align-items: end; flex-wrap: wrap; gap: 11px; margin: 0; padding: 15px; box-shadow: none; }
 .movie-filter label, .category-form label { display: grid; min-width: 155px; flex: 1 1 155px; gap: 6px; margin: 0; color: #9fb6cc; font-size: 11px; }
 .movie-filter .movie-search { min-width: min(100%, 220px); flex: 2 1 260px; }
