@@ -557,3 +557,50 @@ a.button-link:not(.button-secondary):hover,
   .category-row-main { flex-basis: 100%; }
   .category-row-actions { width: 100%; justify-content: flex-end; }
 }
+
+/* Series catalog and TMDB settings */
+.series-search-card, .series-library-card { margin-bottom: 16px; padding: clamp(16px, 2vw, 23px); }
+.series-search-form { display: grid; gap: 7px; color: var(--muted); font-size: 12px; }
+.series-search-controls { display: flex; gap: 10px; }
+.series-search-controls input { flex: 1; min-width: 0; }
+.series-search-results { margin-top: 20px; }
+.series-search-results h2 { margin: 0 0 12px; font-size: 16px; }
+.series-result { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line); }
+.series-result img, .series-poster-placeholder { width: 72px; height: 100px; object-fit: cover; border-radius: 9px; background: var(--surface-soft); }
+.series-result-info { min-width: 0; }
+.series-result-info h3, .season-row h3 { margin: 0 0 5px; font-size: 14px; }
+.series-result-info p, .season-row p { margin: 4px 0; font-size: 12px; line-height: 1.5; }
+.series-poster-placeholder { display: grid; place-items: center; color: var(--muted); font-size: 11px; }
+.series-search-results { min-width: 0; }
+.series-list { display: grid; gap: 8px; }
+.series-list-row { display: flex; align-items: center; gap: 12px; padding: 10px; border: 1px solid var(--line); border-radius: 11px; color: var(--text); text-decoration: none; }
+.series-list-row:hover { background: var(--surface-soft); }
+.series-list-row img { width: 52px; height: 72px; object-fit: cover; border-radius: 7px; background: var(--surface-soft); }
+.series-list-name { display: grid; min-width: 0; flex: 1; gap: 4px; }
+.series-list-name small { color: var(--muted); }
+.series-detail-card { display: grid; grid-template-columns: 200px minmax(0,1fr); gap: 22px; padding: clamp(16px,2vw,24px); }
+.series-detail-poster { width: 100%; max-width: 200px; border-radius: 13px; }
+.series-detail-info { min-width: 0; }
+.series-detail-info > p { line-height: 1.65; }
+.series-detail-info h2 { display: flex; align-items: center; gap: 9px; margin: 24px 0 12px; }
+.season-list { display: grid; gap: 10px; }
+.season-row { display: flex; align-items: flex-start; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 11px; }
+.season-row img, .season-row .series-poster-placeholder { width: 60px; height: 82px; flex: 0 0 60px; object-fit: cover; border-radius: 7px; }
+.season-row > div { min-width: 0; }
+.tmdb-credit { color: var(--muted); font-size: 11px; }
+.settings-card { max-width: 760px; padding: clamp(18px, 3vw, 28px); }
+.settings-form { display: grid; gap: 9px; max-width: 560px; margin: 18px 0 24px; }
+.settings-form label { color: var(--muted); font-size: 12px; }
+.settings-form p { margin: 0 0 8px; font-size: 12px; }
+.settings-form button { width: fit-content; }
+.category-create-card, .category-list-card, .series-search-card, .series-library-card, .settings-card { min-width: 0; }
+@media (max-width: 760px) {
+  .series-result { grid-template-columns: 56px minmax(0,1fr); gap: 10px; }
+  .series-result img, .series-result .series-poster-placeholder { width: 56px; height: 78px; }
+  .series-result form { grid-column: 1 / -1; }
+  .series-result form button { width: 100%; }
+  .series-search-controls { align-items: stretch; flex-direction: column; }
+  .series-search-controls button { width: 100%; }
+  .series-detail-card { grid-template-columns: minmax(0,1fr); }
+  .series-detail-poster { width: 160px; }
+}
