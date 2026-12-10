@@ -168,15 +168,23 @@ def create_app(test_config=None):
     from .routes import bp
     from .movies import bp as movies_bp
     from .series import bp as series_bp
+    from .downloader import bp as downloader_bp, ensure_worker as ensure_downloader_worker, init_db as init_downloads_db
+    from .youtube_session import bp as youtube_session_bp
 
     app.register_blueprint(bp)
     app.register_blueprint(movies_bp)
     app.register_blueprint(series_bp)
+    app.register_blueprint(downloader_bp)
+    app.register_blueprint(youtube_session_bp)
 
     @app.teardown_appcontext
     def close_db(_error=None):
         connection = g.pop("db", None)
         if connection is not None:
             connection.close()
+
+    init_downloads_db(app)
+    if not app.testing:
+        ensure_downloader_worker(app)
 
     return app
