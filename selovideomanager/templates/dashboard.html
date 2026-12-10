@@ -1,55 +1,96 @@
 {% extends "base.html" %}
 {% block title %}Dashboard · SeloVideoManager{% endblock %}
 {% block content %}
-<section class="dashboard-hero">
-  <div class="hero-copy">
-    <h1>Hoş geldin, <span>{{ current_user.username }}</span></h1>
-    <p>SeloVideoManager sunucunu ve medya alanını tek yerden yönet.</p>
-  </div>
-  <div class="hero-chip"><span class="status-dot"></span>Panel çalışıyor · v{{ version }}</div>
+<header class="dashboard-title-row">
+  <div><h1>Dashboard</h1><p>Medya ve sunucu yönetimine genel bakış.</p></div>
+  <div class="dashboard-health"><span class="status-dot"></span>Sistem çalışıyor <span class="dashboard-version">v{{ version }}</span></div>
+</header>
+
+<section class="dashboard-kpis" aria-label="Genel özet">
+  <article class="dashboard-kpi">
+    <span class="dashboard-kpi-icon movie-kpi-icon" aria-hidden="true">▣</span>
+    <div><span class="summary-label">Film kayıtları</span><strong>{{ movie_count }}</strong><span class="summary-meta">Mevcut medya dosyaları</span></div>
+  </article>
+  <article class="dashboard-kpi">
+    <span class="dashboard-kpi-icon category-kpi-icon" aria-hidden="true">▱</span>
+    <div><span class="summary-label">Kategoriler</span><strong>{{ category_count }}</strong><span class="summary-meta">Film grupları</span></div>
+  </article>
+  <article class="dashboard-kpi">
+    <span class="dashboard-kpi-icon storage-kpi-icon" aria-hidden="true">▰</span>
+    <div><span class="summary-label">Medya alanı</span><strong>{% if media_info.exists %}{{ media_info.total_gib }} GiB{% else %}Kontrol gerekli{% endif %}</strong><span class="summary-meta">{% if media_info.exists %}{{ media_info.free_gib }} GiB boş{% else %}Depolama klasörünü kontrol et{% endif %}</span></div>
+  </article>
+  <article class="dashboard-kpi">
+    <span class="dashboard-kpi-icon server-kpi-icon" aria-hidden="true">▤</span>
+    <div><span class="summary-label">Sunucu</span><strong>Çalışıyor</strong><span class="summary-meta">{{ server_metrics.hostname }}</span></div>
+  </article>
 </section>
 
-<section class="summary-grid" aria-label="Panel özeti">
-  <article class="summary-card">
-    <span class="summary-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 5v14M16 5v14M4 9h4M16 9h4M4 15h4M16 15h4"/></svg></span>
-    <span><span class="summary-label">Uygulama durumu</span><strong class="summary-value">Çalışıyor</strong><span class="summary-meta">Web paneli erişilebilir</span></span>
-  </article>
-  <article class="summary-card">
-    <span class="summary-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v18M17 7H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></span>
-    <span><span class="summary-label">Kurulu sürüm</span><strong class="summary-value">v{{ version }}</strong><span class="summary-meta">GitHub güncellemelerine hazır</span></span>
-  </article>
-  <article class="summary-card">
-    <span class="summary-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></span>
-    <span><span class="summary-label">Medya alanı</span><strong class="summary-value">{% if media_info.exists and media_info.writable %}{{ media_info.free_gib }} GiB boş{% else %}Kontrol gerekli{% endif %}</strong><span class="summary-meta">{% if media_info.exists and media_info.writable %}{{ media_info.total_gib }} GiB toplam alan{% else %}Depolama ayarını kontrol et{% endif %}</span></span>
-  </article>
-</section>
+<section class="dashboard-main-grid">
+  <article class="card dashboard-resource-card">
+    <div class="dashboard-section-heading"><div><h2>Sunucu kaynakları</h2><p>Canlı sistem özeti</p></div><a class="dashboard-small-link" href="{{ url_for('main.servers') }}">Sunucu ayrıntıları <span aria-hidden="true">→</span></a></div>
 
-<section class="dashboard-columns">
-  <article class="card">
-    <div class="section-heading"><h2>Depolama alanı</h2><a class="action-link button-secondary" href="{{ url_for('main.storage') }}">Yönet</a></div>
-    {% if media_info.exists and media_info.writable %}
-      <div class="storage-overview">
-        <div class="storage-ring" style="--usage: {{ media_info.used_percent }}%"><span>%{{ media_info.used_percent }}</span></div>
-        <div class="storage-details">
-          <strong>{{ media_info.free_gib }} GiB boş / {{ media_info.total_gib }} GiB</strong>
-          <p>Medya klasörü hazır ve uygulama yazma iznine sahip.</p>
-          <p class="storage-path">{{ media_path }}</p>
-        </div>
+    <div class="resource-meter">
+      <div class="resource-label"><span class="resource-icon">CPU</span><strong>CPU yükü</strong><span class="resource-detail">{% if server_metrics.load_1m is not none %}{{ "%.2f"|format(server_metrics.load_1m) }} / {{ server_metrics.cpu_cores }} çekirdek{% else %}Bilgi alınamadı{% endif %}</span><b>{% if cpu_load_percent is not none %}%{{ cpu_load_percent }}{% else %}—{% endif %}</b></div>
+      <div class="resource-track"><span class="cpu-meter" style="width: {{ cpu_load_percent or 0 }}%"></span></div>
+    </div>
+
+    <div class="resource-meter">
+      <div class="resource-label"><span class="resource-icon">RAM</span><strong>Bellek</strong><span class="resource-detail">{% if ram_used_gib is not none %}{{ ram_used_gib }} / {{ server_metrics.ram_total_gib }} GiB{% else %}Bilgi alınamadı{% endif %}</span><b>{% if server_metrics.ram_used_percent is not none %}%{{ server_metrics.ram_used_percent }}{% else %}—{% endif %}</b></div>
+      <div class="resource-track"><span class="ram-meter" style="width: {{ server_metrics.ram_used_percent or 0 }}%"></span></div>
+    </div>
+
+    <div class="resource-meter">
+      <div class="resource-label"><span class="resource-icon">SSD</span><strong>Medya diski</strong><span class="resource-detail">{% if media_info.exists %}{{ media_used_gib }} / {{ media_info.total_gib }} GiB kullanılıyor{% else %}Medya yolu bulunamadı{% endif %}</span><b>{% if media_info.exists %}%{{ media_info.used_percent }}{% else %}—{% endif %}</b></div>
+      <div class="resource-track"><span class="disk-meter" style="width: {{ media_info.used_percent or 0 }}%"></span></div>
+    </div>
+    <p class="dashboard-resource-footnote">CPU değeri 1 dakikalık sistem yükünün çekirdek sayısına oranıdır.</p>
+  </article>
+
+  <article class="card dashboard-activity-card">
+    <div class="dashboard-section-heading"><div><h2>Son işlemler</h2><p>Paneldeki güncel kayıtlar</p></div><a class="dashboard-small-link" href="{{ url_for('movies.categories') }}">Kategoriler <span aria-hidden="true">→</span></a></div>
+    {% if activities %}
+      <div class="dashboard-activity-list">
+        {% for activity in activities %}
+          <div class="dashboard-activity">
+            <span class="activity-icon {{ activity.icon }}" aria-hidden="true">{% if activity.icon == 'scan' %}↻{% elif activity.icon == 'category' %}▱{% else %}▣{% endif %}</span>
+            <div class="activity-copy"><strong>{{ activity.title }}</strong><span>{{ activity.detail }}</span></div>
+            {% if activity.when %}<time>{{ activity.when }}</time>{% endif %}
+          </div>
+        {% endfor %}
       </div>
     {% else %}
-      <div class="notice info">Medya klasörü hazır değil. Depolama sayfasından yolu ve yazma iznini kontrol et.</div>
-      <a class="action-link" href="{{ url_for('main.storage') }}">Depolamayı ayarla</a>
+      <div class="dashboard-activity-empty"><span aria-hidden="true">◷</span><strong>Henüz işlem yok</strong><p>İlk medya taraması ve film kayıtları burada görünecek.</p></div>
     {% endif %}
   </article>
+</section>
 
-  <article class="card">
-    <div class="section-heading"><h2>Hızlı erişim</h2></div>
-    <nav class="quick-links" aria-label="Hızlı erişim">
-      <a class="quick-link" href="{{ url_for('main.storage') }}"><span>Depolama ayarları</span><span aria-hidden="true">›</span></a>
-      <a class="quick-link" href="{{ url_for('main.servers') }}"><span>Sunucu ve HTTPS</span><span aria-hidden="true">›</span></a>
-      <a class="quick-link" href="{{ url_for('main.updates') }}"><span>GitHub güncellemeleri</span><span aria-hidden="true">›</span></a>
-    </nav>
-    <p class="feature-note">Film, dizi ve yayın yönetimi bölümleri sonraki geliştirme adımlarında eklenecek.</p>
-  </article>
+<section class="card dashboard-recent-card">
+  <div class="dashboard-section-heading"><div><h2>Son eklenen filmler</h2><p>Kütüphaneye en son eklenen kayıtlar</p></div><a class="dashboard-small-link" href="{{ url_for('movies.index') }}">Tüm filmler <span aria-hidden="true">→</span></a></div>
+  {% if recent_movies %}
+    <div class="dashboard-table-wrap">
+      <table class="dashboard-recent-table">
+        <thead><tr><th>Film</th><th>Kategori</th><th>Süre</th><th>Çözünürlük</th><th>Boyut</th><th>Durum</th></tr></thead>
+        <tbody>
+          {% for movie in recent_movies %}
+          <tr>
+            <td><span class="recent-movie-icon" aria-hidden="true">▣</span><span class="recent-movie-title">{{ movie.title }}{% if movie.release_year %} <small>({{ movie.release_year }})</small>{% endif %}</span></td>
+            <td>{{ movie.category_name or 'Kategorisiz' }}</td>
+            <td>{% if movie.duration_seconds %}{{ (movie.duration_seconds // 60)|int }} dk{% else %}—{% endif %}</td>
+            <td>{% if movie.width and movie.height %}{{ movie.width }} × {{ movie.height }}{% else %}—{% endif %}</td>
+            <td>{{ "%.1f"|format(movie.file_size / 1024 / 1024 / 1024) }} GiB</td>
+            <td><span class="recent-ready">Hazır</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="dashboard-empty">
+      <span class="dashboard-empty-icon" aria-hidden="true">▣</span>
+      <h3>Henüz film kaydı yok</h3>
+      <p>Medya klasörünü taratınca bulunan filmler bu alanda listelenir.</p>
+      <a class="action-link" href="{{ url_for('movies.index') }}">Filmlere git</a>
+    </div>
+  {% endif %}
 </section>
 {% endblock %}
