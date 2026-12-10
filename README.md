@@ -23,7 +23,7 @@ Ardından panelde **Ayarlar → YouTube oturumu** sayfasını açın ve giriş y
 - **Teknoloji:** Python, Flask, SQLite, Gunicorn, Nginx ve FFmpeg
 - **Panel portu:** TCP 8091
 
-## v1.3.0
+## v1.2.8
 
 - Bölüm tablosunda yalnız medya dosyasıyla eklenmiş bölümler gösterilir; TMDB kayıtları sadece ekleme önerisidir.
 - Bölüm eklerken TMDB önerisi ve eşitlenmiş medya kütüphanesinden video dosyası seçilir.
