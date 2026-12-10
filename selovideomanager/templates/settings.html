@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Ayarlar · SeloVideoManager{% endblock %}
+{% block content %}
+<header class="page-intro">
+  <div><h1>Ayarlar</h1><p>Dizi arama ve sezon bilgileri için TMDB bağlantısını yapılandır.</p></div>
+</header>
+<section class="card settings-card">
+  <div class="section-heading"><div><h2>TMDB API</h2><p class="muted">TMDB V3 API anahtarıyla dizi adı arama ve sezon verisi alma.</p></div><span class="tag {{ 'success' if tmdb_configured else '' }}">{{ 'Bağlı' if tmdb_configured else 'Yapılandırılmadı' }}</span></div>
+  <form method="post" action="{{ url_for('main.settings') }}" class="settings-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="tmdb-api-key">TMDB API anahtarı</label>
+    <input id="tmdb-api-key" name="tmdb_api_key" type="password" maxlength="1024" autocomplete="new-password" placeholder="{{ 'Kayıtlı anahtarı değiştirmek için yeni anahtar girin' if tmdb_configured else 'TMDB hesabındaki API ayarlarından anahtarını girin' }}" required>
+    <p class="muted">Anahtar kaydedilmeden önce TMDB bağlantısı doğrulanır. Kayıtlı anahtar ekranda tekrar gösterilmez.</p>
+    <button type="submit">Anahtarı doğrula ve kaydet</button>
+  </form>
+  <p>API anahtarını <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener noreferrer">TMDB hesap ayarlarından</a> alabilirsin.</p>
+  <div class="tmdb-credit">This product uses the TMDB API but is not endorsed or certified by TMDB.</div>
+</section>
+{% endblock %}
