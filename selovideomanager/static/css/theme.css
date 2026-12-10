@@ -644,3 +644,39 @@ a.button-link:not(.button-secondary):hover,
   .series-management-controls { align-items: stretch; flex-direction: column; }
   .series-management-controls button, .series-delete-button { width: 100%; }
 }
+
+
+/* Delete controls for series and seasons */
+.series-list-row { justify-content: space-between; }
+.series-list-main { display: flex; min-width: 0; flex: 1 1 auto; align-items: center; gap: 12px; color: inherit; text-decoration: none; }
+.series-list-main:hover .series-list-name strong { color: #087caa; }
+.series-list-delete, .season-row-delete { flex: 0 0 auto; margin: 0; }
+.series-list-delete button, .season-row-delete button {
+  min-height: 36px;
+  padding: 7px 10px;
+  color: #9c3443 !important;
+  border: 1px solid #edc6cb !important;
+  background: #fff4f5 !important;
+  box-shadow: none !important;
+  font-size: 11px;
+}
+.series-list-delete button:hover, .season-row-delete button:hover {
+  color: #7f2331 !important;
+  border-color: #e5a8b0 !important;
+  background: #ffebed !important;
+}
+.season-row-info { min-width: 0; flex: 1 1 auto; }
+@media (max-width: 760px) {
+  .series-list-row { align-items: center; flex-wrap: wrap; }
+  .series-list-main { flex-basis: calc(100% - 96px); }
+  .series-list-delete { margin-left: auto; }
+  .season-row { flex-wrap: wrap; }
+  .season-row-delete { width: 100%; margin-left: 72px; }
+  .season-row-delete button { width: 100%; }
+}
+@media (max-width: 420px) {
+  .series-list-main { flex-basis: 100%; }
+  .series-list-delete { width: 100%; }
+  .series-list-delete button { width: 100%; }
+  .season-row-delete { margin-left: 0; }
+}
