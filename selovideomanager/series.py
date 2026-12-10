@@ -1,0 +1,221 @@
+import sqlite3
+
+from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask_login import login_required
+
+from . import get_db
+from .tmdb import TMDBError, get_tmdb_api_key, tmdb_request
+
+
+bp = Blueprint("series", __name__, url_prefix="/series")
+
+
+def _image_url(path, size="w342"):
+    return f"https://image.tmdb.org/t/p/{size}{path}" if path else ""
+
+
+@bp.get("/categories")
+@login_required
+def categories():
+    rows = get_db().execute(
+        """SELECT c.id, c.name, c.created_at, COUNT(s.id) AS series_count
+           FROM series_category c
+           LEFT JOIN tv_series s ON s.category_id = c.id
+           GROUP BY c.id
+           ORDER BY c.name COLLATE NOCASE"""
+    ).fetchall()
+    return render_template("series_categories.html", categories=rows)
+
+
+@bp.post("/categories")
+@login_required
+def create_category():
+    name = request.form.get("name", "").strip()
+    if not name or len(name) > 80:
+        flash("Dizi kategorisi adı 1–80 karakter olmalıdır.", "error")
+    else:
+        try:
+            db = get_db()
+            db.execute("INSERT INTO series_category (name) VALUES (?)", (name,))
+            db.commit()
+            flash("Dizi kategorisi oluşturuldu.", "success")
+        except sqlite3.IntegrityError:
+            get_db().rollback()
+            flash("Bu dizi kategorisi zaten mevcut.", "error")
+    return redirect(url_for("series.categories"))
+
+
+@bp.post("/categories/<int:category_id>/edit")
+@login_required
+def edit_category(category_id):
+    db = get_db()
+    category = db.execute("SELECT id FROM series_category WHERE id = ?", (category_id,)).fetchone()
+    name = request.form.get("name", "").strip()
+    if not category:
+        flash("Dizi kategorisi bulunamadı.", "error")
+    elif not name or len(name) > 80:
+        flash("Dizi kategorisi adı 1–80 karakter olmalıdır.", "error")
+    else:
+        try:
+            db.execute("UPDATE series_category SET name = ? WHERE id = ?", (name, category_id))
+            db.commit()
+            flash("Dizi kategorisi güncellendi.", "success")
+        except sqlite3.IntegrityError:
+            db.rollback()
+            flash("Bu dizi kategorisi adı zaten kullanılıyor.", "error")
+    return redirect(url_for("series.categories"))
+
+
+@bp.post("/categories/<int:category_id>/delete")
+@login_required
+def delete_category(category_id):
+    db = get_db()
+    category = db.execute("SELECT name FROM series_category WHERE id = ?", (category_id,)).fetchone()
+    if not category:
+        flash("Dizi kategorisi bulunamadı.", "error")
+    else:
+        db.execute("UPDATE tv_series SET category_id = NULL WHERE category_id = ?", (category_id,))
+        db.execute("DELETE FROM series_category WHERE id = ?", (category_id,))
+        db.commit()
+        flash(f"“{category['name']}” kategorisi silindi; diziler ve sezon kayıtları korundu.", "success")
+    return redirect(url_for("series.categories"))
+
+
+@bp.get("/categories/<int:category_id>")
+@login_required
+def category(category_id):
+    db = get_db()
+    category = db.execute("SELECT id, name FROM series_category WHERE id = ?", (category_id,)).fetchone()
+    if not category:
+        flash("Dizi kategorisi bulunamadı.", "error")
+        return redirect(url_for("series.categories"))
+
+    rows = db.execute(
+        """SELECT s.*,
+                  COUNT(se.id) AS season_count
+           FROM tv_series s
+           LEFT JOIN series_season se ON se.series_id = s.id
+           WHERE s.category_id = ?
+           GROUP BY s.id
+           ORDER BY s.name COLLATE NOCASE""",
+        (category_id,),
+    ).fetchall()
+
+    query = request.args.get("q", "").strip()[:100]
+    search_results = []
+    search_error = ""
+    if query:
+        if not get_tmdb_api_key():
+            search_error = "Dizi aramak için önce Ayarlar sayfasına TMDB API anahtarını kaydedin."
+        else:
+            try:
+                payload = tmdb_request(
+                    "search/tv",
+                    {"query": query, "language": "tr-TR", "include_adult": "false", "page": 1},
+                )
+                for item in payload.get("results", [])[:8]:
+                    item["poster_url"] = _image_url(item.get("poster_path"))
+                    search_results.append(item)
+            except TMDBError as error:
+                search_error = str(error)
+
+    return render_template(
+        "series.html",
+        category=category,
+        series=rows,
+        query=query,
+        search_results=search_results,
+        search_error=search_error,
+    )
+
+
+@bp.post("/categories/<int:category_id>/add")
+@login_required
+def add_from_tmdb(category_id):
+    db = get_db()
+    category = db.execute("SELECT id, name FROM series_category WHERE id = ?", (category_id,)).fetchone()
+    if not category:
+        flash("Dizi kategorisi bulunamadı.", "error")
+        return redirect(url_for("series.categories"))
+
+    try:
+        tmdb_id = int(request.form.get("tmdb_id", ""))
+        details = tmdb_request(f"tv/{tmdb_id}", {"language": "tr-TR"})
+    except ValueError:
+        flash("Geçersiz TMDB dizi numarası.", "error")
+        return redirect(url_for("series.category", category_id=category_id))
+    except TMDBError as error:
+        flash(str(error), "error")
+        return redirect(url_for("series.category", category_id=category_id))
+
+    name = (details.get("name") or "").strip()
+    if not name:
+        flash("TMDB dizi adı döndürmedi.", "error")
+        return redirect(url_for("series.category", category_id=category_id))
+
+    if db.execute("SELECT 1 FROM tv_series WHERE tmdb_id = ?", (tmdb_id,)).fetchone():
+        flash("Bu dizi daha önce kataloğa eklenmiş.", "info")
+        return redirect(url_for("series.category", category_id=category_id))
+
+    try:
+        cursor = db.execute(
+            """INSERT INTO tv_series
+               (category_id, tmdb_id, name, original_name, overview, first_air_date, poster_path)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (
+                category_id, tmdb_id, name, details.get("original_name") or "",
+                details.get("overview") or "", details.get("first_air_date") or "",
+                details.get("poster_path") or "",
+            ),
+        )
+        series_id = cursor.lastrowid
+        seasons = details.get("seasons") or []
+        imported = 0
+        for season in seasons:
+            number = season.get("season_number")
+            if not isinstance(number, int) or number < 0:
+                continue
+            db.execute(
+                """INSERT OR IGNORE INTO series_season
+                   (series_id, tmdb_season_id, season_number, name, overview, air_date, episode_count, poster_path)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    series_id, season.get("id"), number,
+                    season.get("name") or f"Sezon {number}",
+                    season.get("overview") or "", season.get("air_date") or "",
+                    int(season.get("episode_count") or 0), season.get("poster_path") or "",
+                ),
+            )
+            imported += 1
+        db.commit()
+        flash(f"“{name}” eklendi; TMDB'den {imported} sezon bilgisi alındı.", "success")
+    except (sqlite3.IntegrityError, TypeError, ValueError):
+        db.rollback()
+        flash("Dizi veya sezon bilgileri kaydedilemedi.", "error")
+
+    return redirect(url_for("series.category", category_id=category_id))
+
+
+@bp.get("/<int:series_id>")
+@login_required
+def detail(series_id):
+    db = get_db()
+    show = db.execute(
+        """SELECT s.*, c.name AS category_name FROM tv_series s
+           LEFT JOIN series_category c ON c.id = s.category_id
+           WHERE s.id = ?""",
+        (series_id,),
+    ).fetchone()
+    if not show:
+        flash("Dizi bulunamadı.", "error")
+        return redirect(url_for("series.categories"))
+    seasons = db.execute(
+        "SELECT * FROM series_season WHERE series_id = ? ORDER BY season_number",
+        (series_id,),
+    ).fetchall()
+    return render_template(
+        "series_detail.html",
+        series=show,
+        seasons=seasons,
+        poster_url=_image_url(show["poster_path"], "w500"),
+    )
