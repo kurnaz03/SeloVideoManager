@@ -1,5 +1,105 @@
 {% extends "base.html" %}
-{% block title %}{{ category.name }} · SeloVideoManager{% endblock %}
+{% block title %}{{ category.name }} · SeloVideoManager
+<script>
+(() => {
+  const form = document.querySelector(".series-search-form[data-suggest-url]");
+  const input = document.getElementById("series-query");
+  const results = document.getElementById("series-live-results");
+  if (!form || !input || !results) return;
+
+  let timer;
+  let controller;
+  const make = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+
+  const showMessage = (message, className = "muted") => {
+    results.replaceChildren();
+    if (message) results.append(make("p", className, message));
+  };
+
+  const renderResults = (items) => {
+    results.replaceChildren();
+    if (!items.length) {
+      showMessage("Bu adla eşleşen dizi bulunamadı.");
+      return;
+    }
+    const heading = make("h2", "", "Dizi önerileri");
+    const list = make("div", "series-search-results");
+    list.append(heading);
+    items.forEach((item) => {
+      const row = make("article", "series-result");
+      if (item.poster_url) {
+        const image = make("img");
+        image.src = item.poster_url;
+        image.alt = (item.name || "Dizi") + " afişi";
+        image.loading = "lazy";
+        row.append(image);
+      } else {
+        row.append(make("div", "series-poster-placeholder", "Dizi"));
+      }
+      const info = make("div", "series-result-info");
+      info.append(make("h3", "", item.name || "İsimsiz dizi"));
+      if (item.first_air_date) {
+        const date = make("p", "muted", item.first_air_date.slice(0, 4) + " · " + item.first_air_date);
+        info.append(date);
+      }
+      info.append(make("p", "", item.overview || "TMDB açıklaması yok."));
+      row.append(info);
+
+      const addForm = make("form");
+      addForm.method = "post";
+      addForm.action = form.dataset.addUrl;
+      const csrf = make("input");
+      csrf.type = "hidden";
+      csrf.name = "csrf_token";
+      csrf.value = form.dataset.csrf;
+      const id = make("input");
+      id.type = "hidden";
+      id.name = "tmdb_id";
+      id.value = item.id;
+      const button = make("button", "", "Diziyi ve sezonları ekle");
+      button.type = "submit";
+      addForm.append(csrf, id, button);
+      row.append(addForm);
+      list.append(row);
+    });
+    results.append(list);
+  };
+
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    if (controller) controller.abort();
+    const query = input.value.trim();
+    if (query.length < 2) {
+      showMessage("");
+      return;
+    }
+    showMessage("Dizi önerileri aranıyor…");
+    timer = setTimeout(async () => {
+      controller = new AbortController();
+      try {
+        const url = new URL(form.dataset.suggestUrl, window.location.origin);
+        url.searchParams.set("q", query);
+        const response = await fetch(url, {
+          headers: { "Accept": "application/json" },
+          signal: controller.signal
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || "Dizi önerileri alınamadı.");
+        renderResults(payload.results || []);
+      } catch (error) {
+        if (error.name !== "AbortError") showMessage(error.message || "TMDB'ye bağlanılamadı.", "notice error");
+      }
+    }, 300);
+  });
+})();
+</script>
+
+{% endblock %}
 {% block content %}
 <header class="page-intro">
   <div><h1>{{ category.name }}</h1><p>TMDB’de dizi ara; eklediğinde sezon bilgileri otomatik alınır.</p></div>
@@ -7,10 +107,11 @@
 </header>
 
 <section class="card series-search-card">
-  <form class="series-search-form" method="get" action="{{ url_for('series.category', category_id=category.id) }}">
+  <form class="series-search-form" method="get" action="{{ url_for('series.category', category_id=category.id) }}" data-suggest-url="{{ url_for('series.suggestions', category_id=category.id) }}" data-add-url="{{ url_for('series.add_from_tmdb', category_id=category.id) }}" data-csrf="{{ csrf_token() }}">
     <label for="series-query">TMDB’de dizi ara</label>
     <div class="series-search-controls"><input id="series-query" name="q" type="search" value="{{ query }}" placeholder="Örn. Kurtlar Vadisi"><button type="submit">Dizi ara</button></div>
   </form>
+  <div class="series-live-results" id="series-live-results" aria-live="polite"></div>
   {% if search_error %}<div class="notice error" role="status">{{ search_error }}</div>{% endif %}
   {% if query and search_results %}
     <div class="series-search-results">
