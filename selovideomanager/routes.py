@@ -23,7 +23,7 @@ HTTPS_REQUEST_PATH = Path("/var/lib/selovideomanager/https-request.json")
 HTTPS_STATUS_PATH = Path("/var/lib/selovideomanager/https-status.json")
 HTTPS_HELPER_PATH = Path("/usr/local/sbin/selovideomanager-https-apply")
 DOMAIN_PATTERN = re.compile(
-    r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$",
+    r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$",
     re.IGNORECASE,
 )
 
@@ -203,7 +203,7 @@ def _reconcile_update_status(status, current_version):
 def updates():
     current_version = current_app.config["APP_VERSION"]
     status = _reconcile_update_status(_update_status(), current_version)
-    busy = status and status.get("stage") in {"downloading", "installing", "restarting"}
+    busy = status and status.get("stage") in {"downloadıng", "installing", "restarting"}
     latest_version = None
     error = None
     try:
@@ -333,9 +333,9 @@ def servers():
         if not helper_ready:
             flash("HTTPS yardımcı servisi kurulu değil. PuTTY'deki tek seferlik komutu çalıştırın.", "error")
         elif not dns_ready:
-            flash("Önce DNS kaydini bu sunucuya yönlendirin ve TCP 80/443 erişimini dogrulayin.", "error")
+            flash("Önce DNS kaydını bu sunucuya yönlendirin ve TCP 80/443 erişimini doğrulayın.", "error")
         elif not terms_accepted:
-            flash("Sertifika istegi icin Let's Encrypt kullanım koşullarını kabul edin.", "error")
+            flash("Sertifika isteği icin Let's Encrypt kullanım koşullarını kabul edin.", "error")
         elif not DOMAIN_PATTERN.fullmatch(domain):
             flash("Geçerli bir alan adi girin; http://, port veya yol eklemeyin.", "error")
         else:
@@ -347,7 +347,7 @@ def servers():
             temp_path.write_text(payload, encoding="utf-8")
             os.chmod(temp_path, 0o640)
             os.replace(temp_path, HTTPS_REQUEST_PATH)
-            flash("HTTPS istegi sıraya alindi. Kurulum aşamalarını bu sayfada izleyebilirsiniz.", "info")
+            flash("HTTPS istegi sıraya alındı. Kurulum aşamalarını bu sayfada izleyebilirsiniz.", "info")
             return redirect(url_for("main.servers"))
 
     data_dir = Path(current_app.config["DATABASE_PATH"]).resolve().parent
