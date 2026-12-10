@@ -313,7 +313,7 @@ def scan():
         daemon=True,
     )
     thread.start()
-    flash("Medya taraması başlatıldı; ilerleme bu sayfada gösterilecek.", "info")
+    flash("Medya taraması başlatıldı.", "info")
     return redirect(url_for("movies.index"))
 
 
