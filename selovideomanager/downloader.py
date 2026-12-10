@@ -510,6 +510,7 @@ def _run_job(app, row):
                 "--output", output_template, "--print", "after_move:filepath",
                 row["url"],
             ]
+            command[-1:-1] = ["--remote-components", "ejs:github"]
             deno_runtime = Path(app.root_path).resolve().parent / ".local" / "bin" / "deno"
             if deno_runtime.is_file() and os.access(deno_runtime, os.X_OK):
                 command[-1:-1] = ["--js-runtimes", f"deno:{deno_runtime}"]
