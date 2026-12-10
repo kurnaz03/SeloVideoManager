@@ -2,12 +2,18 @@
 
 Flask tabanlı video yönetim paneli.
 
-- **Sürüm:** `1.2.3`
+- **Sürüm:** `1.2.4`
 - **Desteklenen sistemler:** Debian 12 ve Debian 13
 - **Teknoloji:** Python, Flask, SQLite, Gunicorn, Nginx ve FFmpeg
 - **Panel portu:** TCP 8091
 
-## v1.2.3
+## v1.2.4
+
+- Dizi detay sayfasından dizinin kategorisi değiştirilebilir veya dizi silinebilir.
+- Dizi silindiğinde yalnızca ona bağlı sezon kayıtları da kaldırılır.
+- Silme işlemi onay penceresiyle korunur.
+
+## v1.2.4
 
 - Dizi kategori sayfasına görünür **Dizi ekle** düğmesi eklendi.
 - Dizi adı yazarken TMDB önerileri listelenir; seçilen dizi ve TMDB’de bulunan sezonlar eklenir.
@@ -42,8 +48,8 @@ Flask tabanlı video yönetim paneli.
 sudo apt update
 sudo apt install -y ca-certificates curl tar
 cd /tmp
-curl -fL https://github.com/kurnaz03/SeloVideoManager/archive/refs/tags/v1.2.3.tar.gz -o SeloVideoManager-v1.2.3.tar.gz
-tar -xzf SeloVideoManager-v1.2.3.tar.gz
+curl -fL https://github.com/kurnaz03/SeloVideoManager/archive/refs/tags/v1.2.4.tar.gz -o SeloVideoManager-v1.2.4.tar.gz
+tar -xzf SeloVideoManager-v1.2.4.tar.gz
 cd SeloVideoManager-1.2.3
 sudo bash install.sh
 ```
@@ -52,7 +58,7 @@ Kurulum `/opt/selovideomanager` altında uygulamayı, systemd servisini, Nginx'i
 
 ## Mevcut sunucuyu güncelleme
 
-Panelde **Güncellemeler** sayfasından v1.2.3 sürümünü yükleyin. Güncelleme mevcut uygulama veritabanını, `.env` dosyasını ve medya dosyalarını korur.
+Panelde **Güncellemeler** sayfasından v1.2.4 sürümünü yükleyin. Güncelleme mevcut uygulama veritabanını, `.env` dosyasını ve medya dosyalarını korur.
 
 ## Servis komutları
 
