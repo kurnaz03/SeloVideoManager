@@ -777,3 +777,37 @@ a.button-link:not(.button-secondary):hover,
   .episode-table-toolbar .episode-search { flex-basis: 100%; }
   .episode-result-count { flex-basis: 100%; margin: 0; text-align: right; }
 }
+
+
+/* YouTube downloader and server session */
+.download-form-card, .download-queue-card, .youtube-session-card { margin-bottom: 20px; }
+.download-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 250px) auto; gap: 12px; align-items: end; }
+.download-form label { grid-row: 1; color: var(--muted); font-size: .88rem; }
+.download-form input { grid-column: 1; grid-row: 2; min-width: 0; }
+.download-form select { grid-column: 2; grid-row: 2; }
+.download-form button { grid-column: 3; grid-row: 2; white-space: nowrap; }
+.download-form .muted, .download-form [data-download-message] { grid-column: 1 / -1; margin: 0; }
+.download-queue-card .section-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.download-queue-card .table-wrap { overflow-x: auto; }
+.download-queue-card .data-table { width: 100%; min-width: 720px; }
+.download-queue-card progress { width: 110px; height: 9px; vertical-align: middle; accent-color: var(--cyan); }
+.download-queue-card td small { display: block; color: var(--muted); }
+.download-name { max-width: 380px; overflow-wrap: anywhere; }
+.download-form .notice.success { color: var(--green); }
+.download-form .notice.error, .download-name .error { color: var(--danger); }
+.youtube-settings-entry .section-heading { align-items: center; }
+.youtube-session-card .section-heading { align-items: flex-start; }
+.session-toolbar { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0; }
+.session-keyboard { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.session-text-form { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; }
+.session-text-form label { width: 100%; color: var(--muted); font-size: .88rem; }
+.session-text-form input { flex: 1 1 260px; min-width: 0; }
+.youtube-session-screen { display: block; width: min(100%, 900px); height: auto; min-height: 220px; margin-top: 16px; border: 1px solid var(--line); border-radius: 12px; cursor: crosshair; background: #080d15; }
+@media (max-width: 760px) {
+  .download-form { grid-template-columns: 1fr; }
+  .download-form label, .download-form input, .download-form select, .download-form button { grid-column: 1; grid-row: auto; }
+  .download-form button { width: 100%; white-space: normal; }
+  .youtube-settings-entry .section-heading { align-items: flex-start; flex-direction: column; }
+  .session-toolbar > * { flex: 1 1 100%; }
+  .session-text-form button { flex: 1 1 100%; }
+}

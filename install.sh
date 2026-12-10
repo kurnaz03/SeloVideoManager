@@ -114,6 +114,7 @@ systemctl daemon-reload
 systemctl enable --now nginx
 systemctl enable --now "$APP_NAME"
 bash "$PROJECT_DIR/selovideomanager/deploy/install_https_helper.sh"
+bash "$PROJECT_DIR/selovideomanager/deploy/install_youtube_session.sh" "$PROJECT_DIR" "$SERVICE_USER"
 
 VERSION="$(tr -d '[:space:]' < "$PROJECT_DIR/VERSION" 2>/dev/null || printf '1.0.0')"
 log "Kurulum tamamlandı (sürüm ${VERSION})"
