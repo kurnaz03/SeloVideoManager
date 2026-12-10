@@ -3,6 +3,6 @@ Flask-Login==0.6.3
 Flask-WTF==1.2.2
 cryptography
 websocket-client
-yt-dlp
+yt-dlp[default]
 gunicorn==25.2.0
 
