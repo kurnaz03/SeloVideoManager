@@ -242,3 +242,12 @@ def updates():
         update_error=error,
         update_status=status,
     )
+
+
+@bp.get("/updates/status")
+@login_required
+def update_status():
+    current_version = current_app.config["APP_VERSION"]
+    status = _reconcile_update_status(_update_status(), current_version)
+    busy = bool(status and status.get("stage") in {"downloading", "installing", "restarting"})
+    return jsonify(current_version=current_version, status=status, busy=busy)
