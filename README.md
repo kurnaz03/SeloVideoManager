@@ -2,12 +2,12 @@
 
 Flask tabanlı video yönetim paneli.
 
-- **Sürüm:** `1.1.6`
+- **Sürüm:** `1.2.0`
 - **Desteklenen sistemler:** Debian 12 ve Debian 13
 - **Teknoloji:** Python, Flask, SQLite, Gunicorn, Nginx ve FFmpeg
 - **Panel portu:** TCP 8091
 
-## v1.1.6
+## v1.2.0
 
 - Filmler sayfasından üst özet ve geniş tarama durum paneli kaldırıldı.
 - Medya tarama düğmesi arama filtrelerinin yanına alındı; kategori sayfasına sol menüden ulaşılır.
@@ -46,16 +46,24 @@ Flask tabanlı video yönetim paneli.
 - Dashboard medya klasörü, boş alan ve kullanım oranını gösterir.
 - Tablet ve mobil ekranlarda açılır gezinme menüsü ve esnek kart düzeni kullanılır.
 
-## v1.1.6
+## v1.2.0
 
 - Film klasörü otomatik olarak eşitlenir; yeni videolar kütüphanede listelenir.
 - Eşitleme ilk açılışta başlar ve panel açıkken beş dakikada bir kontrol edilir.
 - Değişmeyen medya dosyalarının teknik bilgileri yeniden okunmaz.
 
-## v1.1.6
+## v1.2.0
 
 - Film kategorileri sayfasına düzenleme ve silme işlemleri eklendi.
 - Kategori silindiğinde filmler korunur ve Kategorisiz olarak kalır.
+
+## v1.2.0
+
+- TMDB API ayarları eklendi; anahtar kaydedilmeden önce doğrulanır.
+- Dizi kategorileri oluşturma, düzenleme ve silme eklendi.
+- TMDB’den dizi arama, dizi kaydı oluşturma ve sezon bilgilerini alma eklendi.
+- Dizi ve sezon posterleri, tarihler ve bölüm sayıları listelenir.
+- TMDB kaynak bildirimi eklendi.
 
 ## Yeni Debian kurulumu
 
@@ -63,9 +71,9 @@ Flask tabanlı video yönetim paneli.
 sudo apt update
 sudo apt install -y ca-certificates curl tar
 cd /tmp
-curl -fL https://github.com/kurnaz03/SeloVideoManager/archive/refs/tags/v1.1.6.tar.gz -o SeloVideoManager-v1.1.6.tar.gz
-tar -xzf SeloVideoManager-v1.1.6.tar.gz
-cd SeloVideoManager-1.1.6
+curl -fL https://github.com/kurnaz03/SeloVideoManager/archive/refs/tags/v1.2.0.tar.gz -o SeloVideoManager-v1.2.0.tar.gz
+tar -xzf SeloVideoManager-v1.2.0.tar.gz
+cd SeloVideoManager-1.2.0
 sudo bash install.sh
 ```
 
@@ -73,7 +81,7 @@ Kurulum `/opt/selovideomanager` altında uygulamayı, systemd servisini, Nginx'i
 
 ## Mevcut sunucuyu güncelleme
 
-Panelde **Güncellemeler** sayfasından v1.1.6'ü yükleyin. Güncelleme mevcut uygulama veritabanını, `.env` dosyasını ve medya dosyalarını korur. Film taraması, **Depolama** sayfasında seçilmiş medya klasörünü okur.
+Panelde **Güncellemeler** sayfasından v1.2.0'ü yükleyin. Güncelleme mevcut uygulama veritabanını, `.env` dosyasını ve medya dosyalarını korur. Film taraması, **Depolama** sayfasında seçilmiş medya klasörünü okur.
 
 ## Servis komutları
 
