@@ -33,15 +33,29 @@
   .tmdb-preview h3{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin:0 0 .3rem;font-size:1rem;line-height:1.2}
   .tmdb-preview-copy p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;margin:0;color:var(--muted,#64748b);font-size:.86rem;line-height:1.35;overflow-wrap:anywhere}
   .tmdb-lookup-status{margin:0}
-  .download-queue-card .table-wrap{overflow:auto}
-  .download-queue-card .data-table{min-width:760px}
-  .download-name{max-width:260px;overflow-wrap:anywhere}
-  .download-name small{display:block;margin-top:.25rem}
-  .download-progress{min-width:110px}
-  .download-progress progress{width:100%}
-  .download-progress small{display:block;color:var(--muted,#667085);font-size:.78rem}
-  .download-actions{display:flex;flex-wrap:wrap;gap:.35rem;min-width:210px}
-  .download-actions button{padding:.35rem .55rem;font-size:.8rem}
+  .download-job-list{display:grid;gap:.8rem}
+  .download-job-row{display:grid;gap:.85rem;padding:1rem 1.1rem;border:1px solid var(--border,#d9e1ea);border-radius:14px;background:var(--surface,#fff);box-shadow:0 3px 14px #172b4d08;transition:border-color .18s ease,box-shadow .18s ease,transform .18s ease}
+  .download-job-row:hover{border-color:#9bd7e0;box-shadow:0 8px 22px #172b4d12;transform:translateY(-1px)}
+  .download-job-top{display:flex;justify-content:space-between;align-items:flex-start;gap:1rem}
+  .download-job-main{min-width:0}
+  .download-job-title{display:block;color:var(--text,#1d2939);font-size:1rem;font-weight:700;overflow-wrap:anywhere}
+  .download-job-target{margin:.25rem 0 0;color:var(--muted,#667085);font-size:.87rem;overflow-wrap:anywhere}
+  .download-job-badges{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.55rem}
+  .download-job-badge,.download-job-status{display:inline-flex;align-items:center;border:1px solid #e4e9ef;border-radius:999px;padding:.2rem .55rem;background:#f8fafc;color:#475467;font-size:.76rem;font-weight:600;white-space:nowrap}
+  .download-job-status{border-color:#cfe8ed;background:#effbfc;color:#087e8b}
+  .download-job-status[data-status="downloading"]{border-color:#b9e8d0;background:#effaf4;color:#138452}
+  .download-job-status[data-status="failed"]{border-color:#f4c7c7;background:#fff3f2;color:#b42318}
+  .download-job-status[data-status="completed"]{border-color:#b9e8d0;background:#effaf4;color:#138452}
+  .download-job-status[data-status="pending_confirmation"]{border-color:#f2d89a;background:#fff8e6;color:#875b00}
+  .download-job-progress{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.3rem .8rem;align-items:center}
+  .download-job-progress progress{grid-column:1/-1;width:100%;height:.65rem;accent-color:#13aab8}
+  .download-job-progress small{color:var(--muted,#667085);font-size:.8rem}
+  .download-job-metrics{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:.25rem 1rem;color:var(--muted,#667085);font-size:.82rem}
+  .download-job-bottom{display:flex;justify-content:space-between;align-items:center;gap:.8rem;padding-top:.7rem;border-top:1px solid #edf0f4}
+  .download-job-file{min-width:0;color:var(--muted,#667085);font-size:.82rem;overflow-wrap:anywhere}
+  .download-job-error{display:block;margin-top:.25rem;color:#b42318}
+  .download-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.4rem}
+  .download-actions button{padding:.42rem .7rem;font-size:.82rem}
   .download-live{margin:0 0 1rem;padding:1rem;border:1px solid #b8e4eb;border-radius:12px;background:linear-gradient(110deg,#f0fbfc,#f4f8ff)}
   .download-live[hidden]{display:none}
   .download-live-heading{display:flex;justify-content:space-between;gap:.75rem;align-items:center}
@@ -52,12 +66,12 @@
   .download-report-dialog::backdrop{background:#10182888}
   .download-report-dialog pre{max-height:55vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#f6f8fa;border-radius:8px;padding:.85rem;font-size:.82rem}
   @media(max-width:900px){.download-layout{grid-template-columns:1fr}}
-  @media(max-width:540px){.download-live-heading{align-items:flex-start;flex-direction:column}.download-live-meta{display:grid;grid-template-columns:1fr 1fr}.download-report-dialog{padding:.9rem}}
+  @media(max-width:600px){.download-job-top,.download-job-bottom{flex-direction:column;align-items:stretch}.download-actions{justify-content:flex-start}.download-job-row{padding:.85rem}.download-live-heading{align-items:flex-start;flex-direction:column}.download-live-meta{display:grid;grid-template-columns:1fr 1fr}.download-report-dialog{padding:.9rem}}
 </style>
 
 <div class="download-layout">
   <section class="card download-form-card">
-    <div class="section-heading"><div><h2>İndirme bilgileri</h2><p class="muted">Yeni indirmeler kuyruğun sonuna eklenir.</p></div></div>
+    <div class="section-heading"><div><h2>İndirme bilgileri</h2><p class="muted">Eklenen indirmeler onayını bekler; onayladığın iş sıraya alınır.</p></div></div>
     <form data-download-form data-csrf="{{ csrf_token() }}" class="download-form">
       <label for="download-source">İndirme kaynağı</label>
       <select id="download-source" name="source_type" data-download-source>
@@ -145,15 +159,12 @@
 
   <section class="card download-queue-card">
     <div class="section-heading">
-      <div><h2>İndirme kuyruğu</h2><p class="muted">Aktif işler ve son 50 kayıt</p></div>
+      <div><h2>İndirme kuyruğu</h2><p class="muted">Onay bekleyen, aktif ve son 50 iş</p></div>
       <button type="button" class="button button-light" data-download-refresh>Yenile</button>
     </div>
     <div class="download-live" data-download-live hidden aria-live="polite"></div>
-    <div class="table-wrap">
-      <table class="data-table">
-        <thead><tr><th>Video</th><th>Kaynak</th><th>Hedef</th><th>Kalite</th><th>Durum</th><th>İlerleme</th><th>Dosya</th><th>İşlemler</th></tr></thead>
-        <tbody data-download-jobs><tr><td colspan="8" class="empty-state">Kuyruk yükleniyor…</td></tr></tbody>
-      </table>
+    <div class="download-job-list" data-download-jobs>
+      <div class="empty-state">Kuyruk yükleniyor…</div>
     </div>
   </section>
 </div>
@@ -162,5 +173,5 @@
   <p data-report-error class="error"></p>
   <pre data-report-content></pre>
 </dialog>
-<script src="{{ url_for('static', filename='js/downloader.js', v='1.4.9') }}" defer></script>
+<script src="{{ url_for('static', filename='js/downloader.js', v='1.4.10') }}" defer></script>
 {% endblock %}
