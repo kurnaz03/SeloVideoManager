@@ -18,6 +18,7 @@ from flask_login import UserMixin, current_user, login_required, login_user, log
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import get_db, login_manager
+from .tmdb import TMDBError, get_tmdb_api_key, tmdb_request
 
 bp = Blueprint("main", __name__)
 
@@ -160,6 +161,33 @@ def _media_info(path):
             "used_percent": None,
             "error": error.strerror or str(error),
         }
+
+
+@bp.route("/settings", methods=["GET", "POST"])
+@login_required
+def settings():
+    db = get_db()
+    if request.method == "POST":
+        api_key = request.form.get("tmdb_api_key", "").strip()
+        if not api_key or len(api_key) > 1024:
+            flash("TMDB API anahtarını girin (en fazla 1024 karakter).", "error")
+        else:
+            try:
+                tmdb_request("configuration", api_key=api_key)
+                db.execute(
+                    """INSERT INTO app_setting (key, value, updated_at)
+                       VALUES (?, ?, CURRENT_TIMESTAMP)
+                       ON CONFLICT(key) DO UPDATE SET
+                         value = excluded.value, updated_at = CURRENT_TIMESTAMP""",
+                    ("tmdb_api_key", api_key),
+                )
+                db.commit()
+                flash("TMDB API anahtarı doğrulandı ve güvenli panel veritabanına kaydedildi.", "success")
+            except TMDBError as error:
+                flash(str(error), "error")
+        return redirect(url_for("main.settings"))
+
+    return render_template("settings.html", tmdb_configured=bool(get_tmdb_api_key()))
 
 
 @bp.get("/dashboard")
