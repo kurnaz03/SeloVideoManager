@@ -30,7 +30,6 @@
   .tmdb-preview{display:grid;grid-template-columns:72px minmax(0,1fr);gap:.85rem;align-items:start;padding:.8rem;border:1px solid var(--border,#d9e1ea);border-radius:12px;background:#f8fbfd}
   .tmdb-preview img{width:72px;height:108px}
   .tmdb-preview h3{margin:0 0 .35rem;font-size:1rem}
-  .tmdb-preview p{margin:0;color:var(--muted,#64748b);line-height:1.5;overflow-wrap:anywhere}
   .tmdb-lookup-status{margin:0}
   .download-queue-card .table-wrap{overflow:auto}
   .download-queue-card .data-table{min-width:760px}
@@ -88,8 +87,7 @@
           <p class="muted tmdb-lookup-status" data-movie-search-status role="status" aria-live="polite" hidden></p>
           <div class="tmdb-preview" data-movie-preview hidden>
             <img data-movie-poster alt="" loading="lazy" hidden>
-            <div><h3><span data-movie-preview-title></span> <small data-movie-preview-year></small></h3>
-              <p data-movie-preview-overview></p></div>
+            <div><h3><span data-movie-preview-title></span> <small data-movie-preview-year></small></h3></div>
           </div>
         </div>
       </div>
@@ -142,5 +140,5 @@
     </div>
   </section>
 </div>
-<script src="{{ url_for('static', filename='js/downloader.js', v='1.4.5') }}" defer></script>
+<script src="{{ url_for('static', filename='js/downloader.js', v='1.4.6') }}" defer></script>
 {% endblock %}
