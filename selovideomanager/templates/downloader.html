@@ -29,7 +29,9 @@
   .tmdb-suggestion small{margin-top:.15rem;color:var(--muted,#6b7280);font-size:.82rem}
   .tmdb-preview{display:grid;grid-template-columns:72px minmax(0,1fr);gap:.85rem;align-items:start;padding:.8rem;border:1px solid var(--border,#d9e1ea);border-radius:12px;background:#f8fbfd}
   .tmdb-preview img{width:72px;height:108px}
-  .tmdb-preview h3{margin:0 0 .35rem;font-size:1rem}
+  .tmdb-preview-copy{height:108px;min-width:0;overflow:hidden}
+  .tmdb-preview h3{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin:0 0 .3rem;font-size:1rem;line-height:1.2}
+  .tmdb-preview-copy p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;margin:0;color:var(--muted,#64748b);font-size:.86rem;line-height:1.35;overflow-wrap:anywhere}
   .tmdb-lookup-status{margin:0}
   .download-queue-card .table-wrap{overflow:auto}
   .download-queue-card .data-table{min-width:760px}
@@ -57,10 +59,10 @@
       <div data-quality-field>
         <label for="download-quality">Video kalitesi</label>
         <select id="download-quality" name="quality">
-          <option value="best">En yüksek kalite</option>
-          <option value="1080">1080p’ye kadar</option>
-          <option value="720">720p’ye kadar</option>
-          <option value="480">480p’ye kadar</option>
+          <option value="best">Kaynağın sunduğu en yüksek kalite</option>
+          <option value="1080">1920 × 1080’e kadar (Full HD)</option>
+          <option value="720">1280 × 720’ye kadar (HD)</option>
+          <option value="480">854 × 480’e kadar</option>
         </select>
       </div>
 
@@ -87,7 +89,8 @@
           <p class="muted tmdb-lookup-status" data-movie-search-status role="status" aria-live="polite" hidden></p>
           <div class="tmdb-preview" data-movie-preview hidden>
             <img data-movie-poster alt="" loading="lazy" hidden>
-            <div><h3><span data-movie-preview-title></span> <small data-movie-preview-year></small></h3></div>
+            <div class="tmdb-preview-copy"><h3><span data-movie-preview-title></span> <small data-movie-preview-year></small></h3>
+              <p data-movie-preview-overview></p></div>
           </div>
         </div>
       </div>
@@ -140,5 +143,5 @@
     </div>
   </section>
 </div>
-<script src="{{ url_for('static', filename='js/downloader.js', v='1.4.7') }}" defer></script>
+<script src="{{ url_for('static', filename='js/downloader.js', v='1.4.8') }}" defer></script>
 {% endblock %}
