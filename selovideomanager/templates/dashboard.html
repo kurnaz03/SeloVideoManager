@@ -3,7 +3,7 @@
 {% block content %}
 <header class="top">
   <div><h1>SeloVideoManager</h1><span class="tag">Yönetim paneli · v{{ version }}</span></div>
-  <div class="top-actions"><a class="button-link" href="{{ url_for('main.updates') }}">Güncellemeler</a><form method="post" action="{{ url_for('main.logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit">Çıkış yap</button></form></div>
+  <div class="top-actions"><a class="button-link" href="{{ url_for('main.servers') }}">Sunucular</a><a class="button-link" href="{{ url_for('main.updates') }}">Güncellemeler</a><form method="post" action="{{ url_for('main.logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit">Çıkış yap</button></form></div>
 </header>
 <section class="card">
   <h2>Hoş geldiniz, {{ current_user.username }}</h2>
