@@ -510,6 +510,9 @@ def _run_job(app, row):
                 "--output", output_template, "--print", "after_move:filepath",
                 row["url"],
             ]
+            deno_runtime = Path(app.root_path).resolve().parent / ".local" / "bin" / "deno"
+            if deno_runtime.is_file() and os.access(deno_runtime, os.X_OK):
+                command[-1:-1] = ["--js-runtimes", f"deno:{deno_runtime}"]
             from .youtube_session import get_saved_cookie_text
 
             with app.app_context():
@@ -560,7 +563,15 @@ def _run_job(app, row):
             code = process.wait()
             _wait_job_control(app, job_id, process.pid)
             if code != 0 or not result_path or not Path(result_path).is_file():
-                raise RuntimeError("YouTube videosu indirilemedi. URL, oturum ve yt-dlp güncelliğini kontrol edin.")
+                log_text = "\n".join(report_lines).lower()
+                if "provided youtube account cookies are no longer valid" in log_text or "sign in to confirm" in log_text:
+                    raise ValueError(
+                        "YouTube oturumu reddedildi. Ayarlar > YouTube Oturumu bölümünde yeniden giriş yapıp "
+                        "Çerezleri şimdi aktar düğmesine bir kez basın."
+                    )
+                if "no supported javascript runtime" in log_text:
+                    raise ValueError("Deno çalışma zamanı bulunamadı. Paneli güncelleyip tekrar deneyin.")
+                raise RuntimeError("YouTube videosu indirilemedi. Hata raporunu inceleyin.")
             destination = Path(result_path)
 
         _register_media_file(app, row, destination)
