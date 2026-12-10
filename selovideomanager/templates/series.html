@@ -5,14 +5,14 @@
 {% endblock %}
 {% block content %}
 <header class="page-intro">
-  <div><h1>{{ category.name }}</h1><p>TMDB’de dizi ara; eklediğinde sezon bilgileri otomatik alınır.</p></div>
-  <div class="top-actions"><a class="action-link button-secondary" href="{{ url_for('series.categories') }}">Dizi kategorileri</a></div>
+  <div><h1>{{ category.name }}</h1><p>TMDB’den bulup ekle; mevcut sezon bilgileri otomatik alınır.</p></div>
+  <div class="top-actions"><a class="action-link" href="#series-query">+ Dizi ekle</a><a class="action-link button-secondary" href="{{ url_for('series.categories') }}">Dizi kategorileri</a></div>
 </header>
 
-<section class="card series-search-card">
+<section class="card series-search-card" id="series-search-card">
   <form class="series-search-form" method="get" action="{{ url_for('series.category', category_id=category.id) }}" data-suggest-url="{{ url_for('series.suggestions', category_id=category.id) }}" data-add-url="{{ url_for('series.add_from_tmdb', category_id=category.id) }}" data-csrf="{{ csrf_token() }}">
-    <label for="series-query">TMDB’de dizi ara</label>
-    <div class="series-search-controls"><input id="series-query" name="q" type="search" value="{{ query }}" placeholder="Örn. Kurtlar Vadisi"><button type="submit">Dizi ara</button></div>
+    <label for="series-query">Dizi adını yaz</label>
+    <div class="series-search-controls"><input id="series-query" name="q" type="search" value="{{ query }}" placeholder="Örn. Kurtlar Vadisi"><button type="submit">Önerileri ara</button></div>
   </form>
   <div class="series-live-results" id="series-live-results" aria-live="polite"></div>
   {% if search_error %}<div class="notice error" role="status">{{ search_error }}</div>{% endif %}
@@ -30,7 +30,7 @@
         <form method="post" action="{{ url_for('series.add_from_tmdb', category_id=category.id) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="tmdb_id" value="{{ item.id }}">
-          <button type="submit">Diziyi ve sezonları ekle</button>
+          <button type="submit">Dizi ekle</button>
         </form>
       </article>
       {% endfor %}
