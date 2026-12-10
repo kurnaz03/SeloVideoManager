@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}{{ category.name }} · SeloVideoManager{% endblock %}
+{% block content %}
+<header class="page-intro">
+  <div><h1>{{ category.name }}</h1><p>TMDB’de dizi ara; eklediğinde sezon bilgileri otomatik alınır.</p></div>
+  <div class="top-actions"><a class="action-link button-secondary" href="{{ url_for('series.categories') }}">Dizi kategorileri</a></div>
+</header>
+
+<section class="card series-search-card">
+  <form class="series-search-form" method="get" action="{{ url_for('series.category', category_id=category.id) }}">
+    <label for="series-query">TMDB’de dizi ara</label>
+    <div class="series-search-controls"><input id="series-query" name="q" type="search" value="{{ query }}" placeholder="Örn. Kurtlar Vadisi"><button type="submit">Dizi ara</button></div>
+  </form>
+  {% if search_error %}<div class="notice error" role="status">{{ search_error }}</div>{% endif %}
+  {% if query and search_results %}
+    <div class="series-search-results">
+      <h2>Arama sonuçları</h2>
+      {% for item in search_results %}
+      <article class="series-result">
+        {% if item.poster_url %}<img src="{{ item.poster_url }}" alt="{{ item.name }} afişi" loading="lazy">{% else %}<div class="series-poster-placeholder">Dizi</div>{% endif %}
+        <div class="series-result-info">
+          <h3>{{ item.name or item.original_name }}</h3>
+          {% if item.first_air_date %}<p class="muted">{{ item.first_air_date[:4] }} · {{ item.first_air_date }}</p>{% endif %}
+          <p>{{ item.overview or 'TMDB açıklaması yok.' }}</p>
+        </div>
+        <form method="post" action="{{ url_for('series.add_from_tmdb', category_id=category.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="tmdb_id" value="{{ item.id }}">
+          <button type="submit">Diziyi ve sezonları ekle</button>
+        </form>
+      </article>
+      {% endfor %}
+      <p class="tmdb-credit">Dizi bilgileri The Movie Database (TMDB) kaynağından alınır.</p>
+    </div>
+  {% elif query and not search_error %}
+    <p class="muted">“{{ query }}” için sonuç bulunamadı.</p>
+  {% endif %}
+</section>
+
+<section class="card series-library-card">
+  <div class="section-heading"><h2>Kategorideki diziler</h2><span class="tag">{{ series|length }} dizi</span></div>
+  {% if series %}
+    <div class="series-list">
+    {% for item in series %}
+      <a class="series-list-row" href="{{ url_for('series.detail', series_id=item.id) }}">
+        {% if item.poster_path %}<img src="https://image.tmdb.org/t/p/w185{{ item.poster_path }}" alt="" loading="lazy">{% else %}<span class="series-poster-placeholder">Dizi</span>{% endif %}
+        <span class="series-list-name"><strong>{{ item.name }}</strong><small>{% if item.first_air_date %}{{ item.first_air_date[:4] }} · {% endif %}{{ item.season_count }} sezon</small></span>
+        <span class="category-row-arrow" aria-hidden="true">›</span>
+      </a>
+    {% endfor %}
+    </div>
+  {% else %}
+    <div class="category-empty"><span aria-hidden="true">▤</span><h3>Bu kategoride henüz dizi yok</h3><p>Dizi arama alanından “Kurtlar Vadisi” gibi bir ad aratıp ekleyebilirsin.</p></div>
+  {% endif %}
+</section>
+<p class="tmdb-credit">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+{% endblock %}
