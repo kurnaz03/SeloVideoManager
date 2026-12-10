@@ -47,8 +47,10 @@
     <div class="season-list">
       {% for season in seasons %}
       <article class="season-row">
-        {% if season.poster_path %}<img src="https://image.tmdb.org/t/p/w185{{ season.poster_path }}" alt="" loading="lazy">{% else %}<span class="series-poster-placeholder">Sezon</span>{% endif %}
-        <div class="season-row-info"><h3>{{ season.name }}</h3><p class="muted">{% if season.air_date %}{{ season.air_date[:4] }} · {% endif %}{{ season.episode_count }} bölüm</p>{% if season.overview %}<p>{{ season.overview }}</p>{% endif %}</div>
+        <a class="season-row-main" href="{{ url_for('series.season_detail', series_id=series.id, season_id=season.id) }}" aria-label="{{ season.name }} bölümlerini aç">
+          {% if season.poster_path %}<img src="https://image.tmdb.org/t/p/w185{{ season.poster_path }}" alt="" loading="lazy">{% else %}<span class="series-poster-placeholder">Sezon</span>{% endif %}
+          <div class="season-row-info"><h3>{{ season.name }}</h3><p class="muted">{% if season.air_date %}{{ season.air_date[:4] }} · {% endif %}{{ season.episode_count }} bölüm</p>{% if season.overview %}<p>{{ season.overview }}</p>{% endif %}<span class="season-open-link">Bölümleri görüntüle →</span></div>
+        </a>
         <form class="season-row-delete" method="post" action="{{ url_for('series.delete_season', series_id=series.id, season_id=season.id) }}" onsubmit="return confirm('“{{ season.name }}” silinsin mi?')">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button type="submit">Sezonu sil</button>
