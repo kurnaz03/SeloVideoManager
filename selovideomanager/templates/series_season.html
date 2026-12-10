@@ -7,7 +7,7 @@
     <p>Bu sezondaki bölümler ve TMDB bölüm bilgileri</p>
   </div>
   <div class="top-actions">
-    <a class="action-link button-secondary" href="{{ url_for('series.detail', series_id=series.id) }}">Diziye dön</a>
+    <a class="action-link button-secondary" href="{{ url_for('series.detail', series_id=series.parent_series_id) }}">Diziye dön</a>
   </div>
 </header>
 
