@@ -280,6 +280,27 @@ def add_season(series_id):
 
 
 
+
+
+@bp.post("/<int:series_id>/seasons/<int:season_id>/delete")
+@login_required
+def delete_season(series_id, season_id):
+    db = get_db()
+    season = db.execute(
+        "SELECT name FROM series_season WHERE id = ? AND series_id = ?",
+        (season_id, series_id),
+    ).fetchone()
+    if not season:
+        flash("Bu diziye ait sezon bulunamadı.", "error")
+    else:
+        db.execute(
+            "DELETE FROM series_season WHERE id = ? AND series_id = ?",
+            (season_id, series_id),
+        )
+        db.commit()
+        flash(f"“{season['name']}” sezonu silindi.", "success")
+    return redirect(url_for("series.detail", series_id=series_id))
+
 @bp.post("/<int:series_id>/category")
 @login_required
 def change_category(series_id):
