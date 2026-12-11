@@ -144,7 +144,7 @@ def _lookup_isp(ip_address):
     isp_name = ""
     try:
         url = f"https://ipwho.is/{urllib.parse.quote(str(parsed), safe=':')}?fields=success,connection"
-        req = urllib.request.Request(url, headers={"User-Agent": "SeloVideoManager/1.8.3"})
+        req = urllib.request.Request(url, headers={"User-Agent": "SeloVideoManager/1.8.4"})
         with urllib.request.urlopen(req, timeout=2.5) as response:
             payload = json.loads(response.read(65536).decode("utf-8"))
         connection = payload.get("connection") or {}
