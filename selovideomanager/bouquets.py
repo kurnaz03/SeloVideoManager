@@ -1,12 +1,13 @@
 import calendar
 import re
-import secrets
 from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 from flask_login import login_required
 
 from . import get_db
+from .customers import encrypt_password, new_token
+from werkzeug.security import generate_password_hash
 
 bp = Blueprint("bouquets", __name__)
 
@@ -253,6 +254,7 @@ def create_user():
     name = request.form.get("name", "").strip()
     username = request.form.get("username", "").strip()
     notes = request.form.get("notes", "").strip()
+    password = request.form.get("password", "")
     try:
         if not name or len(name) > 100:
             raise ValueError("Kullanıcı adı/etiketi 1–100 karakter olmalıdır.")
@@ -260,6 +262,14 @@ def create_user():
             raise ValueError("Kullanıcı kodu 3–32 karakter olmalı; harf, rakam, nokta, tire ve alt çizgi kullanın.")
         if len(notes) > 500:
             raise ValueError("Not en fazla 500 karakter olabilir.")
+        if not re.fullmatch(r"[A-Za-z0-9._-]{8,64}", password):
+            raise ValueError("Şifre 8–64 karakter olmalı; harf, rakam, nokta, tire ve alt çizgi kullanın.")
+        try:
+            max_connections = int(request.form.get("max_connections", "1"))
+        except (TypeError, ValueError):
+            raise ValueError("Bağlantı limiti geçersiz.")
+        if not 1 <= max_connections <= 10:
+            raise ValueError("Bağlantı limiti 1–10 arasında olmalıdır.")
         bouquet_ids = _selected_ids("bouquet_ids")
         if bouquet_ids:
             marks = ",".join("?" for _ in bouquet_ids)
@@ -270,12 +280,14 @@ def create_user():
         if not raw_package_id:
             raise ValueError("Kullanıcı oluşturmak için bir paket seçin.")
         package_id, package_assigned_at, expires_at = _package_assignment(db, raw_package_id)
-        m3u_token = secrets.token_urlsafe(32)
+        m3u_token = new_token()
         cursor = db.execute(
             """INSERT INTO media_user
-               (name, username, notes, package_id, package_assigned_at, expires_at, m3u_token)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            (name, username, notes, package_id, package_assigned_at, expires_at, m3u_token),
+               (name, username, notes, package_id, package_assigned_at, expires_at, m3u_token,
+                password_hash, password_encrypted, max_connections)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (name, username, notes, package_id, package_assigned_at, expires_at, m3u_token,
+             generate_password_hash(password), encrypt_password(password), max_connections),
         )
         db.executemany(
             "INSERT INTO media_user_bouquet (user_id, bouquet_id) VALUES (?, ?)",
@@ -299,11 +311,20 @@ def edit_user(user_id):
     name = request.form.get("name", "").strip()
     notes = request.form.get("notes", "").strip()
     active = 1 if request.form.get("active") == "1" else 0
+    password = request.form.get("password", "").strip()
     try:
         if not name or len(name) > 100:
             raise ValueError("Kullanıcı adı/etiketi 1–100 karakter olmalıdır.")
         if len(notes) > 500:
             raise ValueError("Not en fazla 500 karakter olabilir.")
+        try:
+            max_connections = int(request.form.get("max_connections", "1"))
+        except (TypeError, ValueError):
+            raise ValueError("Bağlantı limiti geçersiz.")
+        if not 1 <= max_connections <= 10:
+            raise ValueError("Bağlantı limiti 1–10 arasında olmalıdır.")
+        if password and not re.fullmatch(r"[A-Za-z0-9._-]{8,64}", password):
+            raise ValueError("Yeni şifre 8–64 karakter olmalı; harf, rakam, nokta, tire ve alt çizgi kullanın.")
         bouquet_ids = _selected_ids("bouquet_ids")
         if bouquet_ids:
             marks = ",".join("?" for _ in bouquet_ids)
@@ -321,10 +342,15 @@ def edit_user(user_id):
         current_package = str(package_id) if package_id is not None else ""
         if selected_package != current_package:
             package_id, package_assigned_at, expires_at = _package_assignment(db, selected_package)
+        if password:
+            db.execute(
+                "UPDATE media_user SET password_hash = ?, password_encrypted = ? WHERE id = ?",
+                (generate_password_hash(password), encrypt_password(password), user_id),
+            )
         changed = db.execute(
             """UPDATE media_user SET name = ?, notes = ?, active = ?, package_id = ?,
-               package_assigned_at = ?, expires_at = ? WHERE id = ?""",
-            (name, notes, active, package_id, package_assigned_at, expires_at, user_id),
+               package_assigned_at = ?, expires_at = ?, max_connections = ? WHERE id = ?""",
+            (name, notes, active, package_id, package_assigned_at, expires_at, max_connections, user_id),
         ).rowcount
         if not changed:
             raise ValueError("Kullanıcı bulunamadı.")
