@@ -327,6 +327,20 @@ def _checked_media_path(relative_path):
     return path
 
 
+def _available_media_file(relative_path):
+    if not relative_path:
+        return None
+    try:
+        return _checked_media_path(relative_path)
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return None
+
+
+def _media_extension(relative_path):
+    suffix = Path(str(relative_path or "")).suffix.lower().lstrip(".")
+    return suffix if suffix.isalnum() and len(suffix) <= 8 else "mp4"
+
+
 def _playlist_response(user, auth_mode, token=None, password=None):
     movie_categories, series_categories = _allowed_categories(user)
     db = get_db()
@@ -348,13 +362,16 @@ def _playlist_response(user, auth_mode, token=None, password=None):
         marks = ",".join("?" for _ in ids)
         entries.extend(
             ("episode", row) for row in db.execute(
-                f"""SELECT ep.id, ep.name, ep.episode_number, ss.season_number,
-                           s.name AS series_name, c.name AS category_name
+                f"""SELECT ep.id, ep.name, ep.episode_number, ep.relative_path,
+                           ss.season_number, s.name AS series_name,
+                           c.name AS category_name
                     FROM series_episode ep
                     JOIN tv_series s ON s.id = ep.series_id
                     JOIN series_season ss ON ss.id = ep.season_id
                     JOIN series_category c ON c.id = s.category_id
                     WHERE s.category_id IN ({marks})
+                      AND ep.relative_path IS NOT NULL
+                      AND trim(ep.relative_path) <> ''
                     ORDER BY c.name COLLATE NOCASE, s.name COLLATE NOCASE,
                              ss.season_number, ep.episode_number""",
                 ids,
@@ -376,18 +393,23 @@ def _playlist_response(user, auth_mode, token=None, password=None):
                     "customers.movie_stream", token=token, movie_id=item["id"], _external=True
                 )
         else:
+            if _available_media_file(item["relative_path"]) is None:
+                continue
             title = (
-                f"{item['series_name']} - S{int(item['season_number']):02d}"
-                f"E{int(item['episode_number']):02d} - {item['name']}"
+                f"{item['series_name']} "
+                f"S{int(item['season_number'])}E{int(item['episode_number'])}"
             )
+            extension = _media_extension(item["relative_path"])
             if auth_mode == "xtream":
                 media_url = url_for(
                     "customers.xtream_episode_stream", username=user["username"],
-                    password=password, episode_id=item["id"], _external=True,
+                    password=password, episode_id=item["id"], extension=extension,
+                    _external=True,
                 )
             else:
                 media_url = url_for(
-                    "customers.episode_stream", token=token, episode_id=item["id"], _external=True
+                    "customers.episode_stream", token=token, episode_id=item["id"],
+                    extension=extension, _external=True
                 )
         group = _clean_tag(item["category_name"])
         lines.append(f'#EXTINF:-1 group-title="{group}",{_clean_tag(title)}')
@@ -449,7 +471,7 @@ def _release_stream_slot(session_id):
     db.commit()
 
 
-def _stream_file_for_authorized_user(user, media_type, media_id):
+def _stream_file_for_authorized_user(user, media_type, media_id, extension=None):
     movie_categories, series_categories = _allowed_categories(user)
     db = get_db()
     if media_type == "movie":
@@ -478,12 +500,15 @@ def _stream_file_for_authorized_user(user, media_type, media_id):
     if not row:
         abort(404)
     path = _checked_media_path(row["relative_path"])
+    if media_type == "episode" and extension:
+        if _media_extension(row["relative_path"]) != extension.lower():
+            abort(404)
     if media_type == "movie":
         media_title = row["title"] + (f" ({row['release_year']})" if row["release_year"] else "")
     else:
         media_title = (
-            f"{row['series_name']} - S{int(row['season_number']):02d}"
-            f"E{int(row['episode_number']):02d} - {row['name']}"
+            f"{row['series_name']} "
+            f"S{int(row['season_number'])}E{int(row['episode_number'])}"
         )
     session_id = _reserve_stream_slot(user, media_type, media_id, media_title)
     mimetype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
@@ -493,11 +518,11 @@ def _stream_file_for_authorized_user(user, media_type, media_id):
     return response
 
 
-def _stream_file_for_token(token, media_type, media_id):
+def _stream_file_for_token(token, media_type, media_id, extension=None):
     user = _active_user(token)
     if not user:
         abort(404)
-    return _stream_file_for_authorized_user(user, media_type, media_id)
+    return _stream_file_for_authorized_user(user, media_type, media_id, extension)
 
 
 @bp.get("/playlist/<token>/movie/<int:movie_id>.mp4")
@@ -505,9 +530,9 @@ def movie_stream(token, movie_id):
     return _stream_file_for_token(token, "movie", movie_id)
 
 
-@bp.get("/playlist/<token>/episode/<int:episode_id>.mp4")
-def episode_stream(token, episode_id):
-    return _stream_file_for_token(token, "episode", episode_id)
+@bp.get("/playlist/<token>/episode/<int:episode_id>.<extension>")
+def episode_stream(token, episode_id, extension):
+    return _stream_file_for_token(token, "episode", episode_id, extension)
 
 
 @bp.get("/movie/<username>/<password>/<int:movie_id>.mp4")
@@ -518,9 +543,9 @@ def xtream_movie_stream(username, password, movie_id):
     return _stream_file_for_authorized_user(user, "movie", movie_id)
 
 
-@bp.get("/series/<username>/<password>/<int:episode_id>.mp4")
-def xtream_episode_stream(username, password, episode_id):
+@bp.get("/series/<username>/<password>/<int:episode_id>.<extension>")
+def xtream_episode_stream(username, password, episode_id, extension):
     user = _active_xtream_user(username, password)
     if not user:
         abort(404)
-    return _stream_file_for_authorized_user(user, "episode", episode_id)
+    return _stream_file_for_authorized_user(user, "episode", episode_id, extension)
