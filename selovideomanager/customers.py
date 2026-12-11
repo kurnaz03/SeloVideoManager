@@ -110,7 +110,7 @@ def index():
         links[user["id"]] = (
             url_for(
                 "customers.xtream_playlist", username=user["username"], password=password,
-                type="m3u_plus", output="ts", _external=True,
+                type="m3u_plus", _external=True,
             ) if password else url_for(
                 "customers.playlist", token=user["m3u_token"], _external=True
             )
