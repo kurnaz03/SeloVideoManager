@@ -516,7 +516,7 @@ def _run_job(app, row):
             }[quality]
             command = [
                 sys.executable, "-m", "yt_dlp", "--no-playlist", "--newline",
-                "--progress", "--format", format_value, "--merge-output-format", "mp4",
+                "--progress", "--format", format_value, "--format-sort", "res,codec:avc:m4a", "--merge-output-format", "mp4",
                 "--output", output_template, "--print", "after_move:filepath",
                 row["url"],
             ]
