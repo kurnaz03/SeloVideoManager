@@ -119,7 +119,7 @@
           <fieldset class="bouquet-choice">
             <legend>Bouquet atamaları</legend>
             {% for bouquet in bouquets %}
-              <label><input type="checkbox" name="bouquet_ids" value="{{ bouquet.id }}" {% if bouquet.id in user.bouquet_ids %}checked{% endif %}> <span>{{ bouquet.name }}</span></label>
+              <label><input type="checkbox" name="bouquet_ids" value="{{ bouquet.id }}" {% if bouquet.id in user_selected[user.id] %}checked{% endif %}> <span>{{ bouquet.name }}</span></label>
             {% else %}<p class="muted">Önce bouquet oluştur.</p>{% endfor %}
           </fieldset>
           <label class="bouquet-active"><input type="checkbox" name="active" value="1" {% if user.active %}checked{% endif %}> <span>Kullanıcı aktif</span></label>
