@@ -1,82 +1,100 @@
 {% extends "base.html" %}
 {% block title %}Kullanıcılar · SeloVideoManager{% endblock %}
 {% block content %}
-<header class="page-intro">
-  <div><h1>Kullanıcılar</h1><p>Kullanıcı profili oluştur, paket ata ve kişiye özel M3U listesini indir.</p></div>
+<header class="page-intro users-intro">
+  <div><h1>Kullanıcılar</h1><p>Xtream tarzı kullanıcı hesapları oluştur, paket tanımla ve M3U erişimini yönet.</p></div>
+  <div class="users-summary"><strong>{{ users|length }}</strong><span>kayıtlı hesap</span></div>
 </header>
 
-<section class="card settings-card">
-  <div class="section-heading"><div><h2>Yeni kullanıcı</h2><p class="muted">Kullanıcıya bir paket atandığında M3U listesi yalnızca o paketin bouquet içeriklerini gösterir.</p></div></div>
+<section class="card xtream-create">
+  <div class="xtream-heading">
+    <div><span class="eyebrow">YENİ ABONELİK</span><h2>Kullanıcı oluştur</h2><p class="muted">Hesap bilgileriyle kullanıcıya özel M3U bağlantısı oluşturulur.</p></div>
+    <span class="xtream-mark">XC</span>
+  </div>
   {% if packages|selectattr('active')|list %}
-  <form method="post" action="{{ url_for('bouquets.create_user') }}" class="settings-form">
+  <form method="post" action="{{ url_for('bouquets.create_user') }}" class="settings-form xtream-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <div class="customer-fields">
-      <div><label for="customer-name">Ad / etiket</label><input id="customer-name" name="name" maxlength="100" placeholder="Örn. Ahmet Yılmaz" required></div>
-      <div><label for="customer-username">Kullanıcı kodu</label><input id="customer-username" name="username" maxlength="32" pattern="[A-Za-z0-9_.-]{3,32}" placeholder="ahmet01" required></div>
-      <div><label for="customer-package">Paket</label><select id="customer-package" name="package_id" required><option value="">Paket seçin</option>{% for package in packages %}{% if package.active %}<option value="{{ package.id }}">{{ package.name }} · {{ package.duration_value }} {{ {'day':'gün','month':'ay','year':'yıl'}[package.duration_unit] }}</option>{% endif %}{% endfor %}</select></div>
+    <div class="xtream-grid">
+      <div class="field"><label for="customer-name">Ad / açıklama</label><input id="customer-name" name="name" maxlength="100" placeholder="Örn. Ahmet Yılmaz" required></div>
+      <div class="field"><label for="customer-username">Kullanıcı adı</label><input id="customer-username" name="username" maxlength="32" pattern="[A-Za-z0-9_.-]{3,32}" placeholder="ahmet01" autocomplete="off" required><small>3–32 karakter, yalnızca harf ve rakam</small></div>
+      <div class="field password-field"><label for="customer-password">Şifre</label><div class="password-line"><input id="customer-password" name="password" type="password" minlength="8" maxlength="64" pattern="[A-Za-z0-9._-]{8,64}" autocomplete="new-password" placeholder="En az 8 karakter" required><button type="button" class="button-secondary generate-password" data-password-target="customer-password">Oluştur</button></div><small>Hesap şifresi M3U bağlantısında kullanılır.</small></div>
+      <div class="field"><label for="customer-package">Paket</label><select id="customer-package" name="package_id" required><option value="">Paket seçin</option>{% for package in packages %}{% if package.active %}<option value="{{ package.id }}">{{ package.name }} · {{ package.duration_value }} {{ {'day':'gün','month':'ay','year':'yıl'}[package.duration_unit] }}</option>{% endif %}{% endfor %}</select><small>Bitiş zamanı paket süresinden hesaplanır.</small></div>
+      <div class="field"><label for="customer-connections">Maksimum eşzamanlı bağlantı</label><select id="customer-connections" name="max_connections">{% for value in range(1, 11) %}<option value="{{ value }}">{{ value }} bağlantı</option>{% endfor %}</select></div>
+      <div class="field"><label for="customer-notes">Yönetici notu</label><input id="customer-notes" name="notes" maxlength="500" placeholder="İsteğe bağlı"></div>
     </div>
-    <label for="customer-notes">Not</label><input id="customer-notes" name="notes" maxlength="500" placeholder="İsteğe bağlı">
     <fieldset class="customer-bouquets">
-      <legend>Pakete ek olarak doğrudan atanacak bouquetler (isteğe bağlı)</legend>
-      {% for bouquet in bouquets %}<label><input type="checkbox" name="bouquet_ids" value="{{ bouquet.id }}"> <span>{{ bouquet.name }}</span></label>{% else %}<p class="muted">Doğrudan bouquet ataması yok.</p>{% endfor %}
+      <legend>Pakete ek bouquetler <span class="muted">(isteğe bağlı)</span></legend>
+      {% for bouquet in bouquets %}<label><input type="checkbox" name="bouquet_ids" value="{{ bouquet.id }}"> <span>{{ bouquet.name }}</span></label>{% else %}<p class="muted">Ek bouquet bulunmuyor.</p>{% endfor %}
     </fieldset>
-    <button type="submit">Kullanıcı oluştur ve M3U bağlantısı hazırla</button>
+    <div class="xtream-form-footer"><p class="muted">M3U bağlantısı, seçilen paket ve kullanıcı süresi boyunca çalışır.</p><button type="submit">Kullanıcıyı oluştur</button></div>
   </form>
   {% else %}
-    <p class="muted">Kullanıcı oluşturmadan önce en az bir aktif paket ve paketin içinde bouquet oluştur.</p>
-    <div class="customer-actions"><a class="button button-primary" href="{{ url_for('packages.index') }}">Paketlere git</a><a class="button button-secondary" href="{{ url_for('bouquets.index') }}">Bouquetlere git</a></div>
+    <div class="empty-prerequisite"><p>Önce en az bir bouquet içeren aktif paket oluşturmalısın.</p><div class="customer-actions"><a class="button button-primary" href="{{ url_for('packages.index') }}">Paketlere git</a><a class="button button-secondary" href="{{ url_for('bouquets.index') }}">Bouquetlere git</a></div></div>
   {% endif %}
 </section>
 
 <section class="customer-list-section">
-  <div class="section-heading"><div><h2>Kullanıcı listesi</h2><p class="muted">{{ users|length }} kullanıcı</p></div></div>
+  <div class="section-heading"><div><h2>Kullanıcı hesapları</h2><p class="muted">Paket, süre ve Xtream tarzı M3U erişimi</p></div></div>
   {% if users %}
-    <div class="customer-list">
-    {% for user in users %}
-      <article class="card customer-card" id="user-{{ user.id }}">
-        <div class="customer-summary">
-          <div><h3>{{ user.name }}</h3><p class="muted">@{{ user.username }} · {{ user.package_name or 'Paket atanmadı' }}</p></div>
-          <span class="tag {{ 'success' if user.active and user.m3u_enabled else '' }}">{{ 'Aktif' if user.active and user.m3u_enabled else 'Kapalı' }}</span>
-        </div>
-        <div class="customer-expiry"><span>Başlangıç</span><strong>{{ user.package_assigned_at or '—' }}</strong><span>Bitiş</span><strong>{{ user.expires_at or '—' }}</strong><span>Bouquet</span><strong>{{ user.package_bouquet_count + user.extra_bouquet_count }}</strong></div>
-        <div class="customer-m3u">
-          {% if user.active and user.m3u_enabled and (not user.package_id or user.package_active) %}
-            <a class="button button-primary" href="{{ links[user.id] }}">M3U dosyasını indir</a>
-            <label for="m3u-link-{{ user.id }}">Kişiye özel M3U bağlantısı</label>
-            <input id="m3u-link-{{ user.id }}" value="{{ links[user.id] }}" readonly onclick="this.select()">
-          {% else %}<p class="muted">M3U erişimi kapalı. Kullanıcıyı ve atanmış paketi kontrol et.</p>{% endif %}
-        </div>
-        <details class="customer-edit">
-          <summary>Kullanıcıyı ve paket atamasını düzenle</summary>
-          <form method="post" action="{{ url_for('bouquets.edit_user', user_id=user.id) }}" class="settings-form">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <label for="edit-name-{{ user.id }}">Ad / etiket</label><input id="edit-name-{{ user.id }}" name="name" maxlength="100" value="{{ user.name }}" required>
-            <label for="edit-notes-{{ user.id }}">Not</label><input id="edit-notes-{{ user.id }}" name="notes" maxlength="500" value="{{ user.notes }}">
-            <label for="edit-package-{{ user.id }}">Paket</label>
-            <select id="edit-package-{{ user.id }}" name="package_id"><option value="">Paket yok</option>{% for package in packages %}<option value="{{ package.id }}" {% if package.id == user.package_id %}selected{% endif %}>{{ package.name }} · {{ package.duration_value }} {{ {'day':'gün','month':'ay','year':'yıl'}[package.duration_unit] }}{% if not package.active %} · Pasif{% endif %}</option>{% endfor %}</select>
-            <p class="muted">Paket değişince süre bugünden başlar ve bitiş tarihi hesaplanır. Aynı paketi korursan mevcut bitiş tarihi değişmez.</p>
-            <fieldset class="customer-bouquets"><legend>Ek bouquet atamaları</legend>{% for bouquet in bouquets %}<label><input type="checkbox" name="bouquet_ids" value="{{ bouquet.id }}" {% if bouquet.id in user_bouquets[user.id] %}checked{% endif %}> <span>{{ bouquet.name }}</span></label>{% else %}<p class="muted">Bouquet yok.</p>{% endfor %}</fieldset>
-            <label class="customer-active"><input type="checkbox" name="active" value="1" {% if user.active %}checked{% endif %}> <span>Kullanıcı aktif</span></label>
-            <button type="submit">Kullanıcıyı kaydet</button>
-          </form>
-          <div class="customer-actions">
-            <form method="post" action="{{ url_for('customers.rotate_token', user_id=user.id) }}" onsubmit="return confirm('Yeni M3U anahtarı üretilecek; mevcut M3U bağlantısı çalışmayı bırakacak. Devam edilsin mi?');">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button-secondary" type="submit">M3U bağlantısını yenile</button>
-            </form>
-            <form method="post" action="{{ url_for('bouquets.delete_user', user_id=user.id) }}" onsubmit="return confirm('“{{ user.name }}” profili ve M3U erişimi silinsin mi?');">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button-secondary" type="submit">Kullanıcıyı sil</button>
-            </form>
-          </div>
-        </details>
-      </article>
-    {% endfor %}
+    <div class="xtream-table-wrap">
+      <table class="xtream-table">
+        <thead><tr><th>ID</th><th>Kullanıcı</th><th>Paket</th><th>Durum</th><th>Bitiş tarihi</th><th>Bağlantı</th><th>M3U</th><th></th></tr></thead>
+        <tbody>
+        {% for user in users %}
+          <tr id="user-{{ user.id }}">
+            <td class="user-id">{{ user.id }}</td>
+            <td><strong>{{ user.name }}</strong><small>@{{ user.username }}</small></td>
+            <td>{{ user.package_name or 'Paket atanmadı' }}</td>
+            <td><span class="account-status {{ 'is-active' if user.active and user.m3u_enabled and (not user.package_id or user.package_active) else 'is-off' }}">{{ 'Aktif' if user.active and user.m3u_enabled and (not user.package_id or user.package_active) else 'Kapalı' }}</span></td>
+            <td>{{ user.expires_at or '—' }}</td>
+            <td>{{ user.max_connections }}</td>
+            <td>
+              {% if user.active and user.m3u_enabled and (not user.package_id or user.package_active) %}
+                <a class="button button-primary button-small" href="{{ links[user.id] }}">M3U indir</a>
+                {% if xtream_ready[user.id] %}<small class="m3u-ready">Xtream bağlantısı hazır</small>{% else %}<small class="muted">Şifreyi düzenleyerek Xtream erişimini aç</small>{% endif %}
+              {% else %}<small class="muted">Erişim kapalı</small>{% endif %}
+            </td>
+            <td><details class="user-actions"><summary>Yönet</summary>
+              <form method="post" action="{{ url_for('bouquets.edit_user', user_id=user.id) }}" class="settings-form edit-user-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label for="edit-name-{{ user.id }}">Ad / açıklama</label><input id="edit-name-{{ user.id }}" name="name" maxlength="100" value="{{ user.name }}" required>
+                <label for="edit-notes-{{ user.id }}">Yönetici notu</label><input id="edit-notes-{{ user.id }}" name="notes" maxlength="500" value="{{ user.notes }}">
+                <label for="edit-package-{{ user.id }}">Paket</label>
+                <select id="edit-package-{{ user.id }}" name="package_id"><option value="">Paket yok</option>{% for package in packages %}<option value="{{ package.id }}" {% if package.id == user.package_id %}selected{% endif %}>{{ package.name }} · {{ package.duration_value }} {{ {'day':'gün','month':'ay','year':'yıl'}[package.duration_unit] }}{% if not package.active %} · Pasif{% endif %}</option>{% endfor %}</select>
+                <label for="edit-connections-{{ user.id }}">Maksimum eşzamanlı bağlantı</label><select id="edit-connections-{{ user.id }}" name="max_connections">{% for value in range(1, 11) %}<option value="{{ value }}" {% if value == user.max_connections %}selected{% endif %}>{{ value }} bağlantı</option>{% endfor %}</select>
+                <label for="edit-password-{{ user.id }}">Yeni şifre <span class="muted">(değiştirmeyeceksen boş bırak)</span></label><div class="password-line"><input id="edit-password-{{ user.id }}" name="password" type="password" minlength="8" maxlength="64" pattern="[A-Za-z0-9._-]{8,64}" autocomplete="new-password" placeholder="Yeni şifre"><button type="button" class="button-secondary generate-password" data-password-target="edit-password-{{ user.id }}">Oluştur</button></div>
+                <p class="muted">Yeni paket seçilince paket süresi bugünden başlar. Aynı paket seçilirse bitiş tarihi korunur.</p>
+                <fieldset class="customer-bouquets"><legend>Ek bouquetler</legend>{% for bouquet in bouquets %}<label><input type="checkbox" name="bouquet_ids" value="{{ bouquet.id }}" {% if bouquet.id in user_bouquets[user.id] %}checked{% endif %}> <span>{{ bouquet.name }}</span></label>{% else %}<p class="muted">Ek bouquet bulunmuyor.</p>{% endfor %}</fieldset>
+                <label class="customer-active"><input type="checkbox" name="active" value="1" {% if user.active %}checked{% endif %}> <span>Kullanıcı aktif</span></label>
+                <button type="submit">Değişiklikleri kaydet</button>
+              </form>
+              <div class="customer-actions">
+                <form method="post" action="{{ url_for('customers.rotate_token', user_id=user.id) }}" onsubmit="return confirm('Eski M3U bağlantısı iptal edilecek. Devam edilsin mi?');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button-secondary" type="submit">M3U anahtarını yenile</button></form>
+                <form method="post" action="{{ url_for('bouquets.delete_user', user_id=user.id) }}" onsubmit="return confirm('“{{ user.name }}” hesabı ve erişim bilgileri silinsin mi?');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button-secondary" type="submit">Kullanıcıyı sil</button></form>
+              </div>
+            </details></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
     </div>
   {% else %}
-    <div class="card category-empty"><span aria-hidden="true">♙</span><h3>Henüz kullanıcı yok</h3><p>İlk kullanıcıyı yukarıdaki formdan oluştur.</p></div>
+    <div class="card category-empty"><span aria-hidden="true">♙</span><h3>Henüz kullanıcı yok</h3><p>İlk Xtream tarzı hesabı yukarıdaki formdan oluştur.</p></div>
   {% endif %}
 </section>
 
+<script>
+document.querySelectorAll('.generate-password').forEach(button => button.addEventListener('click', () => {
+  const target = document.getElementById(button.dataset.passwordTarget);
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  const bytes = new Uint8Array(20);
+  crypto.getRandomValues(bytes);
+  target.value = Array.from(bytes, value => alphabet[value % alphabet.length]).join('');
+  target.type = 'text';
+  target.focus();
+}));
+</script>
 <style>
-.customer-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}.customer-fields>div{display:grid;gap:.45rem}.customer-bouquets{margin:1rem 0;border:1px solid var(--border,#d8e0e9);border-radius:12px;padding:.9rem 1rem;display:flex;flex-wrap:wrap;gap:.65rem 1rem}.customer-bouquets legend{font-weight:700;padding:0 .35rem}.customer-bouquets label,.customer-active{display:flex;align-items:center;gap:.5rem;font-weight:400}.customer-bouquets input,.customer-active input{width:auto;margin:0}.customer-list-section{margin:1.5rem 0}.customer-list{display:grid;gap:1rem}.customer-card{padding:1.25rem}.customer-summary{display:flex;justify-content:space-between;align-items:flex-start;gap:1rem}.customer-summary h3{margin:0}.customer-summary p{margin:.35rem 0}.customer-expiry{display:grid;grid-template-columns:auto 1fr auto 1fr auto 1fr;gap:.5rem 1rem;margin:1rem 0;padding:.85rem;background:var(--surface-soft,#f5f8fb);border-radius:10px}.customer-expiry span{color:var(--muted,#667085)}.customer-m3u{display:grid;gap:.5rem}.customer-m3u .button{justify-self:start}.customer-m3u label{font-size:.9rem}.customer-edit{margin-top:1rem;border-top:1px solid var(--border,#d8e0e9);padding-top:.85rem}.customer-edit summary{font-weight:700;cursor:pointer}.customer-edit form{margin-top:1rem}.customer-actions{display:flex;gap:.75rem;flex-wrap:wrap;margin-top:.75rem}.customer-actions form{margin:0}@media(max-width:720px){.customer-fields{grid-template-columns:1fr}.customer-expiry{grid-template-columns:auto 1fr}}
+.users-intro{align-items:center}.users-summary{display:flex;align-items:center;gap:.65rem;padding:.65rem 1rem;border:1px solid var(--border,#d8e0e9);border-radius:12px;background:#fff}.users-summary strong{font-size:1.35rem;color:#087e96}.users-summary span{font-size:.9rem;color:var(--muted,#667085)}.xtream-create{padding:1.4rem}.xtream-heading{display:flex;justify-content:space-between;align-items:center;padding-bottom:1rem;border-bottom:1px solid var(--border,#e1e7ef)}.xtream-heading h2{margin:.25rem 0}.xtream-heading p{margin:.3rem 0}.eyebrow{font-size:.72rem;font-weight:800;letter-spacing:.1em;color:#0787a1}.xtream-mark{display:grid;place-items:center;width:48px;height:48px;border-radius:14px;background:linear-gradient(135deg,#0aa9ba,#1475c8);color:#fff;font-size:1rem;font-weight:800}.xtream-form{padding-top:1rem}.xtream-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}.xtream-grid .field{display:grid;gap:.45rem;min-width:0}.xtream-grid small,.xtream-table small{display:block;color:var(--muted,#667085);font-size:.78rem}.password-line{display:flex;gap:.5rem}.password-line input{min-width:0;flex:1}.password-line button{white-space:nowrap}.customer-bouquets{margin:1rem 0;border:1px solid var(--border,#d8e0e9);border-radius:12px;padding:.9rem 1rem;display:flex;flex-wrap:wrap;gap:.65rem 1rem}.customer-bouquets legend{font-weight:700;padding:0 .35rem}.customer-bouquets label,.customer-active{display:flex;align-items:center;gap:.5rem;font-weight:400}.customer-bouquets input,.customer-active input{width:auto;margin:0}.xtream-form-footer{display:flex;align-items:center;justify-content:space-between;gap:1rem;border-top:1px solid var(--border,#e1e7ef);padding-top:1rem}.xtream-form-footer p{margin:0}.empty-prerequisite{padding:.75rem 0}.customer-actions{display:flex;gap:.65rem;flex-wrap:wrap;margin-top:.75rem}.customer-actions form{margin:0}.customer-list-section{margin:1.5rem 0}.xtream-table-wrap{overflow:auto;border:1px solid var(--border,#d8e0e9);border-radius:13px;background:#fff}.xtream-table{width:100%;border-collapse:collapse;min-width:850px}.xtream-table th,.xtream-table td{padding:.85rem .75rem;border-bottom:1px solid var(--border,#e7ebf0);text-align:left;vertical-align:middle}.xtream-table th{background:#f5f8fb;color:#596579;font-size:.75rem;text-transform:uppercase;letter-spacing:.04em}.xtream-table tbody tr:last-child td{border-bottom:0}.xtream-table td strong{display:block}.xtream-table td small{margin-top:.25rem}.user-id{font-variant-numeric:tabular-nums;color:#657287}.account-status{display:inline-flex;padding:.28rem .58rem;border-radius:999px;font-size:.78rem;font-weight:700}.is-active{background:#e6f7ef;color:#18784d}.is-off{background:#f1f3f5;color:#687386}.m3u-ready{color:#168154!important}.button-small{padding:.48rem .7rem;font-size:.82rem}.user-actions{position:relative}.user-actions summary{cursor:pointer;color:#087e96;font-weight:700}.user-actions[open]{min-width:300px}.edit-user-form{margin-top:.75rem;max-height:70vh;overflow:auto;padding:.75rem;border:1px solid var(--border,#e1e7ef);border-radius:10px;background:#fff}.edit-user-form label{display:block;margin:.7rem 0 .35rem}.edit-user-form p{font-size:.82rem}.customer-active{margin:.75rem 0}@media(max-width:900px){.xtream-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:640px){.users-intro,.xtream-form-footer{align-items:flex-start;flex-direction:column}.xtream-grid{grid-template-columns:1fr}.xtream-create{padding:1rem}.users-summary{align-self:flex-start}}
 </style>
 {% endblock %}
