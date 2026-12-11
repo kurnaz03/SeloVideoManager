@@ -508,11 +508,12 @@ def _run_job(app, row):
             destination = _download_direct(app, row, target_dir)
         else:
             output_template = str(target_dir / f"%(title).180B [%(id)s] [job{job_id}].%(ext)s")
+            # Select AVC/H.264 video plus AAC audio only. Never fall back to AV1/Opus.
             format_value = {
-                "best": "bv*+ba/b",
-                "1080": "bv*[width=1920][height=1080]+ba/b[width=1920][height=1080]/bv*[width<=1920][height<=1080]+ba/b[width<=1920][height<=1080]",
-                "720": "bv*[width=1280][height=720]+ba/b[width=1280][height=720]/bv*[width<=1280][height<=720]+ba/b[width<=1280][height<=720]",
-                "480": "bv*[width<=854][height<=480]+ba/b[width<=854][height<=480]",
+                "best": "bv*[vcodec^=avc1]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a]",
+                "1080": "bv*[vcodec^=avc1][width=1920][height=1080]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][width=1920][height=1080]/bv*[vcodec^=avc1][width<=1920][height<=1080]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][width<=1920][height<=1080]",
+                "720": "bv*[vcodec^=avc1][width=1280][height=720]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][width=1280][height=720]/bv*[vcodec^=avc1][width<=1280][height<=720]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][width<=1280][height<=720]",
+                "480": "bv*[vcodec^=avc1][width<=854][height<=480]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][width<=854][height<=480]",
             }[quality]
             command = [
                 sys.executable, "-m", "yt_dlp", "--no-playlist", "--newline",
