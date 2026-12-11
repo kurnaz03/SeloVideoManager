@@ -1,0 +1,293 @@
+import mimetypes
+import secrets
+from datetime import datetime, timezone
+from pathlib import Path
+
+from flask import Blueprint, abort, flash, redirect, render_template, request, send_file, url_for
+from flask_login import login_required
+
+from . import get_db
+from .movies import _media_root
+
+bp = Blueprint("customers", __name__)
+
+
+def init_db(app):
+    with app.app_context():
+        db = get_db()
+        columns = {
+            row["name"] for row in db.execute("PRAGMA table_info(media_user)").fetchall()
+        }
+        for name, declaration in (
+            ("m3u_token", "TEXT"),
+            ("m3u_enabled", "INTEGER NOT NULL DEFAULT 1"),
+        ):
+            if name not in columns:
+                db.execute(f"ALTER TABLE media_user ADD COLUMN {name} {declaration}")
+        db.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_media_user_m3u_token ON media_user(m3u_token) WHERE m3u_token IS NOT NULL"
+        )
+        users = db.execute("SELECT id FROM media_user WHERE m3u_token IS NULL OR m3u_token = ''").fetchall()
+        for user in users:
+            db.execute(
+                "UPDATE media_user SET m3u_token = ? WHERE id = ?",
+                (secrets.token_urlsafe(32), user["id"]),
+            )
+        db.commit()
+
+
+def new_token():
+    return secrets.token_urlsafe(32)
+
+
+def _token_url(token):
+    return url_for("customers.playlist", token=token, _external=True)
+
+
+def _user_query():
+    db = get_db()
+    rows = db.execute(
+        """SELECT u.id, u.name, u.username, u.notes, u.active, u.package_id,
+                  u.package_assigned_at, u.expires_at, u.m3u_token, u.m3u_enabled,
+                  p.name AS package_name, p.duration_value, p.duration_unit, p.active AS package_active,
+                  (SELECT COUNT(*) FROM media_user_bouquet ub WHERE ub.user_id = u.id) AS extra_bouquet_count,
+                  (SELECT COUNT(*) FROM service_package_bouquet pb WHERE pb.package_id = u.package_id) AS package_bouquet_count
+           FROM media_user u LEFT JOIN service_package p ON p.id = u.package_id
+           ORDER BY u.created_at DESC, u.id DESC"""
+    ).fetchall()
+    return rows
+
+
+@bp.get("/users")
+@login_required
+def index():
+    db = get_db()
+    packages = db.execute(
+        "SELECT id, name, duration_value, duration_unit, active FROM service_package ORDER BY name COLLATE NOCASE"
+    ).fetchall()
+    bouquets = db.execute(
+        "SELECT id, name FROM bouquet ORDER BY name COLLATE NOCASE"
+    ).fetchall()
+    users = _user_query()
+    links = {user["id"]: _token_url(user["m3u_token"]) for user in users}
+    user_bouquets = {
+        user["id"]: {
+            row["bouquet_id"] for row in db.execute(
+                "SELECT bouquet_id FROM media_user_bouquet WHERE user_id = ?", (user["id"],)
+            ).fetchall()
+        }
+        for user in users
+    }
+    return render_template(
+        "users.html", users=users, packages=packages, bouquets=bouquets,
+        links=links, user_bouquets=user_bouquets,
+    )
+
+
+@bp.post("/users/<int:user_id>/rotate-token")
+@login_required
+def rotate_token(user_id):
+    db = get_db()
+    changed = db.execute(
+        "UPDATE media_user SET m3u_token = ? WHERE id = ?",
+        (new_token(), user_id),
+    ).rowcount
+    db.commit()
+    if changed:
+        flash("M3U anahtarı yenilendi. Önceki bağlantı artık kullanılamaz.", "success")
+    else:
+        flash("Kullanıcı bulunamadı.", "error")
+    return redirect(url_for("customers.index") + f"#user-{user_id}")
+
+
+def _active_user(token):
+    db = get_db()
+    user = db.execute(
+        """SELECT u.*, p.active AS package_active
+           FROM media_user u LEFT JOIN service_package p ON p.id = u.package_id
+           WHERE u.m3u_token = ? AND u.m3u_enabled = 1 AND u.active = 1""",
+        (token,),
+    ).fetchone()
+    if not user:
+        return None
+    if user["package_id"] is not None and not user["package_active"]:
+        return None
+    expires_at = user["expires_at"]
+    if expires_at:
+        try:
+            expiry = datetime.fromisoformat(expires_at)
+            if expiry.tzinfo is None:
+                expiry = expiry.replace(tzinfo=timezone.utc)
+            if expiry <= datetime.now(timezone.utc):
+                return None
+        except ValueError:
+            return None
+    return user
+
+
+def _allowed_categories(user):
+    db = get_db()
+    movie_ids = {
+        row["category_id"] for row in db.execute(
+            """SELECT DISTINCT mc.category_id
+               FROM media_user_bouquet ub
+               JOIN bouquet_movie_category mc ON mc.bouquet_id = ub.bouquet_id
+               WHERE ub.user_id = ?""",
+            (user["id"],),
+        ).fetchall()
+    }
+    series_ids = {
+        row["category_id"] for row in db.execute(
+            """SELECT DISTINCT sc.category_id
+               FROM media_user_bouquet ub
+               JOIN bouquet_series_category sc ON sc.bouquet_id = ub.bouquet_id
+               WHERE ub.user_id = ?""",
+            (user["id"],),
+        ).fetchall()
+    }
+    if user["package_id"] is not None:
+        movie_ids.update(
+            row["category_id"] for row in db.execute(
+                """SELECT DISTINCT mc.category_id
+                   FROM service_package_bouquet pb
+                   JOIN bouquet_movie_category mc ON mc.bouquet_id = pb.bouquet_id
+                   WHERE pb.package_id = ?""",
+                (user["package_id"],),
+            ).fetchall()
+        )
+        series_ids.update(
+            row["category_id"] for row in db.execute(
+                """SELECT DISTINCT sc.category_id
+                   FROM service_package_bouquet pb
+                   JOIN bouquet_series_category sc ON sc.bouquet_id = pb.bouquet_id
+                   WHERE pb.package_id = ?""",
+                (user["package_id"],),
+            ).fetchall()
+        )
+    return movie_ids, series_ids
+
+
+def _clean_tag(value):
+    return " ".join(str(value or "").replace('"', "").replace(",", " ").split())
+
+
+def _checked_media_path(relative_path):
+    root = _media_root().resolve()
+    path = (root / relative_path).resolve(strict=True)
+    if not path.is_file() or not path.is_relative_to(root):
+        abort(404)
+    return path
+
+
+@bp.get("/playlist/<token>.m3u")
+def playlist(token):
+    user = _active_user(token)
+    if not user:
+        abort(404)
+    movie_categories, series_categories = _allowed_categories(user)
+    db = get_db()
+    entries = []
+    if movie_categories:
+        ids = sorted(movie_categories)
+        marks = ",".join("?" for _ in ids)
+        entries.extend(
+            ("movie", row) for row in db.execute(
+                f"""SELECT m.id, m.title, m.release_year, c.name AS category_name
+                    FROM movie m JOIN movie_category c ON c.id = m.category_id
+                    WHERE m.present = 1 AND m.category_id IN ({marks})
+                    ORDER BY c.name COLLATE NOCASE, m.title COLLATE NOCASE""",
+                ids,
+            ).fetchall()
+        )
+    if series_categories:
+        ids = sorted(series_categories)
+        marks = ",".join("?" for _ in ids)
+        entries.extend(
+            ("episode", row) for row in db.execute(
+                f"""SELECT ep.id, ep.name, ep.episode_number, ss.season_number,
+                           s.name AS series_name, c.name AS category_name
+                    FROM series_episode ep
+                    JOIN tv_series s ON s.id = ep.series_id
+                    JOIN series_season ss ON ss.id = ep.season_id
+                    JOIN series_category c ON c.id = s.category_id
+                    WHERE s.category_id IN ({marks})
+                    ORDER BY c.name COLLATE NOCASE, s.name COLLATE NOCASE,
+                             ss.season_number, ep.episode_number""",
+                ids,
+            ).fetchall()
+        )
+    lines = ["#EXTM3U"]
+    for kind, item in entries:
+        if kind == "movie":
+            title = item["title"]
+            if item["release_year"]:
+                title = f"{title} ({item['release_year']})"
+            media_url = url_for(
+                "customers.movie_stream", token=token, movie_id=item["id"], _external=True
+            )
+            group = _clean_tag(item["category_name"])
+        else:
+            title = (
+                f"{item['series_name']} - S{int(item['season_number']):02d}"
+                f"E{int(item['episode_number']):02d} - {item['name']}"
+            )
+            media_url = url_for(
+                "customers.episode_stream", token=token, episode_id=item["id"], _external=True
+            )
+            group = _clean_tag(item["category_name"])
+        lines.append(f'#EXTINF:-1 group-title="{group}",{_clean_tag(title)}')
+        lines.append(media_url)
+    response = send_file(
+        __import__("io").BytesIO(("\n".join(lines) + "\n").encode("utf-8")),
+        mimetype="audio/x-mpegurl",
+        as_attachment=True,
+        download_name=f"{user['username']}.m3u",
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+def _stream_file_for_user(token, media_type, media_id):
+    user = _active_user(token)
+    if not user:
+        abort(404)
+    movie_categories, series_categories = _allowed_categories(user)
+    db = get_db()
+    if media_type == "movie":
+        if not movie_categories:
+            abort(404)
+        ids = sorted(movie_categories)
+        marks = ",".join("?" for _ in ids)
+        row = db.execute(
+            f"""SELECT relative_path, title FROM movie
+                WHERE id = ? AND present = 1 AND category_id IN ({marks})""",
+            (media_id, *ids),
+        ).fetchone()
+    else:
+        if not series_categories:
+            abort(404)
+        ids = sorted(series_categories)
+        marks = ",".join("?" for _ in ids)
+        row = db.execute(
+            f"""SELECT ep.relative_path, ep.name
+                FROM series_episode ep JOIN tv_series s ON s.id = ep.series_id
+                WHERE ep.id = ? AND s.category_id IN ({marks})""",
+            (media_id, *ids),
+        ).fetchone()
+    if not row:
+        abort(404)
+    path = _checked_media_path(row["relative_path"])
+    mimetype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    response = send_file(path, mimetype=mimetype, conditional=True, as_attachment=False)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@bp.get("/playlist/<token>/movie/<int:movie_id>.mp4")
+def movie_stream(token, movie_id):
+    return _stream_file_for_user(token, "movie", movie_id)
+
+
+@bp.get("/playlist/<token>/episode/<int:episode_id>.mp4")
+def episode_stream(token, episode_id):
+    return _stream_file_for_user(token, "episode", episode_id)
