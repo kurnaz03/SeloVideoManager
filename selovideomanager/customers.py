@@ -1,3 +1,4 @@
+import io
 import mimetypes
 import secrets
 from datetime import datetime, timezone
@@ -238,7 +239,7 @@ def playlist(token):
         lines.append(f'#EXTINF:-1 group-title="{group}",{_clean_tag(title)}')
         lines.append(media_url)
     response = send_file(
-        __import__("io").BytesIO(("\n".join(lines) + "\n").encode("utf-8")),
+        io.BytesIO(("\n".join(lines) + "\n").encode("utf-8")),
         mimetype="audio/x-mpegurl",
         as_attachment=True,
         download_name=f"{user['username']}.m3u",
