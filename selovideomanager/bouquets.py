@@ -114,16 +114,24 @@ def index():
             },
         }
     users = db.execute(
-        """SELECT u.id, u.name, u.username, u.active,
+        """SELECT u.id, u.name, u.username, u.notes, u.active,
                   GROUP_CONCAT(b.name, ', ') AS bouquet_names
            FROM media_user u LEFT JOIN media_user_bouquet ub ON ub.user_id = u.id
            LEFT JOIN bouquet b ON b.id = ub.bouquet_id
            GROUP BY u.id ORDER BY u.name COLLATE NOCASE"""
     ).fetchall()
+    user_selected = {
+        item["id"]: {
+            row["bouquet_id"] for row in db.execute(
+                "SELECT bouquet_id FROM media_user_bouquet WHERE user_id = ?", (item["id"],)
+            ).fetchall()
+        }
+        for item in users
+    }
     return render_template(
         "bouquets.html", movie_categories=movie_categories,
         series_categories=series_categories, bouquets=bouquets,
-        selected=selected, users=users,
+        selected=selected, users=users, user_selected=user_selected,
     )
 
 
