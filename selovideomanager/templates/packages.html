@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Paketler · SeloVideoManager{% endblock %}
+{% block content %}
+<header class="page-intro">
+  <div><h1>Paketler</h1><p>Bouquetleri paketlerde birleştir ve her paket için geçerlilik süresi belirle.</p></div>
+</header>
+
+<section class="card settings-card">
+  <div class="section-heading"><div><h2>Yeni paket oluştur</h2><p class="muted">Örneğin bouquet seçip süreyi 1 yıl olarak ayarlayabilirsin.</p></div></div>
+  <form method="post" action="{{ url_for('packages.create') }}" class="settings-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="package-fields">
+      <div><label for="package-name">Paket adı</label><input id="package-name" name="name" maxlength="80" placeholder="Örn. Yıllık Premium" required></div>
+      <div><label for="package-duration">Geçerlilik süresi</label><div class="package-duration"><input id="package-duration" name="duration_value" type="number" min="1" max="1200" value="1" required><select name="duration_unit" aria-label="Süre birimi"><option value="day">Gün</option><option value="month">Ay</option><option value="year" selected>Yıl</option></select></div></div>
+    </div>
+    <label for="package-description">Açıklama</label>
+    <input id="package-description" name="description" maxlength="500" placeholder="İsteğe bağlı">
+    <fieldset class="package-bouquets">
+      <legend>Pakete eklenecek bouquetler</legend>
+      {% for bouquet in bouquets %}
+        <label><input type="checkbox" name="bouquet_ids" value="{{ bouquet.id }}"> <span>{{ bouquet.name }}</span></label>
+      {% else %}<p class="muted">Önce Bouquetler sayfasından bouquet oluştur.</p>{% endfor %}
+    </fieldset>
+    <button type="submit" {% if not bouquets %}disabled{% endif %}>Paketi oluştur</button>
+  </form>
+</section>
+
+<section class="package-list-section">
+  <div class="section-heading"><div><h2>Tanımlı paketler</h2><p class="muted">{{ packages|length }} paket</p></div></div>
+  {% if packages %}
+    <div class="package-grid">
+    {% for package in packages %}
+      <article class="card package-card">
+        <form method="post" action="{{ url_for('packages.edit', package_id=package.id) }}" class="settings-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="section-heading"><div><h3>{{ package.name }}</h3><p class="muted">{{ package.bouquet_count }} bouquet · {{ 'Aktif' if package.active else 'Pasif' }}</p></div></div>
+          <div class="package-fields">
+            <div><label for="package-name-{{ package.id }}">Paket adı</label><input id="package-name-{{ package.id }}" name="name" maxlength="80" value="{{ package.name }}" required></div>
+            <div><label for="package-duration-{{ package.id }}">Geçerlilik süresi</label><div class="package-duration"><input id="package-duration-{{ package.id }}" name="duration_value" type="number" min="1" max="1200" value="{{ package.duration_value }}" required><select name="duration_unit" aria-label="Süre birimi"><option value="day" {% if package.duration_unit == 'day' %}selected{% endif %}>Gün</option><option value="month" {% if package.duration_unit == 'month' %}selected{% endif %}>Ay</option><option value="year" {% if package.duration_unit == 'year' %}selected{% endif %}>Yıl</option></select></div></div>
+          </div>
+          <label for="package-description-{{ package.id }}">Açıklama</label>
+          <input id="package-description-{{ package.id }}" name="description" maxlength="500" value="{{ package.description }}">
+          <fieldset class="package-bouquets">
+            <legend>Paketteki bouquetler</legend>
+            {% for bouquet in bouquets %}
+              <label><input type="checkbox" name="bouquet_ids" value="{{ bouquet.id }}" {% if bouquet.id in selected[package.id] %}checked{% endif %}> <span>{{ bouquet.name }}</span></label>
+            {% else %}<p class="muted">Kayıtlı bouquet yok.</p>{% endfor %}
+          </fieldset>
+          <label class="package-active"><input type="checkbox" name="active" value="1" {% if package.active %}checked{% endif %}> <span>Paket satışa/atamaya açık</span></label>
+          <div class="package-actions"><button type="submit">Değişiklikleri kaydet</button></div>
+        </form>
+        <form method="post" action="{{ url_for('packages.delete', package_id=package.id) }}" onsubmit="return confirm('“{{ package.name }}” paketi silinsin mi? Kullanıcı profilleri korunur, bu paket atamaları kaldırılır.');">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="button-secondary" type="submit">Paketi sil</button>
+        </form>
+      </article>
+    {% endfor %}
+    </div>
+  {% else %}
+    <div class="card category-empty"><span aria-hidden="true">▤</span><h3>Henüz paket yok</h3><p>İlk paketi yukarıdaki formdan oluştur.</p></div>
+  {% endif %}
+  <p class="muted package-note">Paket süresi kullanıcıya atandığı tarihten hesaplanır. Paket süresini sonradan değiştirmen, mevcut kullanıcıların bitiş tarihini geriye dönük değiştirmez.</p>
+</section>
+
+<style>
+.package-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}.package-fields>div{display:grid;gap:.45rem}.package-duration{display:grid;grid-template-columns:minmax(90px,1fr) minmax(110px,1fr);gap:.5rem}.package-bouquets{margin:1rem 0;border:1px solid var(--border,#d8e0e9);border-radius:12px;padding:.9rem 1rem;display:flex;flex-wrap:wrap;gap:.65rem 1rem}.package-bouquets legend{font-weight:700;padding:0 .35rem}.package-bouquets label,.package-active{display:flex;align-items:center;gap:.5rem;font-weight:400}.package-bouquets input,.package-active input{width:auto;margin:0}.package-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,410px),1fr));gap:1rem}.package-card{padding:1.25rem}.package-card>form+form{margin-top:.75rem}.package-actions{display:flex;justify-content:flex-end;margin-bottom:.75rem}.package-note{margin-top:1rem}@media(max-width:620px){.package-fields{grid-template-columns:1fr}}
+</style>
+{% endblock %}
