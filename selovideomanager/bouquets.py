@@ -1,4 +1,6 @@
+import calendar
 import re
+from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 from flask_login import login_required
@@ -6,6 +8,36 @@ from flask_login import login_required
 from . import get_db
 
 bp = Blueprint("bouquets", __name__)
+
+
+def _package_assignment(db, raw_package_id):
+    if not raw_package_id:
+        return None, None, None
+    try:
+        package_id = int(raw_package_id)
+    except (TypeError, ValueError):
+        raise ValueError("Paket seçimi geçersiz.")
+    package = db.execute(
+        "SELECT id, duration_value, duration_unit FROM service_package WHERE id = ? AND active = 1",
+        (package_id,),
+    ).fetchone()
+    if not package:
+        raise ValueError("Seçilen paket bulunamadı veya aktif değil.")
+    started = datetime.now(timezone.utc).replace(microsecond=0)
+    value = int(package["duration_value"])
+    if package["duration_unit"] == "day":
+        expires = started + timedelta(days=value)
+    elif package["duration_unit"] == "month":
+        month_index = started.year * 12 + started.month - 1 + value
+        year, month = divmod(month_index, 12)
+        month += 1
+        day = min(started.day, calendar.monthrange(year, month)[1])
+        expires = started.replace(year=year, month=month, day=day)
+    else:
+        year = started.year + value
+        day = min(started.day, calendar.monthrange(year, started.month)[1])
+        expires = started.replace(year=year, day=day)
+    return package_id, started.strftime("%Y-%m-%d %H:%M:%S"), expires.strftime("%Y-%m-%d %H:%M:%S")
 
 
 def init_db(app):
@@ -114,10 +146,12 @@ def index():
             },
         }
     users = db.execute(
-        """SELECT u.id, u.name, u.username, u.notes, u.active,
+        """SELECT u.id, u.name, u.username, u.notes, u.active, u.package_id,
+                  u.package_assigned_at, u.expires_at, p.name AS package_name,
                   GROUP_CONCAT(b.name, ', ') AS bouquet_names
            FROM media_user u LEFT JOIN media_user_bouquet ub ON ub.user_id = u.id
            LEFT JOIN bouquet b ON b.id = ub.bouquet_id
+           LEFT JOIN service_package p ON p.id = u.package_id
            GROUP BY u.id ORDER BY u.name COLLATE NOCASE"""
     ).fetchall()
     user_selected = {
@@ -228,9 +262,14 @@ def create_user():
             found = db.execute(f"SELECT id FROM bouquet WHERE id IN ({marks})", bouquet_ids).fetchall()
             if len(found) != len(bouquet_ids):
                 raise ValueError("Seçilen bouquet bulunamadı.")
+        package_id, package_assigned_at, expires_at = _package_assignment(
+            db, request.form.get("package_id", "").strip()
+        )
         cursor = db.execute(
-            "INSERT INTO media_user (name, username, notes) VALUES (?, ?, ?)",
-            (name, username, notes),
+            """INSERT INTO media_user
+               (name, username, notes, package_id, package_assigned_at, expires_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (name, username, notes, package_id, package_assigned_at, expires_at),
         )
         db.executemany(
             "INSERT INTO media_user_bouquet (user_id, bouquet_id) VALUES (?, ?)",
@@ -265,9 +304,21 @@ def edit_user(user_id):
             found = db.execute(f"SELECT id FROM bouquet WHERE id IN ({marks})", bouquet_ids).fetchall()
             if len(found) != len(bouquet_ids):
                 raise ValueError("Seçilen bouquet bulunamadı.")
+        existing_user = db.execute(
+            "SELECT package_id, package_assigned_at, expires_at FROM media_user WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+        if not existing_user:
+            raise ValueError("Kullanıcı bulunamadı.")
+        package_id, package_assigned_at, expires_at = existing_user["package_id"], existing_user["package_assigned_at"], existing_user["expires_at"]
+        selected_package = request.form.get("package_id", "").strip()
+        current_package = str(package_id) if package_id is not None else ""
+        if selected_package != current_package:
+            package_id, package_assigned_at, expires_at = _package_assignment(db, selected_package)
         changed = db.execute(
-            "UPDATE media_user SET name = ?, notes = ?, active = ? WHERE id = ?",
-            (name, notes, active, user_id),
+            """UPDATE media_user SET name = ?, notes = ?, active = ?, package_id = ?,
+               package_assigned_at = ?, expires_at = ? WHERE id = ?""",
+            (name, notes, active, package_id, package_assigned_at, expires_at, user_id),
         ).rowcount
         if not changed:
             raise ValueError("Kullanıcı bulunamadı.")
