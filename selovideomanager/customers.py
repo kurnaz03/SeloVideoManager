@@ -3,6 +3,7 @@ import ipaddress
 import json
 import mimetypes
 import secrets
+import time
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -11,7 +12,7 @@ import hashlib
 from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
-from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, send_file, url_for
+from flask import Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, send_file, url_for
 from werkzeug.security import check_password_hash
 from flask_login import login_required
 
@@ -51,9 +52,16 @@ def init_db(app):
             )"""
         )
         session_columns = {row["name"] for row in db.execute("PRAGMA table_info(media_user_stream_session)").fetchall()}
-        for name, declaration in (("ip_address", "TEXT"), ("media_type", "TEXT"), ("media_id", "INTEGER"), ("media_title", "TEXT")):
+        for name, declaration in (
+            ("ip_address", "TEXT"), ("media_type", "TEXT"), ("media_id", "INTEGER"),
+            ("media_title", "TEXT"), ("last_seen_at", "TEXT"),
+        ):
             if name not in session_columns:
                 db.execute(f"ALTER TABLE media_user_stream_session ADD COLUMN {name} {declaration}")
+        db.execute(
+            "UPDATE media_user_stream_session SET last_seen_at = started_at "
+            "WHERE last_seen_at IS NULL OR trim(last_seen_at) = ''"
+        )
         db.execute(
             """CREATE TABLE IF NOT EXISTS media_user_isp_cache (
                 ip_address TEXT PRIMARY KEY, isp_name TEXT NOT NULL DEFAULT '', checked_at TEXT NOT NULL
@@ -195,10 +203,13 @@ def index():
         }
         for user in users
     }
-    stale_before = (datetime.now(timezone.utc) - timedelta(hours=12)).isoformat()
+    active_before = (datetime.now(timezone.utc) - timedelta(minutes=2)).isoformat()
+    db.execute("DELETE FROM media_user_stream_session WHERE last_seen_at < ?", (active_before,))
+    db.commit()
     active_sessions = db.execute(
-        "SELECT user_id, ip_address, media_type, media_title, started_at FROM media_user_stream_session WHERE started_at >= ? ORDER BY started_at DESC",
-        (stale_before,),
+        "SELECT user_id, ip_address, media_type, media_title, started_at FROM media_user_stream_session "
+        "WHERE last_seen_at >= ? ORDER BY started_at DESC",
+        (active_before,),
     ).fetchall()
     user_streams = {user["id"]: [] for user in users}
     for session in active_sessions:
@@ -212,6 +223,30 @@ def index():
         server_url=request.url_root.rstrip("/"), user_bouquets=user_bouquets,
         user_streams=user_streams,
     )
+
+
+@bp.get("/users/active-streams")
+@login_required
+def active_streams_status():
+    db = get_db()
+    active_before = (datetime.now(timezone.utc) - timedelta(minutes=2)).isoformat()
+    db.execute("DELETE FROM media_user_stream_session WHERE last_seen_at < ?", (active_before,))
+    rows = db.execute(
+        """SELECT user_id, ip_address, media_type, media_title, started_at
+           FROM media_user_stream_session
+           WHERE last_seen_at >= ?
+           ORDER BY started_at DESC""",
+        (active_before,),
+    ).fetchall()
+    db.commit()
+    grouped = {}
+    for row in rows:
+        stream = dict(row)
+        stream["isp_name"] = _lookup_isp(stream["ip_address"] or "") if stream["ip_address"] else ""
+        grouped.setdefault(str(stream["user_id"]), []).append(stream)
+    response = jsonify(grouped)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @bp.post("/users/<int:user_id>/rotate-token")
@@ -446,29 +481,53 @@ def _reserve_stream_slot(user, media_type, media_id, media_title):
     db = get_db()
     session_id = secrets.token_urlsafe(24)
     now = datetime.now(timezone.utc).replace(microsecond=0)
-    stale_before = (now - timedelta(hours=12)).isoformat()
+    stale_before = (now - timedelta(minutes=2)).isoformat()
     db.execute("BEGIN IMMEDIATE")
-    db.execute("DELETE FROM media_user_stream_session WHERE started_at < ?", (stale_before,))
+    db.execute("DELETE FROM media_user_stream_session WHERE last_seen_at < ?", (stale_before,))
     active = db.execute(
-        "SELECT COUNT(*) AS count FROM media_user_stream_session WHERE user_id = ?",
-        (user["id"],),
+        "SELECT COUNT(*) AS count FROM media_user_stream_session WHERE user_id = ? AND last_seen_at >= ?",
+        (user["id"], stale_before),
     ).fetchone()["count"]
     if active >= max(1, int(user["max_connections"] or 1)):
         db.rollback()
         abort(429, description="Kullanıcının eşzamanlı bağlantı sınırına ulaşıldı.")
     ip_address = _client_ip()
     db.execute(
-        "INSERT INTO media_user_stream_session (id, user_id, started_at, ip_address, media_type, media_id, media_title) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (session_id, user["id"], now.isoformat(), ip_address, media_type, media_id, media_title[:300]),
+        """INSERT INTO media_user_stream_session
+           (id, user_id, started_at, last_seen_at, ip_address, media_type, media_id, media_title)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        (session_id, user["id"], now.isoformat(), now.isoformat(), ip_address, media_type, media_id, media_title[:300]),
     )
     db.commit()
     return session_id
 
 
-def _release_stream_slot(session_id):
-    db = get_db()
-    db.execute("DELETE FROM media_user_stream_session WHERE id = ?", (session_id,))
-    db.commit()
+def _track_stream_activity(app, session_id, iterable):
+    last_update = time.monotonic()
+    try:
+        for chunk in iterable:
+            now = time.monotonic()
+            if now - last_update >= 15:
+                with app.app_context():
+                    db = get_db()
+                    db.execute(
+                        "UPDATE media_user_stream_session SET last_seen_at = ? WHERE id = ?",
+                        (datetime.now(timezone.utc).isoformat(), session_id),
+                    )
+                    db.commit()
+                last_update = now
+            yield chunk
+    finally:
+        close = getattr(iterable, "close", None)
+        if close:
+            close()
+
+
+def _release_stream_slot(app, session_id):
+    with app.app_context():
+        db = get_db()
+        db.execute("DELETE FROM media_user_stream_session WHERE id = ?", (session_id,))
+        db.commit()
 
 
 def _stream_file_for_authorized_user(user, media_type, media_id, extension=None):
@@ -512,8 +571,10 @@ def _stream_file_for_authorized_user(user, media_type, media_id, extension=None)
         )
     session_id = _reserve_stream_slot(user, media_type, media_id, media_title)
     mimetype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    app = current_app._get_current_object()
     response = send_file(path, mimetype=mimetype, conditional=True, as_attachment=False)
-    response.call_on_close(lambda: _release_stream_slot(session_id))
+    response.response = _track_stream_activity(app, session_id, response.response)
+    response.call_on_close(lambda: _release_stream_slot(app, session_id))
     response.headers["Cache-Control"] = "private, no-store"
     return response
 
