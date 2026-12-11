@@ -1,5 +1,6 @@
 import calendar
 import re
+import secrets
 from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, flash, redirect, render_template, request, url_for
@@ -265,28 +266,30 @@ def create_user():
             found = db.execute(f"SELECT id FROM bouquet WHERE id IN ({marks})", bouquet_ids).fetchall()
             if len(found) != len(bouquet_ids):
                 raise ValueError("Seçilen bouquet bulunamadı.")
-        package_id, package_assigned_at, expires_at = _package_assignment(
-            db, request.form.get("package_id", "").strip()
-        )
+        raw_package_id = request.form.get("package_id", "").strip()
+        if not raw_package_id:
+            raise ValueError("Kullanıcı oluşturmak için bir paket seçin.")
+        package_id, package_assigned_at, expires_at = _package_assignment(db, raw_package_id)
+        m3u_token = secrets.token_urlsafe(32)
         cursor = db.execute(
             """INSERT INTO media_user
-               (name, username, notes, package_id, package_assigned_at, expires_at)
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            (name, username, notes, package_id, package_assigned_at, expires_at),
+               (name, username, notes, package_id, package_assigned_at, expires_at, m3u_token)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (name, username, notes, package_id, package_assigned_at, expires_at, m3u_token),
         )
         db.executemany(
             "INSERT INTO media_user_bouquet (user_id, bouquet_id) VALUES (?, ?)",
             [(cursor.lastrowid, value) for value in bouquet_ids],
         )
         db.commit()
-        flash(f"“{name}” kullanıcısı oluşturuldu ve bouquet ataması kaydedildi.", "success")
+        flash(f"“{name}” kullanıcısı oluşturuldu. Paket süresi başlatıldı ve M3U bağlantısı hazır.", "success")
     except ValueError as error:
         db.rollback()
         flash(str(error), "error")
     except Exception:
         db.rollback()
         flash("Bu kullanıcı kodu kullanımda veya kayıt sırasında hata oluştu.", "error")
-    return redirect(url_for("bouquets.index") + "#users")
+    return redirect(url_for("customers.index"))
 
 
 @bp.post("/users/<int:user_id>/edit")
@@ -338,7 +341,7 @@ def edit_user(user_id):
     except Exception:
         db.rollback()
         flash("Atamalar kaydedilirken hata oluştu.", "error")
-    return redirect(url_for("bouquets.index") + "#users")
+    return redirect(url_for("customers.index"))
 
 
 @bp.post("/users/<int:user_id>/delete")
@@ -348,4 +351,4 @@ def delete_user(user_id):
     db.execute("DELETE FROM media_user WHERE id = ?", (user_id,))
     db.commit()
     flash("Kullanıcı profili silindi.", "success")
-    return redirect(url_for("bouquets.index") + "#users")
+    return redirect(url_for("customers.index"))
