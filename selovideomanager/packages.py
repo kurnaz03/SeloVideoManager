@@ -66,10 +66,11 @@ def _form_values():
         raise ValueError("Paket adı 1–80 karakter olmalıdır.")
     if len(description) > 500:
         raise ValueError("Açıklama en fazla 500 karakter olabilir.")
-    if not 1 <= duration_value <= 1200:
-        raise ValueError("Paket süresi 1 ile 1200 arasında olmalıdır.")
     if duration_unit not in {"day", "month", "year"}:
         raise ValueError("Süre birimini gün, ay veya yıl olarak seçin.")
+    maximum = 100 if duration_unit == "year" else 1200
+    if not 1 <= duration_value <= maximum:
+        raise ValueError(f"Bu süre birimi için değer 1 ile {maximum} arasında olmalıdır.")
     return name, description, duration_value, duration_unit
 
 
