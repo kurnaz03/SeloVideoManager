@@ -408,10 +408,10 @@ def _register_media_file(app, row, path):
         db.commit()
 
 
-def _register_series_episode(row, path):
+def _register_series_episode(app, row, path):
     if row["target_type"] != "series" or not row["series_id"] or not row["season_id"]:
         return
-    with current_app.app_context():
+    with app.app_context():
         db = get_db()
         target = db.execute(
             """SELECT se.id, s.id AS series_id
@@ -434,7 +434,7 @@ def _register_series_episode(row, path):
             from .series import _probe_episode_file
             technical = _probe_episode_file(resolved)
         except Exception as error:
-            current_app.logger.warning(
+            app.logger.warning(
                 "Could not read technical metadata for downloaded episode %s: %s",
                 resolved, error,
             )
@@ -494,7 +494,17 @@ def _run_job(app, row):
             downloaded_bytes=0,
         )
 
-        if row["source_type"] == "direct":
+        existing_files = [
+            candidate for candidate in target_dir.glob(f"* [job{job_id}].*")
+            if candidate.is_file()
+            and candidate.stat().st_size > 0
+            and ".part" not in candidate.name
+            and not candidate.name.endswith(".ytdl")
+        ]
+        if len(existing_files) == 1:
+            # A prior download may have completed before catalog registration failed.
+            destination = existing_files[0]
+        elif row["source_type"] == "direct":
             destination = _download_direct(app, row, target_dir)
         else:
             output_template = str(target_dir / f"%(title).180B [%(id)s] [job{job_id}].%(ext)s")
@@ -576,7 +586,7 @@ def _run_job(app, row):
             destination = Path(result_path)
 
         _register_media_file(app, row, destination)
-        _register_series_episode(row, destination)
+        _register_series_episode(app, row, destination)
         _update(
             app, job_id, status="completed", progress=100, file_path=str(destination),
             error="", process_pid=None, worker_active=0, speed="", eta_seconds=0,
