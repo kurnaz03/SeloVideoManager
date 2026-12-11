@@ -4,6 +4,8 @@
 import fcntl
 import json
 import os
+import platform
+import hashlib
 import re
 import shutil
 import signal
@@ -12,6 +14,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import zipfile
 from pathlib import Path, PurePosixPath
 from urllib.request import Request, urlopen
 
@@ -162,34 +165,81 @@ def atomic_write(path, content):
 
 
 def install_deno(project_dir):
-    """Install Deno in the app-owned directory so yt-dlp can run YouTube EJS."""
+    """Install verified official Deno in the app-owned directory without unzip."""
     destination = project_dir / ".local" / "bin" / "deno"
     if destination.is_file() and os.access(destination, os.X_OK):
-        return destination
+        try:
+            current = subprocess.run(
+                [str(destination), "--version"], stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, text=True, timeout=10,
+            )
+            match = re.search(r"^deno (\d+)\.(\d+)", current.stdout, re.M)
+            if current.returncode == 0 and match and tuple(map(int, match.groups())) >= (2, 3):
+                return destination
+        except (OSError, subprocess.SubprocessError):
+            pass
 
-    request = Request(
-        "https://deno.land/install.sh",
-        headers={"User-Agent": "SeloVideoManager-Updater"},
-    )
-    with urlopen(request, timeout=30) as response:
-        script = response.read(512 * 1024 + 1)
-    if not script or len(script) > 512 * 1024:
-        raise RuntimeError("Deno kurulum betiği alınamadı.")
+    machine = platform.machine().lower()
+    target = {
+        "x86_64": "x86_64-unknown-linux-gnu",
+        "amd64": "x86_64-unknown-linux-gnu",
+        "aarch64": "aarch64-unknown-linux-gnu",
+        "arm64": "aarch64-unknown-linux-gnu",
+    }.get(machine)
+    if not target:
+        raise RuntimeError(f"Bu sunucu mimarisinde Deno kurulumu desteklenmiyor: {machine}")
 
-    environment = os.environ.copy()
-    environment["DENO_INSTALL"] = str(project_dir / ".local")
-    result = subprocess.run(
-        ["sh", "-s"],
-        input=script,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        timeout=300,
-        env=environment,
-    )
-    if result.returncode or not destination.is_file():
-        details = result.stdout.decode("utf-8", errors="replace")[-1200:]
-        raise RuntimeError("Deno JavaScript çalışma zamanı kurulamadı. " + details)
-    destination.chmod(0o750)
+    archive_url = f"https://github.com/denoland/deno/releases/latest/download/deno-{target}.zip"
+    checksum_url = archive_url + ".sha256sum"
+    headers = {"User-Agent": "SeloVideoManager-Updater"}
+    with urlopen(Request(checksum_url, headers=headers), timeout=30) as response:
+        checksum_text = response.read(4096).decode("ascii", errors="replace")
+    checksum_match = re.search(r"\b([0-9a-fA-F]{64})\b", checksum_text)
+    if not checksum_match:
+        raise RuntimeError("Deno SHA-256 doğrulama bilgisi alınamadı.")
+
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="selo-deno-") as temp_name:
+        temp_dir = Path(temp_name)
+        archive_path = temp_dir / "deno.zip"
+        digest = hashlib.sha256()
+        total = 0
+        with urlopen(Request(archive_url, headers=headers), timeout=60) as response, archive_path.open("wb") as output:
+            while True:
+                chunk = response.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > 100 * 1024 * 1024:
+                    raise RuntimeError("Deno paketi beklenen boyut sınırını aştı.")
+                digest.update(chunk)
+                output.write(chunk)
+        if total == 0 or digest.hexdigest().lower() != checksum_match.group(1).lower():
+            raise RuntimeError("Deno paketinin SHA-256 doğrulaması başarısız.")
+
+        binary_tmp = temp_dir / "deno"
+        try:
+            with zipfile.ZipFile(archive_path) as bundle:
+                info = bundle.getinfo("deno")
+                if not info.file_size or info.file_size > 200 * 1024 * 1024:
+                    raise RuntimeError("Deno çalıştırılabilir dosyasının boyutu geçersiz.")
+                with bundle.open(info) as source, binary_tmp.open("wb") as output:
+                    shutil.copyfileobj(source, output)
+        except (KeyError, zipfile.BadZipFile) as error:
+            raise RuntimeError("Deno arşivinde beklenen çalıştırılabilir dosya bulunamadı.") from error
+
+        binary_tmp.chmod(0o750)
+        result = subprocess.run(
+            [str(binary_tmp), "--version"], stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True, timeout=20,
+        )
+        match = re.search(r"^deno (\d+)\.(\d+)", result.stdout, re.M)
+        if result.returncode or not match or tuple(map(int, match.groups())) < (2, 3):
+            raise RuntimeError("İndirilen Deno sürümü yt-dlp için uygun değil.")
+        installed_tmp = destination.with_name("deno.install-tmp")
+        shutil.copy2(binary_tmp, installed_tmp)
+        installed_tmp.chmod(0o750)
+        os.replace(installed_tmp, destination)
     return destination
 
 def main():
