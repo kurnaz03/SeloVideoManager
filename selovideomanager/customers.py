@@ -1,6 +1,10 @@
 import io
+import ipaddress
+import json
 import mimetypes
 import secrets
+import urllib.parse
+import urllib.request
 from datetime import datetime, timedelta, timezone
 import base64
 import hashlib
@@ -39,7 +43,20 @@ def init_db(app):
             """CREATE TABLE IF NOT EXISTS media_user_stream_session (
                 id TEXT PRIMARY KEY,
                 user_id INTEGER NOT NULL REFERENCES media_user(id) ON DELETE CASCADE,
-                started_at TEXT NOT NULL
+                started_at TEXT NOT NULL,
+                ip_address TEXT,
+                media_type TEXT,
+                media_id INTEGER,
+                media_title TEXT
+            )"""
+        )
+        session_columns = {row["name"] for row in db.execute("PRAGMA table_info(media_user_stream_session)").fetchall()}
+        for name, declaration in (("ip_address", "TEXT"), ("media_type", "TEXT"), ("media_id", "INTEGER"), ("media_title", "TEXT")):
+            if name not in session_columns:
+                db.execute(f"ALTER TABLE media_user_stream_session ADD COLUMN {name} {declaration}")
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS media_user_isp_cache (
+                ip_address TEXT PRIMARY KEY, isp_name TEXT NOT NULL DEFAULT '', checked_at TEXT NOT NULL
             )"""
         )
         users = db.execute("SELECT id FROM media_user WHERE m3u_token IS NULL OR m3u_token = ''").fetchall()
@@ -89,6 +106,61 @@ def _user_query():
     return rows
 
 
+def _client_ip():
+    remote = request.remote_addr or ""
+    candidate = request.headers.get("X-Real-IP", "").strip() or remote
+    try:
+        remote_ip = ipaddress.ip_address(remote)
+        if remote_ip.is_loopback or remote_ip.is_private:
+            forwarded = request.headers.get("X-Forwarded-For", "").split(",")
+            if forwarded and forwarded[-1].strip():
+                candidate = forwarded[-1].strip()
+        return str(ipaddress.ip_address(candidate))
+    except ValueError:
+        return ""
+
+
+def _lookup_isp(ip_address):
+    try:
+        parsed = ipaddress.ip_address(ip_address)
+    except ValueError:
+        return ""
+    if not parsed.is_global:
+        return ""
+    db = get_db()
+    now = datetime.now(timezone.utc)
+    cache_key = hashlib.sha256(str(parsed).encode("ascii")).hexdigest()
+    cached = db.execute(
+        "SELECT isp_name, checked_at FROM media_user_isp_cache WHERE ip_address = ?", (cache_key,)
+    ).fetchone()
+    if cached:
+        try:
+            checked = datetime.fromisoformat(cached["checked_at"])
+            ttl = timedelta(days=30) if cached["isp_name"] else timedelta(minutes=15)
+            if now - checked < ttl:
+                return cached["isp_name"]
+        except ValueError:
+            pass
+    isp_name = ""
+    try:
+        url = f"https://ipwho.is/{urllib.parse.quote(str(parsed), safe=':')}?fields=success,connection"
+        req = urllib.request.Request(url, headers={"User-Agent": "SeloVideoManager/1.8.2"})
+        with urllib.request.urlopen(req, timeout=2.5) as response:
+            payload = json.loads(response.read(65536).decode("utf-8"))
+        connection = payload.get("connection") or {}
+        if payload.get("success") is True:
+            isp_name = str(connection.get("isp") or "")[:160]
+    except (OSError, ValueError, json.JSONDecodeError):
+        pass
+    db.execute(
+        "INSERT INTO media_user_isp_cache (ip_address, isp_name, checked_at) VALUES (?, ?, ?) "
+        "ON CONFLICT(ip_address) DO UPDATE SET isp_name = excluded.isp_name, checked_at = excluded.checked_at",
+        (cache_key, isp_name, now.isoformat()),
+    )
+    db.commit()
+    return isp_name
+
+
 @bp.get("/users")
 @login_required
 def index():
@@ -123,10 +195,22 @@ def index():
         }
         for user in users
     }
+    stale_before = (datetime.now(timezone.utc) - timedelta(hours=12)).isoformat()
+    active_sessions = db.execute(
+        "SELECT user_id, ip_address, media_type, media_title, started_at FROM media_user_stream_session WHERE started_at >= ? ORDER BY started_at DESC",
+        (stale_before,),
+    ).fetchall()
+    user_streams = {user["id"]: [] for user in users}
+    for session in active_sessions:
+        if session["user_id"] in user_streams:
+            stream = dict(session)
+            stream["isp_name"] = _lookup_isp(stream["ip_address"] or "") if stream["ip_address"] else ""
+            user_streams[session["user_id"]].append(stream)
     return render_template(
         "users.html", users=users, packages=packages, bouquets=bouquets,
         links=links, passwords=passwords, xtream_ready=xtream_ready,
         server_url=request.url_root.rstrip("/"), user_bouquets=user_bouquets,
+        user_streams=user_streams,
     )
 
 
@@ -336,7 +420,7 @@ def xtream_playlist():
     return _playlist_response(user, "xtream", password=password)
 
 
-def _reserve_stream_slot(user):
+def _reserve_stream_slot(user, media_type, media_id, media_title):
     db = get_db()
     session_id = secrets.token_urlsafe(24)
     now = datetime.now(timezone.utc).replace(microsecond=0)
@@ -350,9 +434,10 @@ def _reserve_stream_slot(user):
     if active >= max(1, int(user["max_connections"] or 1)):
         db.rollback()
         abort(429, description="Kullanıcının eşzamanlı bağlantı sınırına ulaşıldı.")
+    ip_address = _client_ip()
     db.execute(
-        "INSERT INTO media_user_stream_session (id, user_id, started_at) VALUES (?, ?, ?)",
-        (session_id, user["id"], now.isoformat()),
+        "INSERT INTO media_user_stream_session (id, user_id, started_at, ip_address, media_type, media_id, media_title) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (session_id, user["id"], now.isoformat(), ip_address, media_type, media_id, media_title[:300]),
     )
     db.commit()
     return session_id
@@ -373,7 +458,7 @@ def _stream_file_for_authorized_user(user, media_type, media_id):
         ids = sorted(movie_categories)
         marks = ",".join("?" for _ in ids)
         row = db.execute(
-            f"""SELECT relative_path, title FROM movie
+            f"""SELECT relative_path, title, release_year FROM movie
                 WHERE id = ? AND present = 1 AND category_id IN ({marks})""",
             (media_id, *ids),
         ).fetchone()
@@ -383,15 +468,24 @@ def _stream_file_for_authorized_user(user, media_type, media_id):
         ids = sorted(series_categories)
         marks = ",".join("?" for _ in ids)
         row = db.execute(
-            f"""SELECT ep.relative_path, ep.name
-                FROM series_episode ep JOIN tv_series s ON s.id = ep.series_id
+            f"""SELECT ep.relative_path, ep.name, s.name AS series_name, ss.season_number, ep.episode_number
+                FROM series_episode ep
+                JOIN tv_series s ON s.id = ep.series_id
+                JOIN series_season ss ON ss.id = ep.season_id
                 WHERE ep.id = ? AND s.category_id IN ({marks})""",
             (media_id, *ids),
         ).fetchone()
     if not row:
         abort(404)
     path = _checked_media_path(row["relative_path"])
-    session_id = _reserve_stream_slot(user)
+    if media_type == "movie":
+        media_title = row["title"] + (f" ({row['release_year']})" if row["release_year"] else "")
+    else:
+        media_title = (
+            f"{row['series_name']} - S{int(row['season_number']):02d}"
+            f"E{int(row['episode_number']):02d} - {row['name']}"
+        )
+    session_id = _reserve_stream_slot(user, media_type, media_id, media_title)
     mimetype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
     response = send_file(path, mimetype=mimetype, conditional=True, as_attachment=False)
     response.call_on_close(lambda: _release_stream_slot(session_id))
