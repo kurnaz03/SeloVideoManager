@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}Kullanıcılar · SeloVideoManager{% endblock %}
+{% block content %}
+<header class="page-intro">
+  <div><h1>Kullanıcılar</h1><p>Kullanıcı profili oluştur, paket ata ve kişiye özel M3U listesini indir.</p></div>
+</header>
+
+<section class="card settings-card">
+  <div class="section-heading"><div><h2>Yeni kullanıcı</h2><p class="muted">Kullanıcıya bir paket atandığında M3U listesi yalnızca o paketin bouquet içeriklerini gösterir.</p></div></div>
+  {% if packages|selectattr('active')|list %}
+  <form method="post" action="{{ url_for('bouquets.create_user') }}" class="settings-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="customer-fields">
+      <div><label for="customer-name">Ad / etiket</label><input id="customer-name" name="name" maxlength="100" placeholder="Örn. Ahmet Yılmaz" required></div>
+      <div><label for="customer-username">Kullanıcı kodu</label><input id="customer-username" name="username" maxlength="32" pattern="[A-Za-z0-9_.-]{3,32}" placeholder="ahmet01" required></div>
+      <div><label for="customer-package">Paket</label><select id="customer-package" name="package_id" required><option value="">Paket seçin</option>{% for package in packages %}{% if package.active %}<option value="{{ package.id }}">{{ package.name }} · {{ package.duration_value }} {{ {'day':'gün','month':'ay','year':'yıl'}[package.duration_unit] }}</option>{% endif %}{% endfor %}</select></div>
+    </div>
+    <label for="customer-notes">Not</label><input id="customer-notes" name="notes" maxlength="500" placeholder="İsteğe bağlı">
+    <fieldset class="customer-bouquets">
+      <legend>Pakete ek olarak doğrudan atanacak bouquetler (isteğe bağlı)</legend>
+      {% for bouquet in bouquets %}<label><input type="checkbox" name="bouquet_ids" value="{{ bouquet.id }}"> <span>{{ bouquet.name }}</span></label>{% else %}<p class="muted">Doğrudan bouquet ataması yok.</p>{% endfor %}
+    </fieldset>
+    <button type="submit">Kullanıcı oluştur ve M3U bağlantısı hazırla</button>
+  </form>
+  {% else %}
+    <p class="muted">Kullanıcı oluşturmadan önce en az bir aktif paket ve paketin içinde bouquet oluştur.</p>
+    <div class="customer-actions"><a class="button button-primary" href="{{ url_for('packages.index') }}">Paketlere git</a><a class="button button-secondary" href="{{ url_for('bouquets.index') }}">Bouquetlere git</a></div>
+  {% endif %}
+</section>
+
+<section class="customer-list-section">
+  <div class="section-heading"><div><h2>Kullanıcı listesi</h2><p class="muted">{{ users|length }} kullanıcı</p></div></div>
+  {% if users %}
+    <div class="customer-list">
+    {% for user in users %}
+      <article class="card customer-card" id="user-{{ user.id }}">
+        <div class="customer-summary">
+          <div><h3>{{ user.name }}</h3><p class="muted">@{{ user.username }} · {{ user.package_name or 'Paket atanmadı' }}</p></div>
+          <span class="tag {{ 'success' if user.active and user.m3u_enabled else '' }}">{{ 'Aktif' if user.active and user.m3u_enabled else 'Kapalı' }}</span>
+        </div>
+        <div class="customer-expiry"><span>Başlangıç</span><strong>{{ user.package_assigned_at or '—' }}</strong><span>Bitiş</span><strong>{{ user.expires_at or '—' }}</strong><span>Bouquet</span><strong>{{ user.package_bouquet_count + user.extra_bouquet_count }}</strong></div>
+        <div class="customer-m3u">
+          {% if user.active and user.m3u_enabled and (not user.package_id or user.package_active) %}
+            <a class="button button-primary" href="{{ links[user.id] }}">M3U dosyasını indir</a>
+            <label for="m3u-link-{{ user.id }}">Kişiye özel M3U bağlantısı</label>
+            <input id="m3u-link-{{ user.id }}" value="{{ links[user.id] }}" readonly onclick="this.select()">
+          {% else %}<p class="muted">M3U erişimi kapalı. Kullanıcıyı ve atanmış paketi kontrol et.</p>{% endif %}
+        </div>
+        <details class="customer-edit">
+          <summary>Kullanıcıyı ve paket atamasını düzenle</summary>
+          <form method="post" action="{{ url_for('bouquets.edit_user', user_id=user.id) }}" class="settings-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label for="edit-name-{{ user.id }}">Ad / etiket</label><input id="edit-name-{{ user.id }}" name="name" maxlength="100" value="{{ user.name }}" required>
+            <label for="edit-notes-{{ user.id }}">Not</label><input id="edit-notes-{{ user.id }}" name="notes" maxlength="500" value="{{ user.notes }}">
+            <label for="edit-package-{{ user.id }}">Paket</label>
+            <select id="edit-package-{{ user.id }}" name="package_id"><option value="">Paket yok</option>{% for package in packages %}<option value="{{ package.id }}" {% if package.id == user.package_id %}selected{% endif %}>{{ package.name }} · {{ package.duration_value }} {{ {'day':'gün','month':'ay','year':'yıl'}[package.duration_unit] }}{% if not package.active %} · Pasif{% endif %}</option>{% endfor %}</select>
+            <p class="muted">Paket değişince süre bugünden başlar ve bitiş tarihi hesaplanır. Aynı paketi korursan mevcut bitiş tarihi değişmez.</p>
+            <fieldset class="customer-bouquets"><legend>Ek bouquet atamaları</legend>{% for bouquet in bouquets %}<label><input type="checkbox" name="bouquet_ids" value="{{ bouquet.id }}" {% if bouquet.id in user_bouquets[user.id] %}checked{% endif %}> <span>{{ bouquet.name }}</span></label>{% else %}<p class="muted">Bouquet yok.</p>{% endfor %}</fieldset>
+            <label class="customer-active"><input type="checkbox" name="active" value="1" {% if user.active %}checked{% endif %}> <span>Kullanıcı aktif</span></label>
+            <button type="submit">Kullanıcıyı kaydet</button>
+          </form>
+          <div class="customer-actions">
+            <form method="post" action="{{ url_for('customers.rotate_token', user_id=user.id) }}" onsubmit="return confirm('Yeni M3U anahtarı üretilecek; mevcut M3U bağlantısı çalışmayı bırakacak. Devam edilsin mi?');">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button-secondary" type="submit">M3U bağlantısını yenile</button>
+            </form>
+            <form method="post" action="{{ url_for('bouquets.delete_user', user_id=user.id) }}" onsubmit="return confirm('“{{ user.name }}” profili ve M3U erişimi silinsin mi?');">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button-secondary" type="submit">Kullanıcıyı sil</button>
+            </form>
+          </div>
+        </details>
+      </article>
+    {% endfor %}
+    </div>
+  {% else %}
+    <div class="card category-empty"><span aria-hidden="true">♙</span><h3>Henüz kullanıcı yok</h3><p>İlk kullanıcıyı yukarıdaki formdan oluştur.</p></div>
+  {% endif %}
+</section>
+
+<style>
+.customer-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}.customer-fields>div{display:grid;gap:.45rem}.customer-bouquets{margin:1rem 0;border:1px solid var(--border,#d8e0e9);border-radius:12px;padding:.9rem 1rem;display:flex;flex-wrap:wrap;gap:.65rem 1rem}.customer-bouquets legend{font-weight:700;padding:0 .35rem}.customer-bouquets label,.customer-active{display:flex;align-items:center;gap:.5rem;font-weight:400}.customer-bouquets input,.customer-active input{width:auto;margin:0}.customer-list-section{margin:1.5rem 0}.customer-list{display:grid;gap:1rem}.customer-card{padding:1.25rem}.customer-summary{display:flex;justify-content:space-between;align-items:flex-start;gap:1rem}.customer-summary h3{margin:0}.customer-summary p{margin:.35rem 0}.customer-expiry{display:grid;grid-template-columns:auto 1fr auto 1fr auto 1fr;gap:.5rem 1rem;margin:1rem 0;padding:.85rem;background:var(--surface-soft,#f5f8fb);border-radius:10px}.customer-expiry span{color:var(--muted,#667085)}.customer-m3u{display:grid;gap:.5rem}.customer-m3u .button{justify-self:start}.customer-m3u label{font-size:.9rem}.customer-edit{margin-top:1rem;border-top:1px solid var(--border,#d8e0e9);padding-top:.85rem}.customer-edit summary{font-weight:700;cursor:pointer}.customer-edit form{margin-top:1rem}.customer-actions{display:flex;gap:.75rem;flex-wrap:wrap;margin-top:.75rem}.customer-actions form{margin:0}@media(max-width:720px){.customer-fields{grid-template-columns:1fr}.customer-expiry{grid-template-columns:auto 1fr}}
+</style>
+{% endblock %}
