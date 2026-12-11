@@ -84,64 +84,9 @@
 </section>
 
 <section class="card settings-card" id="users">
-  <div class="section-heading"><div><h2>Kullanıcı profilleri</h2><p class="muted">Bouquet atamalarını kullanıcı bazında yönet. M3U erişim bilgileri sonraki aşamada eklenecek.</p></div></div>
-  {% if bouquets %}
-  <form method="post" action="{{ url_for('bouquets.create_user') }}" class="settings-form">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <div class="bouquet-user-fields">
-      <div><label for="user-name">Ad / etiket</label><input id="user-name" name="name" maxlength="100" placeholder="Örn. Ahmet Yılmaz" required></div>
-      <div><label for="user-code">Kullanıcı kodu</label><input id="user-code" name="username" maxlength="32" pattern="[A-Za-z0-9_.-]{3,32}" placeholder="ahmet01" required></div>
-      <div><label for="user-notes">Not</label><input id="user-notes" name="notes" maxlength="500" placeholder="İsteğe bağlı"></div>
-    </div>
-    <label for="user-package">Üyelik paketi</label>
-    <select id="user-package" name="package_id">
-      <option value="">Paket atama (isteğe bağlı)</option>
-      {% for package in packages %}{% if package.active %}<option value="{{ package.id }}">{{ package.name }} · {{ package.duration_value }} {{ {'day':'gün','month':'ay','year':'yıl'}[package.duration_unit] }}</option>{% endif %}{% endfor %}
-    </select>
-    <fieldset class="bouquet-choice">
-      <legend>Ek bouquet atamaları (isteğe bağlı)</legend>
-      {% for bouquet in bouquets %}
-        <label><input type="checkbox" name="bouquet_ids" value="{{ bouquet.id }}"> <span>{{ bouquet.name }}</span></label>
-      {% endfor %}
-    </fieldset>
-    <button type="submit">Kullanıcı profili oluştur</button>
-  </form>
-  {% else %}
-    <p class="muted">Önce en az bir bouquet oluştur; ardından kullanıcıya atayabilirsin.</p>
-  {% endif %}
-
-  <div class="bouquet-user-list">
-    <h3>Tanımlı kullanıcılar <span class="muted">{{ users|length }}</span></h3>
-    {% for user in users %}
-      <details class="bouquet-user-row">
-        <summary><span>{{ user.name }}</span><span class="muted">@{{ user.username }} · {{ user.package_name or 'Paket atanmadı' }} · Bitiş: {{ user.expires_at or '—' }} · {{ 'Aktif' if user.active else 'Pasif' }}</span></summary>
-        <form method="post" action="{{ url_for('bouquets.edit_user', user_id=user.id) }}" class="settings-form">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <label for="user-name-{{ user.id }}">Ad / etiket</label>
-          <input id="user-name-{{ user.id }}" name="name" maxlength="100" value="{{ user.name }}" required>
-          <label for="user-notes-{{ user.id }}">Not</label>
-          <input id="user-notes-{{ user.id }}" name="notes" maxlength="500" value="{{ user.notes }}">
-          <label for="user-package-{{ user.id }}">Üyelik paketi</label>
-          <select id="user-package-{{ user.id }}" name="package_id">
-            <option value="">Paket yok</option>
-            {% for package in packages %}<option value="{{ package.id }}" {% if package.id == user.package_id %}selected{% endif %}>{{ package.name }} · {{ package.duration_value }} {{ {'day':'gün','month':'ay','year':'yıl'}[package.duration_unit] }}{% if not package.active %} · Pasif{% endif %}</option>{% endfor %}
-          </select>
-          <p class="muted">Paket değişince süresi bugünden başlar ve bitiş tarihi hesaplanır. Aynı paketi korursan mevcut bitiş tarihi değişmez.</p>
-          <fieldset class="bouquet-choice">
-            <legend>Bouquet atamaları</legend>
-            {% for bouquet in bouquets %}
-              <label><input type="checkbox" name="bouquet_ids" value="{{ bouquet.id }}" {% if bouquet.id in user_selected[user.id] %}checked{% endif %}> <span>{{ bouquet.name }}</span></label>
-            {% else %}<p class="muted">Önce bouquet oluştur.</p>{% endfor %}
-          </fieldset>
-          <label class="bouquet-active"><input type="checkbox" name="active" value="1" {% if user.active %}checked{% endif %}> <span>Kullanıcı aktif</span></label>
-          <div class="top-actions"><button type="submit">Atamaları kaydet</button></div>
-        </form>
-        <form method="post" action="{{ url_for('bouquets.delete_user', user_id=user.id) }}" onsubmit="return confirm('“{{ user.name }}” kullanıcı profili silinsin mi?');">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button class="button-secondary" type="submit">Kullanıcı profilini sil</button>
-        </form>
-      </details>
-    {% else %}<p class="muted">Henüz kullanıcı profili oluşturulmadı.</p>{% endfor %}
+  <div class="section-heading">
+    <div><h2>Kullanıcı yönetimi</h2><p class="muted">Kullanıcı profilleri, paket süreleri ve kişiye özel M3U indirme bağlantıları ayrı sayfadan yönetilir.</p></div>
+    <a class="button button-primary" href="{{ url_for('customers.index') }}">Kullanıcıları yönet</a>
   </div>
 </section>
 
