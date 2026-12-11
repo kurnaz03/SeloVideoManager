@@ -1,10 +1,14 @@
 import io
 import mimetypes
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+import base64
+import hashlib
 from pathlib import Path
 
-from flask import Blueprint, abort, flash, redirect, render_template, request, send_file, url_for
+from cryptography.fernet import Fernet, InvalidToken
+from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, send_file, url_for
+from werkzeug.security import check_password_hash
 from flask_login import login_required
 
 from . import get_db
@@ -22,11 +26,21 @@ def init_db(app):
         for name, declaration in (
             ("m3u_token", "TEXT"),
             ("m3u_enabled", "INTEGER NOT NULL DEFAULT 1"),
+            ("password_hash", "TEXT"),
+            ("password_encrypted", "TEXT"),
+            ("max_connections", "INTEGER NOT NULL DEFAULT 1"),
         ):
             if name not in columns:
                 db.execute(f"ALTER TABLE media_user ADD COLUMN {name} {declaration}")
         db.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_media_user_m3u_token ON media_user(m3u_token) WHERE m3u_token IS NOT NULL"
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS media_user_stream_session (
+                id TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES media_user(id) ON DELETE CASCADE,
+                started_at TEXT NOT NULL
+            )"""
         )
         users = db.execute("SELECT id FROM media_user WHERE m3u_token IS NULL OR m3u_token = ''").fetchall()
         for user in users:
@@ -41,8 +55,23 @@ def new_token():
     return secrets.token_urlsafe(32)
 
 
-def _token_url(token):
-    return url_for("customers.playlist", token=token, _external=True)
+def _password_cipher():
+    secret = str(current_app.config["SECRET_KEY"]).encode("utf-8")
+    key = base64.urlsafe_b64encode(hashlib.sha256(secret).digest())
+    return Fernet(key)
+
+
+def encrypt_password(password):
+    return _password_cipher().encrypt(password.encode("utf-8")).decode("ascii")
+
+
+def decrypt_password(value):
+    if not value:
+        return None
+    try:
+        return _password_cipher().decrypt(value.encode("ascii")).decode("utf-8")
+    except (InvalidToken, ValueError, UnicodeDecodeError):
+        return None
 
 
 def _user_query():
@@ -50,6 +79,7 @@ def _user_query():
     rows = db.execute(
         """SELECT u.id, u.name, u.username, u.notes, u.active, u.package_id,
                   u.package_assigned_at, u.expires_at, u.m3u_token, u.m3u_enabled,
+                  u.password_encrypted, u.max_connections,
                   p.name AS package_name, p.duration_value, p.duration_unit, p.active AS package_active,
                   (SELECT COUNT(*) FROM media_user_bouquet ub WHERE ub.user_id = u.id) AS extra_bouquet_count,
                   (SELECT COUNT(*) FROM service_package_bouquet pb WHERE pb.package_id = u.package_id) AS package_bouquet_count
@@ -70,7 +100,19 @@ def index():
         "SELECT id, name FROM bouquet ORDER BY name COLLATE NOCASE"
     ).fetchall()
     users = _user_query()
-    links = {user["id"]: _token_url(user["m3u_token"]) for user in users}
+    links = {}
+    xtream_ready = {}
+    for user in users:
+        password = decrypt_password(user["password_encrypted"])
+        xtream_ready[user["id"]] = bool(password)
+        links[user["id"]] = (
+            url_for(
+                "customers.xtream_playlist", username=user["username"], password=password,
+                type="m3u_plus", output="ts", _external=True,
+            ) if password else url_for(
+                "customers.playlist", token=user["m3u_token"], _external=True
+            )
+        )
     user_bouquets = {
         user["id"]: {
             row["bouquet_id"] for row in db.execute(
@@ -81,7 +123,7 @@ def index():
     }
     return render_template(
         "users.html", users=users, packages=packages, bouquets=bouquets,
-        links=links, user_bouquets=user_bouquets,
+        links=links, xtream_ready=xtream_ready, user_bouquets=user_bouquets,
     )
 
 
@@ -101,14 +143,7 @@ def rotate_token(user_id):
     return redirect(url_for("customers.index") + f"#user-{user_id}")
 
 
-def _active_user(token):
-    db = get_db()
-    user = db.execute(
-        """SELECT u.*, p.active AS package_active
-           FROM media_user u LEFT JOIN service_package p ON p.id = u.package_id
-           WHERE u.m3u_token = ? AND u.m3u_enabled = 1 AND u.active = 1""",
-        (token,),
-    ).fetchone()
+def _user_is_active(user):
     if not user:
         return None
     if user["package_id"] is not None and not user["package_active"]:
@@ -124,6 +159,31 @@ def _active_user(token):
         except ValueError:
             return None
     return user
+
+
+def _active_user(token):
+    db = get_db()
+    user = db.execute(
+        """SELECT u.*, p.active AS package_active
+           FROM media_user u LEFT JOIN service_package p ON p.id = u.package_id
+           WHERE u.m3u_token = ? AND u.m3u_enabled = 1 AND u.active = 1""",
+        (token,),
+    ).fetchone()
+    return _user_is_active(user)
+
+
+def _active_xtream_user(username, password):
+    if not username or not password:
+        return None
+    user = get_db().execute(
+        """SELECT u.*, p.active AS package_active
+           FROM media_user u LEFT JOIN service_package p ON p.id = u.package_id
+           WHERE u.username = ? COLLATE NOCASE AND u.m3u_enabled = 1 AND u.active = 1""",
+        (username,),
+    ).fetchone()
+    if not user or not user["password_hash"] or not check_password_hash(user["password_hash"], password):
+        return None
+    return _user_is_active(user)
 
 
 def _allowed_categories(user):
@@ -180,11 +240,7 @@ def _checked_media_path(relative_path):
     return path
 
 
-@bp.get("/playlist/<token>.m3u")
-def playlist(token):
-    user = _active_user(token)
-    if not user:
-        abort(404)
+def _playlist_response(user, auth_mode, token=None, password=None):
     movie_categories, series_categories = _allowed_categories(user)
     db = get_db()
     entries = []
@@ -223,19 +279,30 @@ def playlist(token):
             title = item["title"]
             if item["release_year"]:
                 title = f"{title} ({item['release_year']})"
-            media_url = url_for(
-                "customers.movie_stream", token=token, movie_id=item["id"], _external=True
-            )
-            group = _clean_tag(item["category_name"])
+            if auth_mode == "xtream":
+                media_url = url_for(
+                    "customers.xtream_movie_stream", username=user["username"],
+                    password=password, movie_id=item["id"], _external=True,
+                )
+            else:
+                media_url = url_for(
+                    "customers.movie_stream", token=token, movie_id=item["id"], _external=True
+                )
         else:
             title = (
                 f"{item['series_name']} - S{int(item['season_number']):02d}"
                 f"E{int(item['episode_number']):02d} - {item['name']}"
             )
-            media_url = url_for(
-                "customers.episode_stream", token=token, episode_id=item["id"], _external=True
-            )
-            group = _clean_tag(item["category_name"])
+            if auth_mode == "xtream":
+                media_url = url_for(
+                    "customers.xtream_episode_stream", username=user["username"],
+                    password=password, episode_id=item["id"], _external=True,
+                )
+            else:
+                media_url = url_for(
+                    "customers.episode_stream", token=token, episode_id=item["id"], _external=True
+                )
+        group = _clean_tag(item["category_name"])
         lines.append(f'#EXTINF:-1 group-title="{group}",{_clean_tag(title)}')
         lines.append(media_url)
     response = send_file(
@@ -248,10 +315,53 @@ def playlist(token):
     return response
 
 
-def _stream_file_for_user(token, media_type, media_id):
+@bp.get("/playlist/<token>.m3u")
+def playlist(token):
     user = _active_user(token)
     if not user:
         abort(404)
+    return _playlist_response(user, "token", token=token)
+
+
+@bp.get("/get.php")
+def xtream_playlist():
+    username = request.args.get("username", "")
+    password = request.args.get("password", "")
+    user = _active_xtream_user(username, password)
+    if not user:
+        abort(404)
+    return _playlist_response(user, "xtream", password=password)
+
+
+def _reserve_stream_slot(user):
+    db = get_db()
+    session_id = secrets.token_urlsafe(24)
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    stale_before = (now - timedelta(hours=12)).isoformat()
+    db.execute("BEGIN IMMEDIATE")
+    db.execute("DELETE FROM media_user_stream_session WHERE started_at < ?", (stale_before,))
+    active = db.execute(
+        "SELECT COUNT(*) AS count FROM media_user_stream_session WHERE user_id = ?",
+        (user["id"],),
+    ).fetchone()["count"]
+    if active >= max(1, int(user["max_connections"] or 1)):
+        db.rollback()
+        abort(429, description="Kullanıcının eşzamanlı bağlantı sınırına ulaşıldı.")
+    db.execute(
+        "INSERT INTO media_user_stream_session (id, user_id, started_at) VALUES (?, ?, ?)",
+        (session_id, user["id"], now.isoformat()),
+    )
+    db.commit()
+    return session_id
+
+
+def _release_stream_slot(session_id):
+    db = get_db()
+    db.execute("DELETE FROM media_user_stream_session WHERE id = ?", (session_id,))
+    db.commit()
+
+
+def _stream_file_for_authorized_user(user, media_type, media_id):
     movie_categories, series_categories = _allowed_categories(user)
     db = get_db()
     if media_type == "movie":
@@ -278,17 +388,42 @@ def _stream_file_for_user(token, media_type, media_id):
     if not row:
         abort(404)
     path = _checked_media_path(row["relative_path"])
+    session_id = _reserve_stream_slot(user)
     mimetype = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
     response = send_file(path, mimetype=mimetype, conditional=True, as_attachment=False)
+    response.call_on_close(lambda: _release_stream_slot(session_id))
     response.headers["Cache-Control"] = "private, no-store"
     return response
 
 
+def _stream_file_for_token(token, media_type, media_id):
+    user = _active_user(token)
+    if not user:
+        abort(404)
+    return _stream_file_for_authorized_user(user, media_type, media_id)
+
+
 @bp.get("/playlist/<token>/movie/<int:movie_id>.mp4")
 def movie_stream(token, movie_id):
-    return _stream_file_for_user(token, "movie", movie_id)
+    return _stream_file_for_token(token, "movie", movie_id)
 
 
 @bp.get("/playlist/<token>/episode/<int:episode_id>.mp4")
 def episode_stream(token, episode_id):
-    return _stream_file_for_user(token, "episode", episode_id)
+    return _stream_file_for_token(token, "episode", episode_id)
+
+
+@bp.get("/movie/<username>/<password>/<int:movie_id>.mp4")
+def xtream_movie_stream(username, password, movie_id):
+    user = _active_xtream_user(username, password)
+    if not user:
+        abort(404)
+    return _stream_file_for_authorized_user(user, "movie", movie_id)
+
+
+@bp.get("/series/<username>/<password>/<int:episode_id>.mp4")
+def xtream_episode_stream(username, password, episode_id):
+    user = _active_xtream_user(username, password)
+    if not user:
+        abort(404)
+    return _stream_file_for_authorized_user(user, "episode", episode_id)
