@@ -145,6 +145,9 @@ def index():
                 ).fetchall()
             },
         }
+    packages = db.execute(
+        "SELECT id, name, duration_value, duration_unit, active FROM service_package ORDER BY name COLLATE NOCASE"
+    ).fetchall()
     users = db.execute(
         """SELECT u.id, u.name, u.username, u.notes, u.active, u.package_id,
                   u.package_assigned_at, u.expires_at, p.name AS package_name,
@@ -165,7 +168,7 @@ def index():
     return render_template(
         "bouquets.html", movie_categories=movie_categories,
         series_categories=series_categories, bouquets=bouquets,
-        selected=selected, users=users, user_selected=user_selected,
+        selected=selected, users=users, user_selected=user_selected, packages=packages,
     )
 
 
