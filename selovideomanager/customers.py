@@ -101,9 +101,11 @@ def index():
     ).fetchall()
     users = _user_query()
     links = {}
+    passwords = {}
     xtream_ready = {}
     for user in users:
         password = decrypt_password(user["password_encrypted"])
+        passwords[user["id"]] = password
         xtream_ready[user["id"]] = bool(password)
         links[user["id"]] = (
             url_for(
@@ -123,7 +125,8 @@ def index():
     }
     return render_template(
         "users.html", users=users, packages=packages, bouquets=bouquets,
-        links=links, xtream_ready=xtream_ready, user_bouquets=user_bouquets,
+        links=links, passwords=passwords, xtream_ready=xtream_ready,
+        server_url=request.url_root.rstrip("/"), user_bouquets=user_bouquets,
     )
 
 
