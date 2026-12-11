@@ -1,0 +1,289 @@
+import re
+
+from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask_login import login_required
+
+from . import get_db
+
+bp = Blueprint("bouquets", __name__)
+
+
+def init_db(app):
+    with app.app_context():
+        db = get_db()
+        db.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS bouquet (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                description TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS bouquet_movie_category (
+                bouquet_id INTEGER NOT NULL REFERENCES bouquet(id) ON DELETE CASCADE,
+                category_id INTEGER NOT NULL REFERENCES movie_category(id) ON DELETE CASCADE,
+                PRIMARY KEY (bouquet_id, category_id)
+            );
+            CREATE TABLE IF NOT EXISTS bouquet_series_category (
+                bouquet_id INTEGER NOT NULL REFERENCES bouquet(id) ON DELETE CASCADE,
+                category_id INTEGER NOT NULL REFERENCES series_category(id) ON DELETE CASCADE,
+                PRIMARY KEY (bouquet_id, category_id)
+            );
+            CREATE TABLE IF NOT EXISTS media_user (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                username TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                notes TEXT NOT NULL DEFAULT '',
+                active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS media_user_bouquet (
+                user_id INTEGER NOT NULL REFERENCES media_user(id) ON DELETE CASCADE,
+                bouquet_id INTEGER NOT NULL REFERENCES bouquet(id) ON DELETE CASCADE,
+                PRIMARY KEY (user_id, bouquet_id)
+            );
+            """
+        )
+        db.commit()
+
+
+def _selected_ids(field):
+    raw_values = request.form.getlist(field)
+    try:
+        values = {int(value) for value in raw_values}
+    except (TypeError, ValueError):
+        raise ValueError("Kategori veya bouquet seçimi geçersiz.")
+    return sorted(values)
+
+
+def _validate_categories(db, field, table):
+    values = _selected_ids(field)
+    if values:
+        marks = ",".join("?" for _ in values)
+        rows = db.execute(f"SELECT id FROM {table} WHERE id IN ({marks})", values).fetchall()
+        if len(rows) != len(values):
+            raise ValueError("Seçilen kategorilerden biri artık bulunamadı.")
+    return values
+
+
+def _save_categories(db, bouquet_id, movie_ids, series_ids):
+    db.execute("DELETE FROM bouquet_movie_category WHERE bouquet_id = ?", (bouquet_id,))
+    db.execute("DELETE FROM bouquet_series_category WHERE bouquet_id = ?", (bouquet_id,))
+    db.executemany(
+        "INSERT INTO bouquet_movie_category (bouquet_id, category_id) VALUES (?, ?)",
+        [(bouquet_id, value) for value in movie_ids],
+    )
+    db.executemany(
+        "INSERT INTO bouquet_series_category (bouquet_id, category_id) VALUES (?, ?)",
+        [(bouquet_id, value) for value in series_ids],
+    )
+
+
+@bp.get("/bouquets")
+@login_required
+def index():
+    db = get_db()
+    movie_categories = db.execute(
+        "SELECT id, name FROM movie_category ORDER BY name COLLATE NOCASE"
+    ).fetchall()
+    series_categories = db.execute(
+        "SELECT id, name FROM series_category ORDER BY name COLLATE NOCASE"
+    ).fetchall()
+    bouquets = db.execute(
+        """SELECT b.*,
+                  (SELECT COUNT(*) FROM bouquet_movie_category x WHERE x.bouquet_id = b.id) AS movie_count,
+                  (SELECT COUNT(*) FROM bouquet_series_category x WHERE x.bouquet_id = b.id) AS series_count,
+                  (SELECT GROUP_CONCAT(c.name, ', ') FROM bouquet_movie_category x
+                   JOIN movie_category c ON c.id = x.category_id WHERE x.bouquet_id = b.id) AS movie_names,
+                  (SELECT GROUP_CONCAT(c.name, ', ') FROM bouquet_series_category x
+                   JOIN series_category c ON c.id = x.category_id WHERE x.bouquet_id = b.id) AS series_names
+           FROM bouquet b ORDER BY b.name COLLATE NOCASE"""
+    ).fetchall()
+    selected = {}
+    for item in bouquets:
+        selected[item["id"]] = {
+            "movie_ids": {
+                row["category_id"] for row in db.execute(
+                    "SELECT category_id FROM bouquet_movie_category WHERE bouquet_id = ?", (item["id"],)
+                ).fetchall()
+            },
+            "series_ids": {
+                row["category_id"] for row in db.execute(
+                    "SELECT category_id FROM bouquet_series_category WHERE bouquet_id = ?", (item["id"],)
+                ).fetchall()
+            },
+        }
+    users = db.execute(
+        """SELECT u.id, u.name, u.username, u.active,
+                  GROUP_CONCAT(b.name, ', ') AS bouquet_names
+           FROM media_user u LEFT JOIN media_user_bouquet ub ON ub.user_id = u.id
+           LEFT JOIN bouquet b ON b.id = ub.bouquet_id
+           GROUP BY u.id ORDER BY u.name COLLATE NOCASE"""
+    ).fetchall()
+    return render_template(
+        "bouquets.html", movie_categories=movie_categories,
+        series_categories=series_categories, bouquets=bouquets,
+        selected=selected, users=users,
+    )
+
+
+@bp.post("/bouquets")
+@login_required
+def create():
+    db = get_db()
+    name = request.form.get("name", "").strip()
+    description = request.form.get("description", "").strip()
+    try:
+        if not name or len(name) > 80:
+            raise ValueError("Bouquet adı 1–80 karakter olmalıdır.")
+        if len(description) > 500:
+            raise ValueError("Açıklama en fazla 500 karakter olabilir.")
+        movie_ids = _validate_categories(db, "movie_category_ids", "movie_category")
+        series_ids = _validate_categories(db, "series_category_ids", "series_category")
+        cursor = db.execute(
+            "INSERT INTO bouquet (name, description) VALUES (?, ?)", (name, description)
+        )
+        _save_categories(db, cursor.lastrowid, movie_ids, series_ids)
+        db.commit()
+        flash(f"“{name}” bouquet'i oluşturuldu.", "success")
+    except ValueError as error:
+        db.rollback()
+        flash(str(error), "error")
+    except Exception:
+        db.rollback()
+        flash("Bu adla bir bouquet zaten var veya kayıt sırasında hata oluştu.", "error")
+    return redirect(url_for("bouquets.index"))
+
+
+@bp.post("/bouquets/<int:bouquet_id>/edit")
+@login_required
+def edit(bouquet_id):
+    db = get_db()
+    name = request.form.get("name", "").strip()
+    description = request.form.get("description", "").strip()
+    try:
+        if not name or len(name) > 80:
+            raise ValueError("Bouquet adı 1–80 karakter olmalıdır.")
+        if len(description) > 500:
+            raise ValueError("Açıklama en fazla 500 karakter olabilir.")
+        movie_ids = _validate_categories(db, "movie_category_ids", "movie_category")
+        series_ids = _validate_categories(db, "series_category_ids", "series_category")
+        changed = db.execute(
+            "UPDATE bouquet SET name = ?, description = ? WHERE id = ?",
+            (name, description, bouquet_id),
+        ).rowcount
+        if not changed:
+            raise ValueError("Bouquet bulunamadı.")
+        _save_categories(db, bouquet_id, movie_ids, series_ids)
+        db.commit()
+        flash("Bouquet güncellendi.", "success")
+    except ValueError as error:
+        db.rollback()
+        flash(str(error), "error")
+    except Exception:
+        db.rollback()
+        flash("Bouquet adı kullanımda veya kayıt sırasında hata oluştu.", "error")
+    return redirect(url_for("bouquets.index"))
+
+
+@bp.post("/bouquets/<int:bouquet_id>/delete")
+@login_required
+def delete(bouquet_id):
+    db = get_db()
+    bouquet = db.execute("SELECT name FROM bouquet WHERE id = ?", (bouquet_id,)).fetchone()
+    if not bouquet:
+        flash("Bouquet bulunamadı.", "error")
+    else:
+        db.execute("DELETE FROM bouquet WHERE id = ?", (bouquet_id,))
+        db.commit()
+        flash(f"“{bouquet['name']}” bouquet'i silindi.", "success")
+    return redirect(url_for("bouquets.index"))
+
+
+@bp.post("/users")
+@login_required
+def create_user():
+    db = get_db()
+    name = request.form.get("name", "").strip()
+    username = request.form.get("username", "").strip()
+    notes = request.form.get("notes", "").strip()
+    try:
+        if not name or len(name) > 100:
+            raise ValueError("Kullanıcı adı/etiketi 1–100 karakter olmalıdır.")
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{3,32}", username):
+            raise ValueError("Kullanıcı kodu 3–32 karakter olmalı; harf, rakam, nokta, tire ve alt çizgi kullanın.")
+        if len(notes) > 500:
+            raise ValueError("Not en fazla 500 karakter olabilir.")
+        bouquet_ids = _selected_ids("bouquet_ids")
+        if bouquet_ids:
+            marks = ",".join("?" for _ in bouquet_ids)
+            found = db.execute(f"SELECT id FROM bouquet WHERE id IN ({marks})", bouquet_ids).fetchall()
+            if len(found) != len(bouquet_ids):
+                raise ValueError("Seçilen bouquet bulunamadı.")
+        cursor = db.execute(
+            "INSERT INTO media_user (name, username, notes) VALUES (?, ?, ?)",
+            (name, username, notes),
+        )
+        db.executemany(
+            "INSERT INTO media_user_bouquet (user_id, bouquet_id) VALUES (?, ?)",
+            [(cursor.lastrowid, value) for value in bouquet_ids],
+        )
+        db.commit()
+        flash(f"“{name}” kullanıcısı oluşturuldu ve bouquet ataması kaydedildi.", "success")
+    except ValueError as error:
+        db.rollback()
+        flash(str(error), "error")
+    except Exception:
+        db.rollback()
+        flash("Bu kullanıcı kodu kullanımda veya kayıt sırasında hata oluştu.", "error")
+    return redirect(url_for("bouquets.index") + "#users")
+
+
+@bp.post("/users/<int:user_id>/edit")
+@login_required
+def edit_user(user_id):
+    db = get_db()
+    name = request.form.get("name", "").strip()
+    notes = request.form.get("notes", "").strip()
+    active = 1 if request.form.get("active") == "1" else 0
+    try:
+        if not name or len(name) > 100:
+            raise ValueError("Kullanıcı adı/etiketi 1–100 karakter olmalıdır.")
+        if len(notes) > 500:
+            raise ValueError("Not en fazla 500 karakter olabilir.")
+        bouquet_ids = _selected_ids("bouquet_ids")
+        if bouquet_ids:
+            marks = ",".join("?" for _ in bouquet_ids)
+            found = db.execute(f"SELECT id FROM bouquet WHERE id IN ({marks})", bouquet_ids).fetchall()
+            if len(found) != len(bouquet_ids):
+                raise ValueError("Seçilen bouquet bulunamadı.")
+        changed = db.execute(
+            "UPDATE media_user SET name = ?, notes = ?, active = ? WHERE id = ?",
+            (name, notes, active, user_id),
+        ).rowcount
+        if not changed:
+            raise ValueError("Kullanıcı bulunamadı.")
+        db.execute("DELETE FROM media_user_bouquet WHERE user_id = ?", (user_id,))
+        db.executemany(
+            "INSERT INTO media_user_bouquet (user_id, bouquet_id) VALUES (?, ?)",
+            [(user_id, value) for value in bouquet_ids],
+        )
+        db.commit()
+        flash("Kullanıcı ve bouquet atamaları güncellendi.", "success")
+    except ValueError as error:
+        db.rollback()
+        flash(str(error), "error")
+    except Exception:
+        db.rollback()
+        flash("Atamalar kaydedilirken hata oluştu.", "error")
+    return redirect(url_for("bouquets.index") + "#users")
+
+
+@bp.post("/users/<int:user_id>/delete")
+@login_required
+def delete_user(user_id):
+    db = get_db()
+    db.execute("DELETE FROM media_user WHERE id = ?", (user_id,))
+    db.commit()
+    flash("Kullanıcı profili silindi.", "success")
+    return redirect(url_for("bouquets.index") + "#users")
