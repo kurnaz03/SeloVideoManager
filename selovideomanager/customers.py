@@ -48,19 +48,31 @@ def init_db(app):
                 ip_address TEXT,
                 media_type TEXT,
                 media_id INTEGER,
-                media_title TEXT
+                media_title TEXT,
+                client_key TEXT,
+                active_requests INTEGER NOT NULL DEFAULT 1
             )"""
         )
         session_columns = {row["name"] for row in db.execute("PRAGMA table_info(media_user_stream_session)").fetchall()}
         for name, declaration in (
             ("ip_address", "TEXT"), ("media_type", "TEXT"), ("media_id", "INTEGER"),
             ("media_title", "TEXT"), ("last_seen_at", "TEXT"),
+            ("client_key", "TEXT"), ("active_requests", "INTEGER NOT NULL DEFAULT 1"),
         ):
             if name not in session_columns:
                 db.execute(f"ALTER TABLE media_user_stream_session ADD COLUMN {name} {declaration}")
         db.execute(
             "UPDATE media_user_stream_session SET last_seen_at = started_at "
             "WHERE last_seen_at IS NULL OR trim(last_seen_at) = ''"
+        )
+        # Old per-request rows cannot be safely mapped to a device slot; discard those legacy live records.
+        db.execute(
+            "DELETE FROM media_user_stream_session WHERE client_key IS NULL OR trim(client_key) = ''"
+        )
+        db.execute(
+            """CREATE UNIQUE INDEX IF NOT EXISTS idx_media_user_stream_client
+               ON media_user_stream_session(user_id, client_key)
+               WHERE client_key IS NOT NULL"""
         )
         db.execute(
             """CREATE TABLE IF NOT EXISTS media_user_isp_cache (
@@ -479,24 +491,53 @@ def xtream_playlist():
 
 def _reserve_stream_slot(user, media_type, media_id, media_title):
     db = get_db()
-    session_id = secrets.token_urlsafe(24)
     now = datetime.now(timezone.utc).replace(microsecond=0)
+    now_text = now.isoformat()
     stale_before = (now - timedelta(minutes=2)).isoformat()
+    ip_address = _client_ip()
+    user_agent = request.headers.get("User-Agent", "").strip()[:500]
+    client_key = hashlib.sha256(
+        f"{user['id']}\n{ip_address}\n{user_agent}".encode("utf-8")
+    ).hexdigest()
+
     db.execute("BEGIN IMMEDIATE")
     db.execute("DELETE FROM media_user_stream_session WHERE last_seen_at < ?", (stale_before,))
+    existing = db.execute(
+        """SELECT id, media_type, media_id, started_at
+           FROM media_user_stream_session
+           WHERE user_id = ? AND client_key = ?""",
+        (user["id"], client_key),
+    ).fetchone()
+    if existing:
+        media_changed = existing["media_type"] != media_type or existing["media_id"] != media_id
+        started_at = now_text if media_changed else existing["started_at"]
+        db.execute(
+            """UPDATE media_user_stream_session
+               SET last_seen_at = ?, started_at = ?, ip_address = ?, media_type = ?,
+                   media_id = ?, media_title = ?, active_requests = active_requests + 1
+               WHERE id = ?""",
+            (now_text, started_at, ip_address, media_type, media_id, media_title[:300], existing["id"]),
+        )
+        db.commit()
+        return existing["id"]
+
     active = db.execute(
-        "SELECT COUNT(*) AS count FROM media_user_stream_session WHERE user_id = ? AND last_seen_at >= ?",
-        (user["id"], stale_before),
+        "SELECT COUNT(*) AS count FROM media_user_stream_session WHERE user_id = ?",
+        (user["id"],),
     ).fetchone()["count"]
     if active >= max(1, int(user["max_connections"] or 1)):
         db.rollback()
         abort(429, description="Kullanıcının eşzamanlı bağlantı sınırına ulaşıldı.")
-    ip_address = _client_ip()
+    session_id = secrets.token_urlsafe(24)
     db.execute(
         """INSERT INTO media_user_stream_session
-           (id, user_id, started_at, last_seen_at, ip_address, media_type, media_id, media_title)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-        (session_id, user["id"], now.isoformat(), now.isoformat(), ip_address, media_type, media_id, media_title[:300]),
+           (id, user_id, started_at, last_seen_at, ip_address, media_type, media_id,
+            media_title, client_key, active_requests)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
+        (
+            session_id, user["id"], now_text, now_text, ip_address, media_type,
+            media_id, media_title[:300], client_key,
+        ),
     )
     db.commit()
     return session_id
@@ -526,7 +567,17 @@ def _track_stream_activity(app, session_id, iterable):
 def _release_stream_slot(app, session_id):
     with app.app_context():
         db = get_db()
-        db.execute("DELETE FROM media_user_stream_session WHERE id = ?", (session_id,))
+        db.execute(
+            """UPDATE media_user_stream_session
+               SET active_requests = MAX(active_requests - 1, 0),
+                   last_seen_at = ?
+               WHERE id = ?""",
+            (datetime.now(timezone.utc).isoformat(), session_id),
+        )
+        db.execute(
+            "DELETE FROM media_user_stream_session WHERE id = ? AND active_requests <= 0",
+            (session_id,),
+        )
         db.commit()
 
 
