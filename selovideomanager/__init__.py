@@ -179,6 +179,7 @@ def create_app(test_config=None):
     from .downloader import bp as downloader_bp, ensure_worker as ensure_downloader_worker, init_db as init_downloads_db
     from .youtube_session import bp as youtube_session_bp
     from .bouquets import bp as bouquets_bp, init_db as init_bouquets_db
+    from .packages import bp as packages_bp, init_db as init_packages_db
 
     app.register_blueprint(bp)
     app.register_blueprint(movies_bp)
@@ -186,6 +187,7 @@ def create_app(test_config=None):
     app.register_blueprint(downloader_bp)
     app.register_blueprint(youtube_session_bp)
     app.register_blueprint(bouquets_bp)
+    app.register_blueprint(packages_bp)
 
     @app.teardown_appcontext
     def close_db(_error=None):
@@ -195,6 +197,7 @@ def create_app(test_config=None):
 
     init_downloads_db(app)
     init_bouquets_db(app)
+    init_packages_db(app)
     if not app.testing:
         ensure_downloader_worker(app)
 
