@@ -295,6 +295,12 @@
           : job.file_name || job.url);
         const target = (job.target_type === "series" ? "Dizi" : "Film") +
           (hierarchy ? " · " + hierarchy : "");
+        const workerName = job.worker_server_id != null
+          ? (job.worker_server_name || "Denge sunucusu")
+          : "Ana sunucu";
+        const workerBadge = ["queued", "downloading", "paused", "cancelling"].includes(job.status)
+          ? '<span class="download-job-badge">Sunucu: ' + escapeHtml(workerName) + '</span>'
+          : "";
         const percent = Math.max(0, Math.min(100, Number(job.progress) || 0));
         const active = job.status === "downloading" || job.status === "paused";
         const metrics = active
@@ -314,7 +320,7 @@
           '<div class="download-job-badges"><span class="download-job-badge">' + source + '</span>' +
           (job.source_type === "youtube" ? '<span class="download-job-badge">' +
             escapeHtml(qualityLabels[job.quality] || job.quality) + '</span>' : '') +
-          '</div></div><span class="download-job-status" data-status="' + escapeHtml(job.status) + '">' +
+          workerBadge + '</div></div><span class="download-job-status" data-status="' + escapeHtml(job.status) + '">' +
           escapeHtml(labels[job.status] || job.status) + '</span></div>' +
           '<div class="download-job-progress"><progress max="100" value="' + percent + '"></progress>' +
           '<small>' + (job.status === "pending_confirmation" ? "Onay bekliyor" : percent.toFixed(1) + "%") +
