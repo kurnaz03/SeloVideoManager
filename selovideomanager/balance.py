@@ -460,6 +460,7 @@ def server_agent_update(server_id):
         return render_template(
             "balance_agent_update.html",
             server_name=row["name"],
+            server_id=server_id,
             app_version=current_app.config["APP_VERSION"],
         )
     if len(password) > 4096:
