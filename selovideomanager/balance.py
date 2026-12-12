@@ -55,7 +55,9 @@ def _number(data, key, minimum=None, maximum=None, integer=False):
 
 
 def _render_install(server_id, name, token):
-    panel_url = request.url_root.rstrip("/")
+    forwarded_proto = request.headers.get("X-Forwarded-Proto", "").split(",", 1)[0].strip().lower()
+    forwarded_host = request.headers.get("X-Forwarded-Host", request.host).split(",", 1)[0].strip()
+    panel_url = "https://" + forwarded_host if forwarded_proto == "https" else request.url_root.rstrip("/")
     if not panel_url.startswith("https://"):
         flash("Denge sunucusu ajanı için önce panelde HTTPS kurulumunu tamamlayın.", "error")
         return redirect(url_for("main.servers", _anchor="balance-servers"))
@@ -120,6 +122,30 @@ def server_save():
     )
     db.commit()
     return _render_install(cursor.lastrowid, name, token)
+
+
+@bp.post("/servers/balance/<int:server_id>/setup")
+@login_required
+def server_setup(server_id):
+    db = get_db()
+    row = db.execute(
+        "SELECT id, name, agent_token_hash FROM balance_server WHERE id = ?",
+        (server_id,),
+    ).fetchone()
+    if not row:
+        flash("Sunucu bulunamadı.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+    if row["agent_token_hash"]:
+        flash("Bu sunucu daha önce eşleştirilmiş. Ajanı yeniden kurmadan önce mevcut kurulumu kaldırın.", "info")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+    token = secrets.token_urlsafe(36)
+    expires = (datetime.now(timezone.utc) + timedelta(minutes=20)).strftime("%Y-%m-%d %H:%M:%S")
+    db.execute(
+        "UPDATE balance_server SET enrollment_token_hash = ?, enrollment_expires_at = ? WHERE id = ?",
+        (_token_hash(token), expires, server_id),
+    )
+    db.commit()
+    return _render_install(server_id, row["name"], token)
 
 
 @bp.post("/servers/balance/<int:server_id>/check")
