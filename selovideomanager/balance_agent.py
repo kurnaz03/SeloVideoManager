@@ -4,6 +4,7 @@
 import json
 import os
 import platform
+import signal
 import re
 import shutil
 import socket
@@ -22,8 +23,8 @@ PROGRESS_RE = re.compile(r"\[download\]\s+([0-9.]+)%")
 SPEED_RE = re.compile(r"\bat\s+([0-9.]+\s*[KMGTP]?i?B/s)\s+ETA\s+([0-9:]+)", re.I)
 QUALITY_FORMATS = {
     "best": "bv*[vcodec^=avc1]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a]",
-    "1080": "bv*[vcodec^=avc1][width=1920][height=1080]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][width=1920][height=1080]/bv*[vcodec^=avc1][width<=1920][height<=1080]+ba[acodec^=mp4a][width<=1920][height<=1080]",
-    "720": "bv*[vcodec^=avc1][width=1280][height=720]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][width=1280][height=720]/bv*[vcodec^=avc1][width<=1280][height<=720]+ba[acodec^=mp4a][width<=1280][height<=720]",
+    "1080": "bv*[vcodec^=avc1][width=1920][height=1080]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][width=1920][height=1080]/bv*[vcodec^=avc1][width<=1920][height<=1080]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][width<=1920][height<=1080]",
+    "720": "bv*[vcodec^=avc1][width=1280][height=720]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][width=1280][height=720]/bv*[vcodec^=avc1][width<=1280][height<=720]+ba[acodec^=mp4a]",
     "480": "bv*[vcodec^=avc1][width<=854][height<=480]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][width<=854][height<=480]",
 }
 ACTIVE = {"job_id": None, "lock": threading.Lock()}
@@ -161,6 +162,57 @@ def _eta_seconds(value):
     return None
 
 
+class AgentCancelled(Exception):
+    pass
+
+
+def _monitor_control(job_id, process, stop_event, state):
+    paused = False
+    while not stop_event.wait(2):
+        try:
+            control = api_request(f"/api/balance/agent/jobs/{job_id}/control", timeout=10)
+        except Exception:
+            continue
+        if not control.get("active") or control.get("cancel_requested") or control.get("status") in {"cancelling", "cancelled", "reassigned"}:
+            state["cancelled"] = True
+            if process.poll() is None:
+                try:
+                    if paused:
+                        os.killpg(process.pid, signal.SIGCONT)
+                    os.killpg(process.pid, signal.SIGTERM)
+                    process.wait(timeout=5)
+                except Exception:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except OSError:
+                        pass
+            return
+        should_pause = control.get("pause_requested") or control.get("status") == "paused"
+        if should_pause and not paused and process.poll() is None:
+            try:
+                os.killpg(process.pid, signal.SIGSTOP)
+                paused = True
+            except OSError:
+                pass
+        elif not should_pause and paused and process.poll() is None:
+            try:
+                os.killpg(process.pid, signal.SIGCONT)
+                paused = False
+            except OSError:
+                pass
+
+
+def _wait_for_upload_control(job_id):
+    while True:
+        control = api_request(f"/api/balance/agent/jobs/{job_id}/control", timeout=10)
+        if not control.get("active") or control.get("cancel_requested") or control.get("status") in {"cancelling", "cancelled", "reassigned"}:
+            raise AgentCancelled("İndirme kullanıcı tarafından iptal edildi.")
+        if control.get("pause_requested") or control.get("status") == "paused":
+            time.sleep(2)
+            continue
+        return
+
+
 def _download(job, job_dir):
     quality = job.get("quality", "best")
     format_value = QUALITY_FORMATS.get(quality)
@@ -181,7 +233,15 @@ def _download(job, job_dir):
     process = subprocess.Popen(
         command, cwd=job_dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         text=True, encoding="utf-8", errors="replace", bufsize=1,
+        start_new_session=True,
     )
+    stop_event = threading.Event()
+    monitor_state = {"cancelled": False}
+    monitor = threading.Thread(
+        target=_monitor_control, args=(job_id, process, stop_event, monitor_state),
+        name=f"selo-agent-control-{job_id}", daemon=True,
+    )
+    monitor.start()
     result_path = ""
     last_report = 0.0
     report_lines = []
@@ -209,6 +269,10 @@ def _download(job, job_dir):
         if candidate.startswith(str(job_dir) + os.sep) and Path(candidate).is_file():
             result_path = candidate
     code = process.wait()
+    stop_event.set()
+    monitor.join(timeout=3)
+    if monitor_state["cancelled"]:
+        raise AgentCancelled("İndirme kullanıcı tarafından iptal edildi.")
     if code != 0 or not result_path or not Path(result_path).is_file():
         safe_lines = [re.sub(r"https?://\S+", "[URL gizlendi]", item) for item in report_lines[-8:]]
         raise RuntimeError("İndirme başarısız oldu. " + " | ".join(safe_lines)[:1200])
@@ -222,6 +286,7 @@ def _upload(job_id, path):
     offset = 0
     with path.open("rb") as source:
         while True:
+            _wait_for_upload_control(job_id)
             chunk = source.read(CHUNK_SIZE)
             if not chunk:
                 break
@@ -243,6 +308,7 @@ def _upload(job_id, path):
                 )
             except Exception:
                 pass
+    _wait_for_upload_control(job_id)
     api_request(
         f"/api/balance/agent/jobs/{job_id}/finish",
         payload={"size": total, "filename": path.name},
@@ -259,6 +325,11 @@ def process_job(job):
     try:
         path = _download(job, job_dir)
         _upload(job_id, path)
+    except AgentCancelled:
+        try:
+            api_request(f"/api/balance/agent/jobs/{job_id}/cancelled", payload={}, timeout=15)
+        except Exception as report_error:
+            print(f"Could not report job cancellation: {report_error}", file=sys.stderr, flush=True)
     except Exception as error:
         try:
             api_request(
@@ -268,7 +339,6 @@ def process_job(job):
             )
         except Exception as report_error:
             print(f"Could not report job failure: {report_error}", file=sys.stderr, flush=True)
-        raise
     finally:
         with ACTIVE["lock"]:
             ACTIVE["job_id"] = None
