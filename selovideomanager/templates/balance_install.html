@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Denge sunucusu kurulumu · SeloVideoManager{% endblock %}
+{% block content %}
+<header class="top">
+  <div>
+    <h1>Denge sunucusu kurulumu</h1>
+    <span class="tag">{{ server_name }} · tek kullanımlık eşleştirme</span>
+  </div>
+  <div class="top-actions"><a class="button-link" href="{{ url_for('main.servers', _anchor='balance-servers') }}">Sunuculara dön</a></div>
+</header>
+
+<section class="card">
+  <h2>Kurulum komutu</h2>
+  <p class="muted">Bu komutu <strong>{{ server_name }}</strong> sunucusunda Debian 12 veya 13 üzerinde root yetkisiyle bir kez çalıştır. Komut {{ expires_minutes }} dakika geçerli ve tek kullanımlıktır.</p>
+  <pre class="command" style="white-space:pre-wrap;overflow-wrap:anywhere">{{ setup_command }}</pre>
+  <div class="notice info">Kurulum, ajanı systemd servisi olarak ekler; video indirmeleri için FFmpeg ve yt-dlp kurar. Ekran kartı algılanırsa Debian paketlerinden NVIDIA sürücüsünü veya AMD/Intel firmware ve VA-API paketlerini yüklemeyi dener. NVIDIA sürücüsü için güvenlik ve çekirdek uyumluluğu nedeniyle sunucuyu yeniden başlatman gerekebilir.</div>
+  <p class="muted">Kurulum sırasında ajan ana panelle HTTPS üzerinden eşleşir. Komutta geçici bir eşleştirme anahtarı var; bu komutu yalnızca kendi denge sunucunda kullan ve başkalarıyla paylaşma.</p>
+  <p class="muted">Ajan indirme işini alır ve tamamlanan dosyayı ana sunucunun medya klasörüne aktarır. Sunucular arasında dosya aktarımı ana sunucunun internet trafiğini kullanır.</p>
+</section>
+{% endblock %}
