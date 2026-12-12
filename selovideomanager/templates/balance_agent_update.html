@@ -9,10 +9,15 @@
   <div class="top-actions"><a class="button-link" href="{{ url_for('main.servers', _anchor='balance-servers') }}">Sunuculara dön</a></div>
 </header>
 <section class="card">
-  <h2>Güncelleme komutu</h2>
-  <p class="muted">Komutu <strong>{{ server_name }}</strong> sunucusunda Debian 12 veya 13 üzerinde root yetkisiyle çalıştır. Mevcut ajan dosyası yenilenir ve servis yeniden başlatılır.</p>
-  <pre class="command" style="white-space:pre-wrap;overflow-wrap:anywhere">{{ update_command }}</pre>
-  <div class="notice info">Ajan birkaç saniyeliğine yeniden başlar. Kayıtlı sunucu bağlantısı, medya dosyaları ve paneldeki sunucu kaydı korunur. Kurulum komutu GPU sürücülerini tekrar yüklemez.</div>
-  <p class="muted">Komut yalnızca resmi SeloVideoManager GitHub v{{ app_version }} sürümündeki ajan dosyasını indirir, Python sözdizimini kontrol eder ve servis sağlıklı şekilde açılmazsa önceki dosyayı geri yükler.</p>
+  <h2>Panel üzerinden güncelle</h2>
+  <p class="muted"><strong>{{ server_name }}</strong> sunucusuna panel, kayıtlı SSH adresini kullanarak bağlanır. SSH parolasını bir kez gir; parola yalnızca bu işlem belleğinde kullanılır ve veritabanına kaydedilmez.</p>
+  <form method="post" action="{{ url_for('balance.server_agent_update', server_id=request.view_args.server_id) }}" class="balance-form" style="grid-template-columns:minmax(220px,1fr) auto">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="field">SSH parolası
+      <input name="ssh_password" type="password" autocomplete="new-password" maxlength="4096" required autofocus>
+    </label>
+    <button class="balance-submit" type="submit">Panelden güncelle</button>
+  </form>
+  <div class="notice info">Panel resmi GitHub v{{ app_version }} ajan dosyasını sunucuya günceller ve servisi yeniden başlatır. Medya dosyaları ve sunucu eşleşmesi korunur; GPU sürücüleri yeniden kurulmaz. Güncelleme sırasında sunucuda aktif iş olmamalı.</div>
 </section>
 {% endblock %}
