@@ -11,7 +11,9 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.error import URLError
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
+import ipaddress
 
 from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, url_for
 from flask_login import UserMixin, current_user, login_required, login_user, logout_user
@@ -678,6 +680,163 @@ def _server_metrics():
     }
 
 
+
+def _normalize_balance_url(value):
+    value = value.strip()
+    if not value or len(value) > 255:
+        raise ValueError("Sunucu adresi 255 karakteri geçmemeli.")
+    try:
+        parsed = urlsplit(value)
+        if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
+            raise ValueError("Adres http:// veya https:// ile başlamalı.")
+        if parsed.username or parsed.password or parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
+            raise ValueError("Yalnızca sunucu adresi ve isteğe bağlı port girin; yol veya kullanıcı bilgisi eklemeyin.")
+        port = parsed.port
+        host = parsed.hostname
+        try:
+            address = ipaddress.ip_address(host)
+            display_host = f"[{host}]" if address.version == 6 else host
+        except ValueError:
+            display_host = host.encode("idna").decode("ascii").lower()
+        netloc = display_host + (f":{port}" if port else "")
+        return f"{parsed.scheme.lower()}://{netloc}"
+    except (UnicodeError, ValueError) as error:
+        if isinstance(error, ValueError) and str(error):
+            raise
+        raise ValueError("Sunucu adresi geçerli değil.") from error
+
+
+def _probe_balance_server(base_url):
+    checked_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    try:
+        probe = Request(
+            base_url.rstrip("/") + "/health",
+            headers={"Accept": "application/json", "User-Agent": "SeloVideoManager-ServerCheck"},
+        )
+        with urlopen(probe, timeout=4) as response:
+            payload = json.loads(response.read(16384).decode("utf-8"))
+        if payload.get("status") != "ok":
+            raise ValueError("Sunucu /health yanıtı geçerli değil.")
+        return {
+            "last_status": "online",
+            "last_version": str(payload.get("version") or "")[:32],
+            "last_error": "",
+            "last_checked_at": checked_at,
+        }
+    except (OSError, URLError, TimeoutError, ValueError, json.JSONDecodeError) as error:
+        detail = getattr(error, "reason", None) or str(error) or "Bağlantı kurulamadı."
+        return {
+            "last_status": "offline",
+            "last_version": "",
+            "last_error": str(detail)[:240],
+            "last_checked_at": checked_at,
+        }
+
+
+@bp.post("/servers/balance")
+@login_required
+def balance_server_save():
+    db = get_db()
+    server_id = request.form.get("server_id", "").strip()
+    name = request.form.get("name", "").strip()
+    try:
+        base_url = _normalize_balance_url(request.form.get("base_url", ""))
+    except ValueError as error:
+        flash(str(error), "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+
+    if not name or len(name) > 80:
+        flash("Sunucu adı 1–80 karakter arasında olmalı.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+
+    if server_id:
+        row = db.execute("SELECT id FROM balance_server WHERE id = ?", (server_id,)).fetchone()
+        if not row:
+            flash("Düzenlenecek sunucu bulunamadı.", "error")
+            return redirect(url_for("main.servers", _anchor="balance-servers"))
+        duplicate = db.execute(
+            "SELECT id FROM balance_server WHERE (name = ? OR base_url = ?) AND id != ?",
+            (name, base_url, server_id),
+        ).fetchone()
+        if duplicate:
+            flash("Bu isim veya adres başka bir sunucuda zaten kayıtlı.", "error")
+            return redirect(url_for("main.servers", _anchor="balance-servers"))
+        probe = _probe_balance_server(base_url)
+        db.execute(
+            """UPDATE balance_server
+               SET name = ?, base_url = ?, last_status = ?, last_version = ?,
+                   last_error = ?, last_checked_at = ?
+               WHERE id = ?""",
+            (name, base_url, probe["last_status"], probe["last_version"],
+             probe["last_error"], probe["last_checked_at"], server_id),
+        )
+        flash("Denge sunucusu güncellendi; bağlantı durumu yenilendi.", "success")
+    else:
+        duplicate = db.execute(
+            "SELECT id FROM balance_server WHERE name = ? OR base_url = ?",
+            (name, base_url),
+        ).fetchone()
+        if duplicate:
+            flash("Bu isim veya adres zaten kayıtlı.", "error")
+            return redirect(url_for("main.servers", _anchor="balance-servers"))
+        probe = _probe_balance_server(base_url)
+        db.execute(
+            """INSERT INTO balance_server
+               (name, base_url, last_status, last_version, last_error, last_checked_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (name, base_url, probe["last_status"], probe["last_version"],
+             probe["last_error"], probe["last_checked_at"]),
+        )
+        flash(
+            "Denge sunucusu eklendi." if probe["last_status"] == "online"
+            else "Sunucu kaydedildi; bağlantı kurulamadı. Adresi ve /health erişimini kontrol edin.",
+            "success" if probe["last_status"] == "online" else "info",
+        )
+    db.commit()
+    return redirect(url_for("main.servers", _anchor="balance-servers"))
+
+
+@bp.post("/servers/balance/<int:server_id>/check")
+@login_required
+def balance_server_check(server_id):
+    db = get_db()
+    row = db.execute(
+        "SELECT id, base_url FROM balance_server WHERE id = ?", (server_id,)
+    ).fetchone()
+    if not row:
+        flash("Kontrol edilecek sunucu bulunamadı.", "error")
+    else:
+        probe = _probe_balance_server(row["base_url"])
+        db.execute(
+            """UPDATE balance_server
+               SET last_status = ?, last_version = ?, last_error = ?, last_checked_at = ?
+               WHERE id = ?""",
+            (probe["last_status"], probe["last_version"], probe["last_error"],
+             probe["last_checked_at"], server_id),
+        )
+        db.commit()
+        flash(
+            "Sunucu çevrimiçi; bağlantı testi başarılı." if probe["last_status"] == "online"
+            else f"Sunucuya ulaşılamadı: {probe['last_error']}",
+            "success" if probe["last_status"] == "online" else "error",
+        )
+    return redirect(url_for("main.servers", _anchor="balance-servers"))
+
+
+@bp.post("/servers/balance/<int:server_id>/delete")
+@login_required
+def balance_server_delete(server_id):
+    db = get_db()
+    row = db.execute("SELECT id FROM balance_server WHERE id = ?", (server_id,)).fetchone()
+    if not row:
+        flash("Silinecek sunucu bulunamadı.", "error")
+    else:
+        db.execute("DELETE FROM balance_server WHERE id = ?", (server_id,))
+        db.commit()
+        flash("Denge sunucusu kayıtlardan silindi.", "success")
+    return redirect(url_for("main.servers", _anchor="balance-servers"))
+
+
 @bp.route("/servers", methods=["GET", "POST"])
 @login_required
 def servers():
@@ -715,11 +874,17 @@ def servers():
             return redirect(url_for("main.servers"))
 
     data_dir = Path(current_app.config["DATABASE_PATH"]).resolve().parent
+    balance_servers = get_db().execute(
+        "SELECT * FROM balance_server ORDER BY name COLLATE NOCASE, id"
+    ).fetchall()
+    balance_online_count = sum(server["last_status"] == "online" for server in balance_servers)
     install_command = "bash /opt/selovideomanager/selovideomanager/deploy/install_https_helper.sh"
     return render_template(
         "servers.html",
         version=current_app.config["APP_VERSION"],
         metrics=_server_metrics(),
+        balance_servers=balance_servers,
+        balance_online_count=balance_online_count,
         helper_ready=helper_ready,
         https_status=status,
         https_domain=current_domain,
