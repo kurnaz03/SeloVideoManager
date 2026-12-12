@@ -41,13 +41,90 @@ install -d -m 755 "$DATA_DIR"
 
 if [ "$GPU_KIND" = nvidia ]; then
   log "NVIDIA ekran kartı algılandı; resmî Debian nvidia-driver paketi kuruluyor"
-  for source in /etc/apt/sources.list /etc/apt/sources.list.d/*.list; do
-    [ -f "$source" ] || continue
-    if grep -Eq '^[[:space:]]*deb(-src)?[[:space:]].*(deb.debian.org|security.debian.org)' "$source"; then
-      [ -e "$source.selovideomanager-backup" ] || cp -a "$source" "$source.selovideomanager-backup"
-      sed -E -i '/^[[:space:]]*deb(-src)?[[:space:]].*(deb.debian.org|security.debian.org)/ { /(^|[[:space:]])non-free([[:space:]]|$)/! s/[[:space:]]*$/ contrib non-free non-free-firmware/; }' "$source"
-    fi
-  done
+  python3 - <<'PY'
+from pathlib import Path
+import re
+from urllib.parse import urlsplit
+
+def official(uri):
+    try:
+        host = (urlsplit(uri).hostname or "").lower()
+        return host.endswith(".debian.org") or host == "debian.org"
+    except ValueError:
+        return False
+
+def save(path, original, updated):
+    if updated == original:
+        return False
+    backup = path.with_suffix(path.suffix + ".selovideomanager-backup")
+    if not backup.exists():
+        backup.write_text(original, encoding="utf-8")
+    temp = path.with_suffix(path.suffix + ".selovideomanager-tmp")
+    temp.write_text(updated, encoding="utf-8")
+    temp.chmod(path.stat().st_mode & 0o777)
+    temp.replace(path)
+    return True
+
+def update_list(path):
+    if not path.is_file():
+        return False
+    original = path.read_text(encoding="utf-8")
+    output = []
+    for line in original.splitlines(keepends=True):
+        ending = "\n" if line.endswith("\n") else ""
+        raw = line.rstrip("\r\n")
+        main, marker, comment = raw.partition("#")
+        parts = main.split()
+        if len(parts) < 4 or parts[0] not in {"deb", "deb-src"}:
+            output.append(line)
+            continue
+        index = 1
+        if parts[index].startswith("["):
+            while index < len(parts) and not parts[index].endswith("]"):
+                index += 1
+            index += 1
+        if index + 1 >= len(parts) or not official(parts[index]):
+            output.append(line)
+            continue
+        components = parts[index + 2:]
+        for item in ("contrib", "non-free", "non-free-firmware"):
+            if item not in components:
+                components.append(item)
+        parts = parts[:index + 2] + components
+        suffix = (" #" + comment) if marker else ""
+        output.append(" ".join(parts) + suffix + ending)
+    return save(path, original, "".join(output))
+
+def update_sources(path):
+    if not path.is_file():
+        return False
+    original = path.read_text(encoding="utf-8")
+    stanzas = re.split(r"(\n\s*\n)", original)
+    for index in range(0, len(stanzas), 2):
+        stanza = stanzas[index]
+        uri_lines = re.findall(r"(?im)^URIs:\s*(.+)$", stanza)
+        if not uri_lines or not any(official(uri) for uri in uri_lines[0].split()):
+            continue
+        match = re.search(r"(?im)^Components:\s*(.*)$", stanza)
+        if not match:
+            continue
+        components = match.group(1).split()
+        missing = [item for item in ("contrib", "non-free", "non-free-firmware") if item not in components]
+        if missing:
+            start, end = match.span(1)
+            stanzas[index] = stanza[:start] + match.group(1) + " " + " ".join(missing) + stanza[end:]
+    return save(path, original, "".join(stanzas))
+
+sources = [Path("/etc/apt/sources.list")]
+sources += sorted(Path("/etc/apt/sources.list.d").glob("*.list"))
+sources += sorted(Path("/etc/apt/sources.list.d").glob("*.sources"))
+changed = False
+for source in sources:
+    changed |= update_sources(source) if source.suffix == ".sources" else update_list(source)
+if not any(source.is_file() for source in sources):
+    raise SystemExit("Debian paket kaynakları bulunamadı.")
+print("Resmî Debian kaynakları sürücü paketleri için hazırlandı." if changed else "Debian sürücü paket bileşenleri zaten etkin.")
+PY
   apt-get update
   if apt-get install -y nvidia-driver; then
     GPU_STATE="installed_reboot_recommended"
