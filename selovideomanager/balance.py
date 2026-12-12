@@ -341,6 +341,12 @@ def server_check(server_id):
 @login_required
 def server_delete(server_id):
     db = get_db()
+    row = db.execute(
+        "SELECT id, install_status FROM balance_server WHERE id = ?", (server_id,)
+    ).fetchone()
+    if row and row["install_status"] in {"queued", "connecting", "installing"}:
+        flash("Bu sunucuya kurulum devam ediyor. Kurulum bitince tekrar deneyin.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
     active = db.execute(
         """SELECT COUNT(*) FROM download_job
            WHERE worker_server_id = ? AND status IN ('downloading', 'paused', 'cancelling')""",
@@ -349,7 +355,6 @@ def server_delete(server_id):
     if active:
         flash("Bu sunucuda çalışan iş var. Önce işi tamamlatın veya sunucunun bağlantısının kesilmesini bekleyin.", "error")
         return redirect(url_for("main.servers", _anchor="balance-servers"))
-    row = db.execute("SELECT id FROM balance_server WHERE id = ?", (server_id,)).fetchone()
     if not row:
         flash("Silinecek sunucu bulunamadı.", "error")
     else:
