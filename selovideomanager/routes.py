@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import Request, urlopen
@@ -199,6 +199,31 @@ def dashboard():
     db = get_db()
     movie_count = db.execute("SELECT COUNT(*) FROM movie WHERE present = 1").fetchone()[0]
     category_count = db.execute("SELECT COUNT(*) FROM movie_category").fetchone()[0]
+    online_cutoff = (datetime.now(timezone.utc) - timedelta(minutes=2)).isoformat()
+    online_users = db.execute(
+        """SELECT DISTINCT u.id, u.expires_at
+           FROM media_user_stream_session s
+           JOIN media_user u ON u.id = s.user_id
+           LEFT JOIN service_package p ON p.id = u.package_id
+           WHERE s.last_seen_at >= ?
+             AND u.active = 1 AND u.m3u_enabled = 1
+             AND (u.package_id IS NULL OR p.active = 1)""",
+        (online_cutoff,),
+    ).fetchall()
+    online_user_count = 0
+    now_utc = datetime.now(timezone.utc)
+    for online_user in online_users:
+        expires_at = online_user["expires_at"]
+        if expires_at:
+            try:
+                expiry = datetime.fromisoformat(expires_at)
+                if expiry.tzinfo is None:
+                    expiry = expiry.replace(tzinfo=timezone.utc)
+                if expiry <= now_utc:
+                    continue
+            except ValueError:
+                continue
+        online_user_count += 1
     recent_movies = db.execute(
         """SELECT m.id, m.title, m.release_year, m.duration_seconds, m.width, m.height,
                   m.file_size, m.container, c.name AS category_name, m.created_at
@@ -300,6 +325,7 @@ def dashboard():
         ram_used_gib=ram_used_gib,
         movie_count=movie_count,
         category_count=category_count,
+        online_user_count=online_user_count,
         recent_movies=recent_movies,
         activities=activities[:5],
         media_used_gib=media_used_gib,
