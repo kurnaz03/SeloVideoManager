@@ -44,19 +44,16 @@
       <p class="dashboard-server-platform">{{ server.platform }} · {{ server.cpu_cores }} çekirdek</p>
       <div class="dashboard-server-metrics">
         <div class="dashboard-server-metric">
-          <div><span>CPU yükü</span><strong>{% if server.cpu_load_percent is not none %}%{{ server.cpu_load_percent }}{% else %}—{% endif %}</strong></div>
-          <div class="dashboard-server-track"><span class="cpu" style="width: {{ server.cpu_load_percent or 0 }}%"></span></div>
-          <small>{% if server.load_1m is not none %}1 dk yükü {{ "%.2f"|format(server.load_1m) }}{% else %}Bilgi alınamadı{% endif %}</small>
+          <div class="dashboard-server-gauge cpu" style="--usage: {{ server.cpu_load_percent or 0 }}%;"><span>{% if server.cpu_load_percent is not none %}%{{ server.cpu_load_percent }}{% else %}—{% endif %}</span></div>
+          <div class="dashboard-server-metric-copy"><strong>CPU yükü</strong><small>{% if server.load_1m is not none %}1 dk yükü {{ "%.2f"|format(server.load_1m) }}{% else %}Bilgi alınamadı{% endif %}</small></div>
         </div>
         <div class="dashboard-server-metric">
-          <div><span>Bellek</span><strong>{% if server.ram_used_percent is not none %}%{{ server.ram_used_percent }}{% else %}—{% endif %}</strong></div>
-          <div class="dashboard-server-track"><span class="ram" style="width: {{ server.ram_used_percent or 0 }}%"></span></div>
-          <small>{% if server.ram_used_gib is not none and server.ram_total_gib is not none %}{{ server.ram_used_gib }} / {{ server.ram_total_gib }} GiB{% else %}Bilgi alınamadı{% endif %}</small>
+          <div class="dashboard-server-gauge ram" style="--usage: {{ server.ram_used_percent or 0 }}%;"><span>{% if server.ram_used_percent is not none %}%{{ server.ram_used_percent }}{% else %}—{% endif %}</span></div>
+          <div class="dashboard-server-metric-copy"><strong>Bellek</strong><small>{% if server.ram_used_gib is not none and server.ram_total_gib is not none %}{{ server.ram_used_gib }} / {{ server.ram_total_gib }} GiB{% else %}Bilgi alınamadı{% endif %}</small></div>
         </div>
         <div class="dashboard-server-metric">
-          <div><span>Medya diski</span><strong>{% if server.disk_used_percent is not none %}%{{ server.disk_used_percent }}{% else %}—{% endif %}</strong></div>
-          <div class="dashboard-server-track"><span class="disk" style="width: {{ server.disk_used_percent or 0 }}%"></span></div>
-          <small>{% if server.disk_free_gib is not none and server.disk_total_gib is not none %}{{ server.disk_free_gib }} GiB boş / {{ server.disk_total_gib }} GiB{% else %}Disk bilgisi alınamadı{% endif %}</small>
+          <div class="dashboard-server-gauge disk" style="--usage: {{ server.disk_used_percent or 0 }}%;"><span>{% if server.disk_used_percent is not none %}%{{ server.disk_used_percent }}{% else %}—{% endif %}</span></div>
+          <div class="dashboard-server-metric-copy"><strong>Medya diski</strong><small>{% if server.disk_free_gib is not none and server.disk_total_gib is not none %}{{ server.disk_free_gib }} GiB boş / {{ server.disk_total_gib }} GiB{% else %}Disk bilgisi alınamadı{% endif %}</small></div>
         </div>
       </div>
     </article>
