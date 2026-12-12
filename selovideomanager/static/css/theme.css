@@ -1007,3 +1007,49 @@ a.button-link:not(.button-secondary):hover,
   .network-pool-values { grid-template-columns: minmax(0, 1fr); gap: 3px; }
   .dashboard-kpi .network-pool-values strong { font-size: 9px; }
 }
+
+/* Scrollable sidebar navigation and desktop compact mode */
+.sidebar {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+.main-nav {
+  min-height: 0;
+  flex: 1 1 auto;
+  align-content: start;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #31516b transparent;
+}
+.main-nav::-webkit-scrollbar { width: 6px; }
+.main-nav::-webkit-scrollbar-thumb { border-radius: 8px; background: #31516b; }
+.sidebar > * { flex-shrink: 0; }
+.sidebar > .main-nav { flex-shrink: 1; }
+.topbar .menu-toggle {
+  display: inline-flex;
+  flex: 0 0 42px;
+  background: #fff;
+  color: #35516c;
+  border-color: #dce4ed;
+}
+.topbar .menu-toggle:hover { background: #eafaff; color: #087ca8; }
+@media (min-width: 761px) {
+  .menu-compact .sidebar { width: 78px; padding-inline: 9px; }
+  .menu-compact .main-region { margin-left: 78px; }
+  .menu-compact .brand { margin-inline: 0; justify-content: center; }
+  .menu-compact .brand-name,
+  .menu-compact .sidebar-caption,
+  .menu-compact .nav-link span { display: none; }
+  .menu-compact .nav-link { justify-content: center; padding-inline: 0; }
+  .menu-compact .sidebar-status { justify-content: center; margin-inline: 0; }
+  .menu-compact .sidebar-status span:last-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
