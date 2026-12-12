@@ -72,7 +72,13 @@ def _init_db(app):
                 gpu_status TEXT NOT NULL DEFAULT 'unknown',
                 active_jobs INTEGER NOT NULL DEFAULT 0,
                 network_rx_mbps REAL,
-                network_tx_mbps REAL
+                network_tx_mbps REAL,
+                ssh_host TEXT NOT NULL DEFAULT '',
+                ssh_port INTEGER NOT NULL DEFAULT 22,
+                ssh_username TEXT NOT NULL DEFAULT 'root',
+                ssh_fingerprint TEXT NOT NULL DEFAULT '',
+                install_status TEXT NOT NULL DEFAULT '',
+                install_log TEXT NOT NULL DEFAULT ''
             )"""
         )
         balance_columns = {
@@ -98,6 +104,12 @@ def _init_db(app):
             ("active_jobs", "INTEGER NOT NULL DEFAULT 0"),
             ("network_rx_mbps", "REAL"),
             ("network_tx_mbps", "REAL"),
+            ("ssh_host", "TEXT NOT NULL DEFAULT ''"),
+            ("ssh_port", "INTEGER NOT NULL DEFAULT 22"),
+            ("ssh_username", "TEXT NOT NULL DEFAULT 'root'"),
+            ("ssh_fingerprint", "TEXT NOT NULL DEFAULT ''"),
+            ("install_status", "TEXT NOT NULL DEFAULT ''"),
+            ("install_log", "TEXT NOT NULL DEFAULT ''"),
         ):
             if name not in balance_columns:
                 connection.execute(f"ALTER TABLE balance_server ADD COLUMN {name} {declaration}")
