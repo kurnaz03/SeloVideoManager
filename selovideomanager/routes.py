@@ -336,8 +336,7 @@ def dashboard():
     if media_info["exists"] and media_info["total_gib"] is not None and media_info["free_gib"] is not None:
         media_used_gib = round(media_info["total_gib"] - media_info["free_gib"], 1)
 
-    # Dashboard sunucu kartları bu listeden üretilir. Dengeleme sunucuları
-    # eklendiğinde aynı veri biçimine eklenerek ek kartlar gösterilebilir.
+    # Dashboard kartları ana sunucu ile son 45 saniyede heartbeat atan ajanlardan oluşur.
     dashboard_servers = [{
         "name": metrics["hostname"],
         "role": "Ana sunucu",
@@ -355,6 +354,42 @@ def dashboard():
         "network_rx_mbps": metrics["network_rx_mbps"],
         "network_tx_mbps": metrics["network_tx_mbps"],
     }]
+    balance_cutoff = (datetime.now(timezone.utc) - timedelta(seconds=45)).strftime("%Y-%m-%d %H:%M:%S")
+    balance_rows = db.execute(
+        """SELECT * FROM balance_server WHERE agent_enabled = 1 AND last_status = 'online'
+           AND last_seen_at >= ? ORDER BY id""",
+        (balance_cutoff,),
+    ).fetchall()
+    for server in balance_rows:
+        cpu_percent = None
+        if server["load_1m"] is not None and server["cpu_cores"]:
+            cpu_percent = min(100, max(0, round(server["load_1m"] * 100 / server["cpu_cores"])))
+        used_ram = None
+        if server["ram_total_gib"] is not None and server["ram_used_percent"] is not None:
+            used_ram = round(server["ram_total_gib"] * server["ram_used_percent"] / 100, 1)
+        disk_used_percent = None
+        if server["disk_total_gib"] and server["disk_free_gib"] is not None:
+            disk_used_percent = min(
+                100, max(0, round((server["disk_total_gib"] - server["disk_free_gib"])
+                                  * 100 / server["disk_total_gib"]))
+            )
+        dashboard_servers.append({
+            "name": server["name"],
+            "role": "Denge sunucusu",
+            "status": "online",
+            "platform": server["platform"] or server["hostname"] or "Linux",
+            "cpu_cores": server["cpu_cores"] or 0,
+            "cpu_load_percent": cpu_percent,
+            "load_1m": server["load_1m"],
+            "ram_total_gib": server["ram_total_gib"],
+            "ram_used_gib": used_ram,
+            "ram_used_percent": server["ram_used_percent"],
+            "disk_total_gib": server["disk_total_gib"],
+            "disk_free_gib": server["disk_free_gib"],
+            "disk_used_percent": disk_used_percent,
+            "network_rx_mbps": server["network_rx_mbps"],
+            "network_tx_mbps": server["network_tx_mbps"],
+        })
     network_pool_rx_mbps = round(sum(
         float(server.get("network_rx_mbps") or 0) for server in dashboard_servers
     ), 2)
