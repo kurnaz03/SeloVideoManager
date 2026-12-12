@@ -281,7 +281,128 @@ def _wait_for_upload_control(job_id):
         return
 
 
+
+def _validate_public_url(value):
+    if not isinstance(value, str) or not 1 <= len(value) <= 4096:
+        raise ValueError("Doğrudan video adresi geçersiz.")
+    try:
+        parsed = urlsplit(value.strip())
+        if (
+            parsed.scheme not in {"http", "https"} or not parsed.hostname
+            or parsed.username is not None or parsed.password is not None
+            or (parsed.port is not None and not 1 <= parsed.port <= 65535)
+        ):
+            raise ValueError("Doğrudan video adresi geçersiz.")
+        addresses = {
+            item[4][0] for item in socket.getaddrinfo(
+                parsed.hostname, None, type=socket.SOCK_STREAM
+            )
+        }
+        if not addresses or any(
+            not ipaddress.ip_address(address.split("%", 1)[0]).is_global
+            for address in addresses
+        ):
+            raise ValueError("Yerel veya özel ağ adreslerine indirme yapılamaz.")
+    except (OSError, ValueError) as error:
+        if isinstance(error, ValueError):
+            raise
+        raise ValueError("İndirme adresinin sunucu tarafından çözümlenemedi.") from error
+
+
+class _PublicRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        _validate_public_url(new_url)
+        return super().redirect_request(request, response, code, message, headers, new_url)
+
+
+def _safe_component(value):
+    value = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", str(value or ""))
+    value = value.strip(" .")[:120]
+    return value or "video"
+
+
+def _download_direct(job, job_dir):
+    _validate_public_url(job["url"])
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), _PublicRedirectHandler()
+    )
+    request = urllib.request.Request(
+        job["url"], headers={"User-Agent": "SeloVideoManager-BalanceAgent/1"}
+    )
+    temporary = None
+    try:
+        with opener.open(request, timeout=30) as response:
+            content_type = response.headers.get_content_type().lower()
+            disposition = response.headers.get("Content-Disposition", "")
+            message = email.message.Message()
+            message["content-disposition"] = disposition
+            filename = message.get_filename() or Path(unquote(urlsplit(response.geturl()).path)).name
+            filename = _safe_component(filename)
+            extension = Path(filename).suffix.lower()
+            type_extensions = {
+                "video/mp4": ".mp4", "video/x-matroska": ".mkv",
+                "video/webm": ".webm", "video/quicktime": ".mov",
+                "video/x-msvideo": ".avi", "video/mp2t": ".ts",
+                "video/mpeg": ".mpeg", "video/x-ms-wmv": ".wmv",
+                "video/x-m4v": ".m4v",
+            }
+            if extension not in {".mp4", ".mkv", ".webm", ".mov", ".avi", ".ts", ".mpeg", ".mpg", ".wmv", ".m4v"}:
+                extension = type_extensions.get(content_type, "")
+            if not extension:
+                raise ValueError("Bağlantı desteklenen bir video dosyası döndürmedi.")
+            stem = Path(filename).stem or "video"
+            destination = job_dir / f"{stem} [job{int(job['id'])}]{extension}"
+            temporary = destination.with_name("." + destination.name + ".part")
+            try:
+                total = int(response.headers.get("Content-Length", "0"))
+            except (TypeError, ValueError):
+                total = 0
+            downloaded = 0
+            started = time.monotonic()
+            last_report = started
+            with temporary.open("wb") as output:
+                while True:
+                    _wait_for_upload_control(int(job["id"]))
+                    chunk = response.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    downloaded += len(chunk)
+                    if downloaded > MAX_REMOTE_FILE_BYTES:
+                        raise ValueError("İndirilen dosya 100 GiB sınırını aştı.")
+                    output.write(chunk)
+                    now = time.monotonic()
+                    if now - last_report >= 1:
+                        progress = min(89.0, downloaded * 89 / total) if total else 0
+                        elapsed = max(now - started, 0.001)
+                        speed = downloaded / elapsed
+                        if speed >= 1024**2:
+                            speed_text = f"{speed / 1024**2:.1f} MiB/s"
+                        elif speed >= 1024:
+                            speed_text = f"{speed / 1024:.1f} KiB/s"
+                        else:
+                            speed_text = f"{speed:.1f} B/s"
+                        try:
+                            api_request(
+                                f"/api/balance/agent/jobs/{int(job['id'])}/progress",
+                                payload={"progress": progress, "speed": speed_text, "eta_seconds": None},
+                                timeout=10,
+                            )
+                        except Exception:
+                            pass
+                        last_report = now
+            if downloaded == 0 or (total and downloaded != total):
+                raise ValueError("İndirilen video boş veya eksik.")
+            temporary.replace(destination)
+            return destination
+    except Exception:
+        if temporary:
+            temporary.unlink(missing_ok=True)
+        raise
+
+
 def _download(job, job_dir):
+    if job.get("source_type") == "direct":
+        return _download_direct(job, job_dir)
     quality = job.get("quality", "best")
     format_value = QUALITY_FORMATS.get(quality)
     if not format_value:
@@ -402,7 +523,7 @@ def process_job(job):
         try:
             api_request(
                 f"/api/balance/agent/jobs/{job_id}/fail",
-                payload={"error": str(error)[:1200]},
+                payload={"error": re.sub(r"https?://\\S+", "[URL gizlendi]", str(error))[:1200]},
                 timeout=15,
             )
         except Exception as report_error:
