@@ -14,6 +14,7 @@ import threading
 import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
+import urllib.request
 from urllib.request import Request, urlopen
 
 CONFIG_PATH = Path(os.environ.get("SELO_AGENT_CONFIG", "/etc/selovideomanager-agent.env"))
