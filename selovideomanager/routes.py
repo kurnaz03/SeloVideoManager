@@ -313,6 +313,13 @@ def dashboard():
         "network_rx_mbps": metrics["network_rx_mbps"],
         "network_tx_mbps": metrics["network_tx_mbps"],
     }]
+    network_pool_rx_mbps = round(sum(
+        float(server.get("network_rx_mbps") or 0) for server in dashboard_servers
+    ), 2)
+    network_pool_tx_mbps = round(sum(
+        float(server.get("network_tx_mbps") or 0) for server in dashboard_servers
+    ), 2)
+    network_pool_server_count = len(dashboard_servers)
 
     return render_template(
         "dashboard.html",
@@ -326,6 +333,9 @@ def dashboard():
         movie_count=movie_count,
         category_count=category_count,
         online_user_count=online_user_count,
+        network_pool_rx_mbps=network_pool_rx_mbps,
+        network_pool_tx_mbps=network_pool_tx_mbps,
+        network_pool_server_count=network_pool_server_count,
         recent_movies=recent_movies,
         activities=activities[:5],
         media_used_gib=media_used_gib,
