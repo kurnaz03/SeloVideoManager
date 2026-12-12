@@ -56,6 +56,16 @@
           <div class="dashboard-server-metric-copy"><strong>Medya diski</strong><small>{% if server.disk_free_gib is not none and server.disk_total_gib is not none %}{{ server.disk_free_gib }} GiB boş / {{ server.disk_total_gib }} GiB{% else %}Disk bilgisi alınamadı{% endif %}</small></div>
         </div>
       </div>
+      <div class="dashboard-network-row" aria-label="Anlık ağ kullanımı">
+        <div class="dashboard-network-item inbound">
+          <span class="dashboard-network-icon" aria-hidden="true">↓</span>
+          <div><small>Gelen trafik</small><strong>{% if server.network_rx_mbps is not none %}{{ "%.2f"|format(server.network_rx_mbps) }} Mbps{% else %}—{% endif %}</strong></div>
+        </div>
+        <div class="dashboard-network-item outbound">
+          <span class="dashboard-network-icon" aria-hidden="true">↑</span>
+          <div><small>Giden trafik</small><strong>{% if server.network_tx_mbps is not none %}{{ "%.2f"|format(server.network_tx_mbps) }} Mbps{% else %}—{% endif %}</strong></div>
+        </div>
+      </div>
     </article>
     {% endfor %}
     {% if dashboard_servers|length == 1 %}
