@@ -269,6 +269,22 @@ def agent_heartbeat():
         ),
     )
     db.commit()
+    # A newly online worker can pick up queued work that was waiting on the main server.
+    from .downloader import _choose_worker_server
+    queued_jobs = db.execute(
+        """SELECT id, source_type FROM download_job
+           WHERE status = 'queued' AND worker_server_id IS NULL
+           ORDER BY priority DESC, id LIMIT 50"""
+    ).fetchall()
+    for queued_job in queued_jobs:
+        worker_server_id = _choose_worker_server(db, queued_job["source_type"])
+        if worker_server_id is not None:
+            db.execute(
+                """UPDATE download_job SET worker_server_id = ?, updated_at = CURRENT_TIMESTAMP
+                   WHERE id = ? AND status = 'queued' AND worker_server_id IS NULL""",
+                (worker_server_id, queued_job["id"]),
+            )
+    db.commit()
     return jsonify(ok=True, server_id=server["id"])
 
 
