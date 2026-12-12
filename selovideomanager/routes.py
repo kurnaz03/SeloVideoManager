@@ -18,7 +18,7 @@ from flask_login import UserMixin, current_user, login_required, login_user, log
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import get_db, login_manager
-from .tmdb import TMDBError, get_tmdb_api_key, tmdb_request
+from .tmdb import TMDBError, get_tmdb_api_key, get_tmdb_language, get_tmdb_language_options, tmdb_request
 
 bp = Blueprint("main", __name__)
 
@@ -168,6 +168,33 @@ def _media_info(path):
 def settings():
     db = get_db()
     if request.method == "POST":
+        action = request.form.get("settings_action", "save_tmdb_api_key")
+        if action == "save_tmdb_language":
+            language = request.form.get("tmdb_language", "").strip()
+            api_key = get_tmdb_api_key()
+            if not api_key:
+                flash("Önce TMDB API anahtarını kaydedin.", "error")
+            else:
+                try:
+                    valid_languages = {
+                        option["code"] for option in get_tmdb_language_options(api_key)
+                    }
+                    if language not in valid_languages:
+                        flash("Seçilen TMDB dil ve ülke seçeneği geçersiz.", "error")
+                    else:
+                        db.execute(
+                            \"\"\"INSERT INTO app_setting (key, value, updated_at)
+                               VALUES (?, ?, CURRENT_TIMESTAMP)
+                               ON CONFLICT(key) DO UPDATE SET
+                                 value = excluded.value, updated_at = CURRENT_TIMESTAMP\"\"\",
+                            ("tmdb_language", language),
+                        )
+                        db.commit()
+                        flash("TMDB dili kaydedildi. Sonraki film ve dizi aramalarında bu dil kullanılacak.", "success")
+                except TMDBError as error:
+                    flash(str(error), "error")
+            return redirect(url_for("main.settings", _anchor="tmdb"))
+
         api_key = request.form.get("tmdb_api_key", "").strip()
         if not api_key or len(api_key) > 1024:
             flash("TMDB API anahtarını girin (en fazla 1024 karakter).", "error")
@@ -175,19 +202,34 @@ def settings():
             try:
                 tmdb_request("configuration", api_key=api_key)
                 db.execute(
-                    """INSERT INTO app_setting (key, value, updated_at)
+                    \"\"\"INSERT INTO app_setting (key, value, updated_at)
                        VALUES (?, ?, CURRENT_TIMESTAMP)
                        ON CONFLICT(key) DO UPDATE SET
-                         value = excluded.value, updated_at = CURRENT_TIMESTAMP""",
+                         value = excluded.value, updated_at = CURRENT_TIMESTAMP\"\"\",
                     ("tmdb_api_key", api_key),
                 )
                 db.commit()
                 flash("TMDB API anahtarı doğrulandı ve güvenli panel veritabanına kaydedildi.", "success")
             except TMDBError as error:
                 flash(str(error), "error")
-        return redirect(url_for("main.settings"))
+        return redirect(url_for("main.settings", _anchor="tmdb"))
 
-    return render_template("settings.html", tmdb_configured=bool(get_tmdb_api_key()))
+    api_key = get_tmdb_api_key()
+    language_options = []
+    language_error = ""
+    if api_key:
+        try:
+            language_options = get_tmdb_language_options(api_key)
+        except TMDBError as error:
+            language_error = str(error)
+
+    return render_template(
+        "settings.html",
+        tmdb_configured=bool(api_key),
+        tmdb_language=get_tmdb_language(),
+        tmdb_language_options=language_options,
+        tmdb_language_error=language_error,
+    )
 
 
 @bp.get("/dashboard")
