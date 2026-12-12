@@ -979,3 +979,31 @@ a.button-link:not(.button-secondary):hover,
   .dashboard-kpi { min-height: 112px; padding: 11px; }
   .dashboard-kpi strong { font-size: 21px; }
 }
+
+
+/* Online incoming and outgoing network pool card */
+.dashboard-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.dashboard-kpi-network { --kpi-start: #318f9b; --kpi-end: #4aa9ae; }
+.dashboard-kpi-head { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 5px; }
+.dashboard-kpi-network .network-pool-online {
+  display: inline-flex; align-items: center; gap: 4px; color: #ffffffed;
+  font-size: 8px; font-weight: 700; white-space: nowrap;
+}
+.network-pool-online i { width: 6px; height: 6px; border-radius: 50%; background: #b6f1c8; box-shadow: 0 0 0 3px #ffffff18; }
+.dashboard-kpi-network .network-pool-main { gap: 7px; }
+.dashboard-kpi-network .network-pool-icon { width: 30px; height: 30px; flex-basis: 30px; }
+.dashboard-kpi-network .network-pool-icon svg { width: 18px; height: 18px; }
+.network-pool-values { display: grid; min-width: 0; flex: 1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.network-pool-values > div { min-width: 0; text-align: right; }
+.dashboard-kpi .network-pool-values small { display: block; margin-bottom: 3px; color: #ffffffd9; font-size: 7px; font-weight: 700; letter-spacing: .3px; }
+.dashboard-kpi .network-pool-values strong { display: block; font-size: 10px; line-height: 1.2; }
+@media (max-width: 1250px) {
+  .dashboard-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+  .dashboard-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 380px) {
+  .network-pool-values { grid-template-columns: minmax(0, 1fr); gap: 3px; }
+  .dashboard-kpi .network-pool-values strong { font-size: 9px; }
+}
