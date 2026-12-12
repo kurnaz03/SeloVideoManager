@@ -1,5 +1,6 @@
 import json
 import os
+import sqlite3
 import shutil
 import subprocess
 import threading
@@ -27,7 +28,7 @@ _worker_running = False
 def init_db(app):
     database = Path(app.config["DATABASE_PATH"])
     database.parent.mkdir(parents=True, exist_ok=True)
-    with __import__("sqlite3").connect(database) as connection:
+    with sqlite3.connect(database) as connection:
         connection.execute(
             """CREATE TABLE IF NOT EXISTS transcode_job (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -502,6 +503,25 @@ def agent_finish(job_id):
     return jsonify(ok=True, status="completed")
 
 
+
+
+@bp.post("/api/agent/transcodes/<int:job_id>/cancelled")
+@csrf.exempt
+def agent_cancelled(job_id):
+    from .balance import _agent_from_request
+    server = _agent_from_request()
+    if not server:
+        return jsonify(error="Ajan anahtarı geçersiz."), 401
+    db = get_db()
+    changed = db.execute(
+        """UPDATE transcode_job SET status='cancelled', cancel_requested=1,
+           error='Kullanıcı tarafından iptal edildi.', updated_at=CURRENT_TIMESTAMP
+           WHERE id=? AND worker_server_id=? AND status='processing'""",
+        (job_id, server["id"]),
+    ).rowcount
+    db.commit()
+    return jsonify(ok=True) if changed else (jsonify(error="İş etkin değil."), 409)
+
 @bp.post("/api/agent/transcodes/<int:job_id>/fail")
 @csrf.exempt
 def agent_fail(job_id):
@@ -615,8 +635,3 @@ def ensure_worker(app):
         threading.Thread(target=_worker_loop, args=(app,), daemon=True, name="selo-transcode-worker").start()
 
 
-@bp.after_request
-def _ensure_local_worker(response):
-    if response.status_code < 400 and request.method == "POST":
-        ensure_worker(current_app._get_current_object())
-    return response
