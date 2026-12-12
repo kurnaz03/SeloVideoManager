@@ -294,29 +294,116 @@ def server_save():
     return redirect(url_for("main.servers", _anchor="balance-servers"))
 
 
-def _render_agent_update(name):
-    status_path = Path(current_app.config["DATABASE_PATH"]).resolve().parent / "https-status.json"
-    try:
-        https_status = json.loads(status_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        https_status = {}
-    domain = https_status.get("domain", "")
-    if https_status.get("stage") != "complete" or not domain:
-        flash("Denge sunucusu ajanını güncellemek için önce panel HTTPS kurulumunu tamamlayın.", "error")
-        return redirect(url_for("main.servers", _anchor="balance-servers"))
-    release_tag = "v" + str(current_app.config["APP_VERSION"])
-    installer_url = (
-        "https://raw.githubusercontent.com/kurnaz03/SeloVideoManager/"
-        + release_tag + "/selovideomanager/deploy/update_balance_agent.sh"
-    )
-    import shlex
-    command = "curl -fsSL " + shlex.quote(installer_url) + " | sudo bash -s -- " + shlex.quote(release_tag)
-    return render_template(
-        "balance_agent_update.html",
-        server_name=name,
-        app_version=current_app.config["APP_VERSION"],
-        update_command=command,
-    )
+def _update_agent_remote(app, server_id, password):
+    client = None
+    with app.app_context():
+        db = get_db()
+        server = db.execute(
+            """SELECT name, ssh_host, ssh_port, ssh_username, ssh_fingerprint
+               FROM balance_server WHERE id=? AND agent_token_hash!=''""",
+            (server_id,),
+        ).fetchone()
+        if not server:
+            password = ""
+            return
+        try:
+            import paramiko
+
+            _install_log(db, server_id, "Panel üzerinden güvenli ajan güncellemesi başlatıldı.", "updating", "")
+            client = paramiko.SSHClient()
+            client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+            client.connect(
+                hostname=server["ssh_host"],
+                port=server["ssh_port"],
+                username=server["ssh_username"],
+                password=password,
+                timeout=20,
+                banner_timeout=20,
+                auth_timeout=20,
+                allow_agent=False,
+                look_for_keys=False,
+            )
+            remote_key = client.get_transport().get_remote_server_key()
+            fingerprint = "SHA256:" + base64.b64encode(
+                hashlib.sha256(remote_key.asbytes()).digest()
+            ).decode("ascii").rstrip("=")
+            if server["ssh_fingerprint"] and server["ssh_fingerprint"] != fingerprint:
+                raise RuntimeError("SSH sunucu parmak izi değişmiş; güncelleme güvenlik nedeniyle durduruldu.")
+            if not server["ssh_fingerprint"]:
+                db.execute(
+                    "UPDATE balance_server SET ssh_fingerprint=? WHERE id=?",
+                    (fingerprint, server_id),
+                )
+                db.commit()
+
+            release_tag = "v" + str(app.config.get("APP_VERSION", "1.0.0"))
+            script_url = (
+                "https://raw.githubusercontent.com/kurnaz03/SeloVideoManager/"
+                + release_tag + "/selovideomanager/deploy/update_balance_agent.sh"
+            )
+            command = (
+                "curl --fail --silent --show-error --location "
+                + shlex.quote(script_url)
+                + " | "
+                + ("bash -s -- " if server["ssh_username"] == "root" else "sudo -S -p '' bash -s -- ")
+                + shlex.quote(release_tag)
+            )
+            _install_log(db, server_id, "Ajan dosyası indiriliyor ve servis panel üzerinden yeniden başlatılıyor.", "updating")
+            stdin, stdout, _stderr = client.exec_command(command, get_pty=True, timeout=180)
+            if server["ssh_username"] != "root":
+                stdin.write(password + "\n")
+                stdin.flush()
+            stdin.channel.shutdown_write()
+
+            log_buffer = []
+            for line in iter(stdout.readline, ""):
+                clean = line.rstrip().replace(password, "[gizli]")
+                if clean:
+                    log_buffer.append(clean)
+                if len(log_buffer) >= 20:
+                    _install_log(db, server_id, "\n".join(log_buffer), "updating")
+                    log_buffer.clear()
+            if log_buffer:
+                _install_log(db, server_id, "\n".join(log_buffer), "updating")
+            exit_code = stdout.channel.recv_exit_status()
+            if exit_code:
+                raise RuntimeError(f"Uzak ajan güncellemesi başarısız oldu (çıkış kodu {exit_code}).")
+
+            try:
+                _stdin, gpu_stdout, gpu_stderr = client.exec_command(
+                    "nvidia-smi --query-gpu=name,driver_version --format=csv,noheader",
+                    timeout=15,
+                )
+                gpu_output = gpu_stdout.read(4096).decode("utf-8", errors="replace").strip()
+                gpu_error = gpu_stderr.read(2048).decode("utf-8", errors="replace").strip()
+                gpu_code = gpu_stdout.channel.recv_exit_status()
+                if gpu_code == 0 and gpu_output:
+                    _install_log(db, server_id, "NVIDIA GPU hazır: " + gpu_output[:300], "updating")
+                elif gpu_error:
+                    _install_log(db, server_id, "NVIDIA GPU henüz hazır değil: " + gpu_error[:300], "updating")
+            except Exception:
+                pass
+
+            db.execute(
+                """UPDATE balance_server SET install_status='waiting_agent', last_error=''
+                   WHERE id=?""",
+                (server_id,),
+            )
+            db.commit()
+            _install_log(db, server_id, "Ajan güncellendi; yeni ajan sinyali bekleniyor.", "waiting_agent", "")
+        except Exception as error:
+            message = str(error).replace(password, "[gizli]")[:1000]
+            current_app.logger.exception("Balance agent update failed for server %s.", server_id)
+            db.execute(
+                "UPDATE balance_server SET install_status='failed', last_error=? WHERE id=?",
+                (message, server_id),
+            )
+            db.commit()
+            _install_log(db, server_id, "Ajan güncellemesi tamamlanamadı: " + message, "failed", message)
+        finally:
+            if client is not None:
+                client.close()
+            password = ""
 
 
 @bp.post("/servers/balance/<int:server_id>/setup")
@@ -348,14 +435,53 @@ def server_setup(server_id):
 @bp.post("/servers/balance/<int:server_id>/update-agent")
 @login_required
 def server_agent_update(server_id):
-    row = get_db().execute(
-        "SELECT id, name, agent_token_hash FROM balance_server WHERE id = ?",
+    db = get_db()
+    row = db.execute(
+        """SELECT id, name, ssh_host, ssh_port, ssh_username, ssh_fingerprint,
+                  agent_token_hash, install_status, active_jobs
+           FROM balance_server WHERE id=?""",
         (server_id,),
     ).fetchone()
     if not row or not row["agent_token_hash"]:
         flash("Güncellenecek eşleştirilmiş ajan bulunamadı.", "error")
         return redirect(url_for("main.servers", _anchor="balance-servers"))
-    return _render_agent_update(row["name"])
+    if not row["ssh_host"]:
+        flash("Sunucuya panel üzerinden bağlanmak için kayıtlı SSH adresi bulunamadı.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+    if row["active_jobs"]:
+        flash("Sunucuda aktif iş var. İş tamamlandıktan sonra ajanı güncelleyin.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+    if row["install_status"] in {"queued", "connecting", "installing", "updating"}:
+        flash("Sunucu kurulumu veya ajan güncellemesi zaten sürüyor.", "info")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+
+    password = request.form.get("ssh_password", "")
+    if not password:
+        return render_template(
+            "balance_agent_update.html",
+            server_name=row["name"],
+            app_version=current_app.config["APP_VERSION"],
+        )
+    if len(password) > 4096:
+        flash("SSH parolası geçersiz.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+
+    db.execute(
+        """UPDATE balance_server SET install_status='updating',
+           install_log='', last_error='' WHERE id=?""",
+        (server_id,),
+    )
+    db.commit()
+    app = current_app._get_current_object()
+    threading.Thread(
+        target=_update_agent_remote,
+        args=(app, server_id, password),
+        daemon=True,
+        name=f"balance-agent-update-{server_id}",
+    ).start()
+    password = ""
+    flash("Ajan güncellemesi panel üzerinden başlatıldı. Sonucu sunucu günlüğünden takip edebilirsiniz.", "success")
+    return redirect(url_for("main.servers", _anchor="balance-servers"))
 
 
 @bp.post("/servers/balance/<int:server_id>/check")
