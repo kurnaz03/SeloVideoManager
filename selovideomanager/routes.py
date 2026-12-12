@@ -269,12 +269,31 @@ def dashboard():
     if media_info["exists"] and media_info["total_gib"] is not None and media_info["free_gib"] is not None:
         media_used_gib = round(media_info["total_gib"] - media_info["free_gib"], 1)
 
+    # Dashboard sunucu kartları bu listeden üretilir. Dengeleme sunucuları
+    # eklendiğinde aynı veri biçimine eklenerek ek kartlar gösterilebilir.
+    dashboard_servers = [{
+        "name": metrics["hostname"],
+        "role": "Ana sunucu",
+        "status": "online",
+        "platform": platform.system(),
+        "cpu_cores": metrics["cpu_cores"],
+        "cpu_load_percent": cpu_load_percent,
+        "load_1m": metrics["load_1m"],
+        "ram_total_gib": metrics["ram_total_gib"],
+        "ram_used_gib": ram_used_gib,
+        "ram_used_percent": metrics["ram_used_percent"],
+        "disk_total_gib": media_info["total_gib"] if media_info["exists"] else None,
+        "disk_free_gib": media_info["free_gib"] if media_info["exists"] else None,
+        "disk_used_percent": media_info["used_percent"] if media_info["exists"] else None,
+    }]
+
     return render_template(
         "dashboard.html",
         version=current_app.config["APP_VERSION"],
         media_path=media_path,
         media_info=media_info,
         server_metrics=metrics,
+        dashboard_servers=dashboard_servers,
         cpu_load_percent=cpu_load_percent,
         ram_used_gib=ram_used_gib,
         movie_count=movie_count,
