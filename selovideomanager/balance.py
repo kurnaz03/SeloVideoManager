@@ -1,0 +1,419 @@
+import hashlib
+import json
+import secrets
+import shutil
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, url_for
+from flask_login import login_required
+from werkzeug.utils import secure_filename
+
+from . import csrf, get_db
+
+bp = Blueprint("balance", __name__)
+MAX_CHUNK_BYTES = 8 * 1024 * 1024
+MAX_REMOTE_FILE_BYTES = 100 * 1024 * 1024 * 1024
+
+
+def _token_hash(value):
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _agent_from_request():
+    authorization = request.headers.get("Authorization", "")
+    if not authorization.startswith("Bearer "):
+        return None
+    token = authorization[7:].strip()
+    if not token or len(token) > 200:
+        return None
+    digest = _token_hash(token)
+    return get_db().execute(
+        "SELECT * FROM balance_server WHERE agent_token_hash = ? AND agent_enabled = 1",
+        (digest,),
+    ).fetchone()
+
+
+def _now_utc():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _number(data, key, minimum=None, maximum=None, integer=False):
+    value = data.get(key)
+    if value is None:
+        return None
+    try:
+        number = int(value) if integer else float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if number < 0 or (minimum is not None and number < minimum):
+        return None
+    if maximum is not None and number > maximum:
+        return None
+    return number
+
+
+def _render_install(server_id, name, token):
+    panel_url = request.url_root.rstrip("/")
+    if not panel_url.startswith("https://"):
+        flash("Denge sunucusu ajanı için önce panelde HTTPS kurulumunu tamamlayın.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+    release_tag = "v" + current_app.config["APP_VERSION"]
+    installer_url = (
+        "https://raw.githubusercontent.com/kurnaz03/SeloVideoManager/"
+        + release_tag + "/selovideomanager/deploy/install_balance_agent.sh"
+    )
+    import shlex
+    command = "curl -fsSL " + shlex.quote(installer_url) + " | sudo bash -s -- " + " ".join(
+        shlex.quote(value) for value in (panel_url, token, name, release_tag)
+    )
+    return render_template(
+        "balance_install.html",
+        server_id=server_id,
+        server_name=name,
+        setup_command=command,
+        expires_minutes=20,
+    )
+
+
+@bp.post("/servers/balance")
+@login_required
+def server_save():
+    db = get_db()
+    server_id = request.form.get("server_id", "").strip()
+    name = request.form.get("name", "").strip()
+    if not name or len(name) > 80:
+        flash("Sunucu adı 1–80 karakter arasında olmalı.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+
+    if server_id:
+        row = db.execute(
+            "SELECT id, name FROM balance_server WHERE id = ?", (server_id,)
+        ).fetchone()
+        if not row:
+            flash("Düzenlenecek sunucu bulunamadı.", "error")
+        elif db.execute(
+            "SELECT id FROM balance_server WHERE name = ? COLLATE NOCASE AND id != ?",
+            (name, server_id),
+        ).fetchone():
+            flash("Bu sunucu adı zaten kayıtlı.", "error")
+        else:
+            db.execute("UPDATE balance_server SET name = ? WHERE id = ?", (name, server_id))
+            db.commit()
+            flash("Sunucu adı güncellendi.", "success")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+
+    if db.execute(
+        "SELECT id FROM balance_server WHERE name = ? COLLATE NOCASE", (name,)
+    ).fetchone():
+        flash("Bu sunucu adı zaten kayıtlı.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+
+    token = secrets.token_urlsafe(36)
+    expires = (datetime.now(timezone.utc) + timedelta(minutes=20)).strftime("%Y-%m-%d %H:%M:%S")
+    cursor = db.execute(
+        """INSERT INTO balance_server
+           (name, base_url, last_status, enrollment_token_hash, enrollment_expires_at)
+           VALUES (?, ?, 'pending', ?, ?)""",
+        (name, "agent://" + secrets.token_urlsafe(12), _token_hash(token), expires),
+    )
+    db.commit()
+    return _render_install(cursor.lastrowid, name, token)
+
+
+@bp.post("/servers/balance/<int:server_id>/check")
+@login_required
+def server_check(server_id):
+    row = get_db().execute(
+        "SELECT agent_token_hash, last_seen_at FROM balance_server WHERE id = ?",
+        (server_id,),
+    ).fetchone()
+    if not row:
+        flash("Kontrol edilecek sunucu bulunamadı.", "error")
+    elif not row["agent_token_hash"]:
+        flash("Önce kurulum komutunu sunucuda çalıştırıp ajanı eşleştirin.", "info")
+    else:
+        cutoff = (datetime.now(timezone.utc) - timedelta(seconds=45)).strftime("%Y-%m-%d %H:%M:%S")
+        online = bool(row["last_seen_at"] and row["last_seen_at"] >= cutoff)
+        flash("Ajan çevrimiçi." if online else "Ajan çevrimdışı; servis ve ağ bağlantısını kontrol edin.",
+              "success" if online else "error")
+    return redirect(url_for("main.servers", _anchor="balance-servers"))
+
+
+@bp.post("/servers/balance/<int:server_id>/delete")
+@login_required
+def server_delete(server_id):
+    db = get_db()
+    active = db.execute(
+        """SELECT COUNT(*) FROM download_job
+           WHERE worker_server_id = ? AND status IN ('downloading', 'paused', 'cancelling')""",
+        (server_id,),
+    ).fetchone()[0]
+    if active:
+        flash("Bu sunucuda çalışan iş var. Önce işi tamamlatın veya sunucunun bağlantısının kesilmesini bekleyin.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+    row = db.execute("SELECT id FROM balance_server WHERE id = ?", (server_id,)).fetchone()
+    if not row:
+        flash("Silinecek sunucu bulunamadı.", "error")
+    else:
+        db.execute(
+            "UPDATE download_job SET worker_server_id = NULL WHERE worker_server_id = ? AND status = 'queued'",
+            (server_id,),
+        )
+        db.execute("DELETE FROM balance_server WHERE id = ?", (server_id,))
+        db.commit()
+        flash("Denge sunucusu kayıtlardan silindi.", "success")
+    return redirect(url_for("main.servers", _anchor="balance-servers"))
+
+
+@bp.post("/api/balance/agent/enroll")
+@csrf.exempt
+def agent_enroll():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify(error="Geçersiz istek."), 400
+    name = payload.get("name", "")
+    enrollment_token = payload.get("enrollment_token", "")
+    if not isinstance(name, str) or not isinstance(enrollment_token, str):
+        return jsonify(error="Sunucu adı veya kayıt anahtarı geçersiz."), 400
+    row = get_db().execute(
+        """SELECT id, name, enrollment_expires_at FROM balance_server
+           WHERE enrollment_token_hash = ?""",
+        (_token_hash(enrollment_token),),
+    ).fetchone()
+    if not row or not secrets.compare_digest(row["name"], name):
+        return jsonify(error="Kayıt anahtarı geçersiz veya daha önce kullanılmış."), 403
+    if not row["enrollment_expires_at"] or row["enrollment_expires_at"] < _now_utc():
+        return jsonify(error="Kayıt anahtarının süresi dolmuş. Panelden yeni komut oluşturun."), 410
+
+    agent_token = secrets.token_urlsafe(48)
+    db = get_db()
+    db.execute(
+        """UPDATE balance_server SET enrollment_token_hash = '', enrollment_expires_at = '',
+           agent_token_hash = ?, last_status = 'offline', last_error = '', last_checked_at = ?
+           WHERE id = ?""",
+        (_token_hash(agent_token), _now_utc(), row["id"]),
+    )
+    db.commit()
+    return jsonify(ok=True, agent_token=agent_token)
+
+
+@bp.post("/api/balance/agent/heartbeat")
+@csrf.exempt
+def agent_heartbeat():
+    server = _agent_from_request()
+    if not server:
+        return jsonify(error="Ajan anahtarı geçersiz veya devre dışı."), 401
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify(error="Geçersiz ölçüm verisi."), 400
+    db = get_db()
+    db.execute(
+        """UPDATE balance_server SET
+           last_status = 'online', last_error = '', last_seen_at = ?, last_checked_at = ?,
+           last_version = ?, hostname = ?, platform = ?, cpu_cores = ?, load_1m = ?,
+           ram_total_gib = ?, ram_used_percent = ?, disk_total_gib = ?, disk_free_gib = ?,
+           gpu_name = ?, gpu_driver = ?, gpu_status = ?, active_jobs = ?
+           WHERE id = ?""",
+        (
+            _now_utc(), _now_utc(),
+            str(payload.get("agent_version") or "1")[:32],
+            str(payload.get("hostname") or "")[:120],
+            str(payload.get("platform") or "")[:200],
+            _number(payload, "cpu_cores", 1, 1024, True),
+            _number(payload, "load_1m", 0, 100000),
+            _number(payload, "ram_total_gib", 0, 1000000),
+            _number(payload, "ram_used_percent", 0, 100, True),
+            _number(payload, "disk_total_gib", 0, 100000000),
+            _number(payload, "disk_free_gib", 0, 100000000),
+            str(payload.get("gpu_name") or "")[:160],
+            str(payload.get("gpu_driver") or "")[:40],
+            str(payload.get("gpu_status") or "unknown")[:40],
+            _number(payload, "active_jobs", 0, 1, True) or 0,
+            server["id"],
+        ),
+    )
+    db.commit()
+    return jsonify(ok=True, server_id=server["id"])
+
+
+@bp.post("/api/balance/agent/jobs/claim")
+@csrf.exempt
+def agent_claim():
+    server = _agent_from_request()
+    if not server:
+        return jsonify(error="Ajan anahtarı geçersiz veya devre dışı."), 401
+    db = get_db()
+    row = db.execute(
+        """SELECT * FROM download_job
+           WHERE status = 'queued' AND worker_server_id = ?
+           ORDER BY priority DESC, id LIMIT 1""",
+        (server["id"],),
+    ).fetchone()
+    if not row:
+        return jsonify(job=None)
+    changed = db.execute(
+        """UPDATE download_job SET status = 'downloading', priority = 0,
+           worker_active = 1, process_pid = NULL, updated_at = CURRENT_TIMESTAMP
+           WHERE id = ? AND status = 'queued' AND worker_server_id = ?""",
+        (row["id"], server["id"]),
+    ).rowcount
+    db.commit()
+    if not changed:
+        return jsonify(job=None)
+    job = dict(row)
+    job["status"] = "downloading"
+    return jsonify(job=job)
+
+
+def _owned_job(server, job_id):
+    return get_db().execute(
+        """SELECT * FROM download_job WHERE id = ? AND worker_server_id = ?
+           AND status = 'downloading'""",
+        (job_id, server["id"]),
+    ).fetchone()
+
+
+@bp.post("/api/balance/agent/jobs/<int:job_id>/progress")
+@csrf.exempt
+def agent_progress(job_id):
+    server = _agent_from_request()
+    if not server:
+        return jsonify(error="Ajan anahtarı geçersiz."), 401
+    job = _owned_job(server, job_id)
+    if not job:
+        return jsonify(error="İş bu ajana ait değil veya artık etkin değil."), 409
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify(error="Geçersiz ilerleme verisi."), 400
+    progress = _number(payload, "progress", 0, 99.9)
+    if progress is None:
+        return jsonify(error="İlerleme değeri geçersiz."), 400
+    speed = str(payload.get("speed") or "")[:80]
+    eta = _number(payload, "eta_seconds", 0, 365 * 24 * 3600, True)
+    db = get_db()
+    db.execute(
+        """UPDATE download_job SET progress = ?, speed = ?, eta_seconds = ?,
+           updated_at = CURRENT_TIMESTAMP WHERE id = ? AND worker_server_id = ? AND status = 'downloading'""",
+        (progress, speed, eta, job_id, server["id"]),
+    )
+    db.commit()
+    return jsonify(ok=True)
+
+
+@bp.put("/api/balance/agent/jobs/<int:job_id>/chunks")
+@csrf.exempt
+def agent_upload_chunk(job_id):
+    server = _agent_from_request()
+    if not server:
+        return jsonify(error="Ajan anahtarı geçersiz."), 401
+    if not _owned_job(server, job_id):
+        return jsonify(error="İş bu ajana ait değil veya artık etkin değil."), 409
+    if request.content_length is None or request.content_length > MAX_CHUNK_BYTES:
+        return jsonify(error="Dosya parçası boyutu geçersiz."), 413
+    offset = request.headers.get("X-Chunk-Offset", "")
+    total = request.headers.get("X-Chunk-Total", "")
+    try:
+        offset = int(offset)
+        total = int(total)
+    except (TypeError, ValueError):
+        return jsonify(error="Dosya aktarım bilgisi eksik."), 400
+    if offset < 0 or total <= 0 or total > MAX_REMOTE_FILE_BYTES or offset >= total:
+        return jsonify(error="Dosya aktarım bilgisi geçersiz."), 400
+    data = request.get_data(cache=False)
+    if not data or len(data) > MAX_CHUNK_BYTES or offset + len(data) > total:
+        return jsonify(error="Dosya parçası geçersiz."), 400
+
+    incoming = Path(current_app.config["DATABASE_PATH"]).resolve().parent / "balance-incoming"
+    incoming.mkdir(mode=0o700, parents=True, exist_ok=True)
+    target = incoming / f"{job_id}.part"
+    if offset == 0:
+        mode = "wb"
+    else:
+        try:
+            if target.stat().st_size != offset:
+                return jsonify(error="Dosya parçası sırası tutmuyor."), 409
+        except OSError:
+            return jsonify(error="Önceki dosya parçası bulunamadı."), 409
+        mode = "ab"
+    with target.open(mode) as output:
+        output.write(data)
+        output.flush()
+    return jsonify(ok=True, received=offset + len(data), total=total)
+
+
+@bp.post("/api/balance/agent/jobs/<int:job_id>/finish")
+@csrf.exempt
+def agent_finish(job_id):
+    server = _agent_from_request()
+    if not server:
+        return jsonify(error="Ajan anahtarı geçersiz."), 401
+    row = _owned_job(server, job_id)
+    if not row:
+        return jsonify(error="İş bu ajana ait değil veya artık etkin değil."), 409
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify(error="Dosya bilgisi geçersiz."), 400
+    size = _number(payload, "size", 1, MAX_REMOTE_FILE_BYTES, True)
+    filename = payload.get("filename", "")
+    if size is None or not isinstance(filename, str):
+        return jsonify(error="Dosya boyutu veya adı geçersiz."), 400
+    filename = Path(filename.replace("\\", "/")).name
+    filename = secure_filename(filename)[:240]
+    from .downloader import (
+        VIDEO_EXTENSIONS, _register_media_file, _register_series_episode,
+        _safe_component, _target_directory, _unique_path,
+    )
+    suffix = Path(filename).suffix.lower()
+    if suffix not in VIDEO_EXTENSIONS:
+        return jsonify(error="Ajan desteklenmeyen dosya biçimi gönderdi."), 400
+    incoming = Path(current_app.config["DATABASE_PATH"]).resolve().parent / "balance-incoming"
+    source = incoming / f"{job_id}.part"
+    try:
+        if not source.is_file() or source.stat().st_size != size:
+            return jsonify(error="Aktarılan dosyanın boyutu uyuşmuyor."), 409
+        target_dir = _target_directory(row)
+        target_dir.mkdir(parents=True, exist_ok=True)
+        target = _unique_path(target_dir / _safe_component(filename))
+        shutil.move(str(source), str(target))
+        app = current_app._get_current_object()
+        _register_media_file(app, row, target)
+        _register_series_episode(app, row, target)
+        db = get_db()
+        db.execute(
+            """UPDATE download_job SET status = 'completed', progress = 100, file_path = ?,
+               error = '', error_report = '', process_pid = NULL, worker_active = 0,
+               speed = '', eta_seconds = 0, downloaded_bytes = ?, updated_at = CURRENT_TIMESTAMP
+               WHERE id = ? AND worker_server_id = ?""",
+            (str(target), size, job_id, server["id"]),
+        )
+        db.commit()
+        return jsonify(ok=True, status="completed")
+    except Exception as error:
+        current_app.logger.exception("Balanced download job %s could not be finalized.", job_id)
+        return jsonify(error=str(error)[:500]), 500
+
+
+@bp.post("/api/balance/agent/jobs/<int:job_id>/fail")
+@csrf.exempt
+def agent_fail(job_id):
+    server = _agent_from_request()
+    if not server:
+        return jsonify(error="Ajan anahtarı geçersiz."), 401
+    row = _owned_job(server, job_id)
+    if not row:
+        return jsonify(error="İş bu ajana ait değil veya artık etkin değil."), 409
+    payload = request.get_json(silent=True) or {}
+    reason = str(payload.get("error") or "Denge sunucusunda indirme başarısız oldu.")[:1200]
+    db = get_db()
+    db.execute(
+        """UPDATE download_job SET status = 'queued', worker_server_id = NULL,
+           worker_active = 0, process_pid = NULL, progress = 0, speed = '', eta_seconds = NULL,
+           downloaded_bytes = 0, error = 'Denge sunucusu başarısız oldu; ana sunucuda yeniden deneniyor.',
+           error_report = ?, updated_at = CURRENT_TIMESTAMP
+           WHERE id = ? AND worker_server_id = ? AND status = 'downloading'""",
+        (reason, job_id, server["id"]),
+    )
+    db.commit()
+    return jsonify(ok=True, status="queued_on_main")
