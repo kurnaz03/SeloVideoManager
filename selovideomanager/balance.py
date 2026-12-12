@@ -332,6 +332,16 @@ def agent_cancelled(job_id):
     if not server:
         return jsonify(error="Ajan anahtarı geçersiz."), 401
     db = get_db()
+    row = db.execute(
+        "SELECT * FROM download_job WHERE id = ? AND worker_server_id = ?",
+        (job_id, server["id"]),
+    ).fetchone()
+    if row:
+        try:
+            from .downloader import _target_directory
+            (_target_directory(row) / f".selo-balance-{job_id}.part").unlink(missing_ok=True)
+        except OSError:
+            pass
     changed = db.execute(
         """UPDATE download_job SET status = 'cancelled', worker_active = 0,
            process_pid = NULL, pause_requested = 0, cancel_requested = 0,
