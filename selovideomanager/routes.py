@@ -520,6 +520,53 @@ def _https_helper_ready():
         return False
 
 
+def _network_interface_counters():
+    """Return received/sent byte counters for physical network interfaces."""
+    virtual_prefixes = ("lo", "veth", "docker", "br-", "virbr", "tun", "tap", "wg")
+    try:
+        lines = Path("/proc/net/dev").read_text(encoding="ascii").splitlines()[2:]
+    except OSError:
+        return None
+
+    interfaces = []
+    fallback = []
+    for line in lines:
+        if ":" not in line:
+            continue
+        name, raw_stats = line.split(":", 1)
+        name = name.strip()
+        try:
+            values = [int(value) for value in raw_stats.split()]
+            received, sent = values[0], values[8]
+        except (ValueError, IndexError):
+            continue
+        if name != "lo":
+            fallback.append((received, sent))
+        if name and not name.startswith(virtual_prefixes):
+            interfaces.append((received, sent))
+
+    selected = interfaces or fallback
+    if not selected:
+        return None
+    return (sum(item[0] for item in selected), sum(item[1] for item in selected))
+
+
+def _network_io_metrics(sample_seconds=0.3):
+    before = _network_interface_counters()
+    if before is None:
+        return {"network_rx_mbps": None, "network_tx_mbps": None}
+    started = time.monotonic()
+    time.sleep(sample_seconds)
+    after = _network_interface_counters()
+    elapsed = time.monotonic() - started
+    if after is None or elapsed <= 0 or after[0] < before[0] or after[1] < before[1]:
+        return {"network_rx_mbps": None, "network_tx_mbps": None}
+    return {
+        "network_rx_mbps": round((after[0] - before[0]) * 8 / elapsed / 1_000_000, 2),
+        "network_tx_mbps": round((after[1] - before[1]) * 8 / elapsed / 1_000_000, 2),
+    }
+
+
 def _server_metrics():
     data_dir = Path(current_app.config["DATABASE_PATH"]).resolve().parent
     disk = shutil.disk_usage(data_dir)
@@ -536,6 +583,7 @@ def _server_metrics():
         load_1m = os.getloadavg()[0]
     except (AttributeError, OSError):
         load_1m = None
+    network_metrics = _network_io_metrics()
     return {
         "hostname": socket.gethostname(),
         "platform": platform.platform(),
@@ -546,6 +594,7 @@ def _server_metrics():
         "disk_total_gib": round(disk.total / 1024**3, 1),
         "disk_used_percent": round(disk.used * 100 / disk.total) if disk.total else 0,
         "disk_free_gib": round(disk.free / 1024**3, 1),
+        **network_metrics,
     }
 
 
