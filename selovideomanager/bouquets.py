@@ -255,6 +255,7 @@ def create_user():
     username = request.form.get("username", "").strip()
     notes = request.form.get("notes", "").strip()
     password = request.form.get("password", "")
+    created = False
     try:
         if not name or len(name) > 100:
             raise ValueError("Kullanıcı adı/etiketi 1–100 karakter olmalıdır.")
@@ -294,6 +295,7 @@ def create_user():
             [(cursor.lastrowid, value) for value in bouquet_ids],
         )
         db.commit()
+        created = True
         flash(f"“{name}” kullanıcısı oluşturuldu. Paket süresi başlatıldı ve M3U bağlantısı hazır.", "success")
     except ValueError as error:
         db.rollback()
@@ -301,7 +303,7 @@ def create_user():
     except Exception:
         db.rollback()
         flash("Bu kullanıcı kodu kullanımda veya kayıt sırasında hata oluştu.", "error")
-    return redirect(url_for("customers.index"))
+    return redirect(url_for("customers.index") if created else url_for("customers.create"))
 
 
 @bp.post("/users/<int:user_id>/edit")
