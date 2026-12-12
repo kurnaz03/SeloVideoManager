@@ -1126,6 +1126,8 @@ def jobs():
             "status": row["status"], "progress": row["progress"],
             "speed": row["speed"] or "", "eta_seconds": row["eta_seconds"],
             "downloaded_bytes": row["downloaded_bytes"] or 0,
+            "worker_server_id": row["worker_server_id"],
+            "worker_server_name": row["worker_server_name"] or "",
             "file_name": Path(row["file_path"]).name if row["file_path"] else "",
             "error": row["error"], "created_at": row["created_at"],
         } for row in rows],
