@@ -728,6 +728,23 @@ def ensure_worker(app):
                         with app.app_context():
                             db = get_db()
                             cutoff = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() - 45))
+                            stale_rows = db.execute(
+                                """SELECT * FROM download_job
+                                   WHERE worker_server_id IS NOT NULL
+                                     AND status IN ('queued', 'downloading')
+                                     AND worker_server_id NOT IN (
+                                       SELECT id FROM balance_server WHERE agent_enabled = 1
+                                         AND last_status = 'online' AND last_seen_at >= ?
+                                     )""",
+                                (cutoff,),
+                            ).fetchall()
+                            for stale_job in stale_rows:
+                                if stale_job["status"] == "downloading":
+                                    try:
+                                        partial = _target_directory(stale_job) / f".selo-balance-{stale_job['id']}.part"
+                                        partial.unlink(missing_ok=True)
+                                    except OSError:
+                                        pass
                             db.execute(
                                 """UPDATE download_job SET status = 'queued', worker_server_id = NULL,
                                    worker_active = 0, process_pid = NULL,
