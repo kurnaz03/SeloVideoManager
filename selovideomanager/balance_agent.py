@@ -147,6 +147,14 @@ def _gpu_metrics():
             if re.search(r"VGA compatible controller|3D controller|Display controller", line, re.I):
                 name = line.split(":", 2)[-1].strip()[:160]
                 if re.search(r"NVIDIA", line, re.I):
+                    try:
+                        install_state = (DATA_DIR / "gpu-driver-state").read_text(encoding="utf-8")
+                    except OSError:
+                        install_state = ""
+                    if "install_failed" in install_state:
+                        return name, "kurulum başarısız", "install_failed"
+                    if "installed_reboot_recommended" in install_state:
+                        return name, "yeniden başlatma gerekli", "reboot_required"
                     return name, "", "detected_driver_pending"
                 if re.search(r"AMD|ATI", line, re.I):
                     return name, "kernel/firmware", "ready"
