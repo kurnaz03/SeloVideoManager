@@ -13,26 +13,30 @@
   .balance-submit{background:#13abc1;color:white}
   .balance-action{background:#e8f4f8;color:#14506a}
   .balance-delete{background:#fff0f0;color:#a52c35}
-  .balance-server-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}
-  .balance-server-card{min-width:0;border:1px solid #dfe7ef;border-radius:14px;padding:16px;background:#fff}
-  .balance-server-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
-  .balance-server-top h3{margin:0 0 5px;font-size:1.04rem;overflow-wrap:anywhere}
-  .balance-url{display:block;color:#63788a;overflow-wrap:anywhere;font-size:.9rem}
+  .balance-table-wrap{overflow-x:auto;margin-top:14px;border:1px solid #dfe7ef;border-radius:12px}
+  .balance-table{width:100%;min-width:1080px;border-collapse:collapse;background:#fff}
+  .balance-table th,.balance-table td{padding:13px 14px;border-bottom:1px solid #e7edf2;text-align:left;vertical-align:top}
+  .balance-table th{background:#f5f8fb;color:#536273;font-size:.82rem;text-transform:uppercase;letter-spacing:.03em}
+  .balance-table tr:last-child td{border-bottom:0}
+  .balance-server-name{font-weight:750;color:#18324b;overflow-wrap:anywhere}
+  .balance-url{display:block;color:#63788a;overflow-wrap:anywhere;font-size:.86rem;margin-top:4px}
   .balance-state{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;padding:6px 9px;border-radius:999px;font-size:.8rem;font-weight:700;background:#edf1f5;color:#536273}
   .balance-state::before{content:"";width:8px;height:8px;border-radius:50%;background:#8795a4}
   .balance-state.online{background:#e8f7ef;color:#187a4b}
   .balance-state.online::before{background:#20a66a}
   .balance-state.offline{background:#fff0f0;color:#a52c35}
   .balance-state.offline::before{background:#d94c53}
-  .balance-server-detail{display:flex;flex-wrap:wrap;gap:8px 18px;margin:15px 0;color:#536273;font-size:.88rem}
-  .balance-server-error{margin:0 0 12px;color:#a52c35;font-size:.86rem;overflow-wrap:anywhere}
-  .balance-install-info{margin:10px 0;color:#31576a;font-size:.88rem}
+  .balance-server-detail{display:flex;flex-wrap:wrap;gap:6px 12px;color:#536273;font-size:.84rem;min-width:190px}
+  .balance-server-error{margin:0 0 8px;color:#a52c35;font-size:.86rem;overflow-wrap:anywhere}
+  .balance-install-info{margin:8px 0;color:#31576a;font-size:.84rem}
   .balance-install-log{max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px;border-radius:9px;background:#f4f7fa;color:#425466;font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
-  .balance-actions{display:flex;flex-wrap:wrap;gap:8px}
-  .balance-actions form{margin:0}
-  .balance-edit{margin-top:13px;border-top:1px solid #e6edf2;padding-top:12px}
-  .balance-edit summary{cursor:pointer;color:#14506a;font-weight:700}
-  .balance-edit .balance-form{grid-template-columns:minmax(220px,1fr) auto;margin:12px 0 0;padding:0;border:0;background:transparent}
+  .balance-actions{display:flex;flex-wrap:wrap;gap:7px;min-width:250px}
+  .balance-actions form{display:inline-flex;margin:0}
+  .balance-actions button{min-height:38px;padding:8px 11px;font-size:.84rem}
+  .balance-action:disabled,.balance-delete:disabled{opacity:.55;cursor:not-allowed}
+  .balance-edit{margin-top:8px}
+  .balance-edit summary{cursor:pointer;color:#14506a;font-weight:700;font-size:.85rem}
+  .balance-edit .balance-form{grid-template-columns:repeat(2,minmax(160px,1fr));margin:10px 0 0;padding:10px;border:1px solid #e6edf2;background:#f8fbfd}
   .balance-empty{padding:22px;border:1px dashed #cbd7e1;border-radius:14px;text-align:center;color:#63788a}
   @media(max-width:700px){.balance-form,.balance-edit .balance-form{grid-template-columns:1fr}.balance-submit{width:100%}}
 </style>
@@ -88,87 +92,76 @@
   <p class="muted">Parola veritabanına kaydedilmez; yalnızca bu kurulum bağlantısında kullanılır. İlk SSH bağlantısında sunucu parmak izi panele kaydedilir. Bu işlem için panelde HTTPS etkin olmalı.</p>
 
   {% if balance_servers %}
-    <div class="balance-server-list">
-      {% for server in balance_servers %}
-        <article class="balance-server-card" data-balance-server-id="{{ server.id }}">
-          <div class="balance-server-top">
-            <div>
-              <h3>{{ server.name }}</h3>
-              {% if server.hostname %}<span class="balance-url">{{ server.hostname }} · {{ server.platform }}</span>{% else %}<span class="balance-url">Ajan henüz bağlanmadı</span>{% endif %}
-            </div>
-            {% if server.install_status in ['queued', 'connecting', 'installing', 'waiting_agent', 'updating'] %}
-              <span class="balance-state unknown" data-balance-status>{% if server.install_status == 'updating' %}Ajan güncelleniyor{% elif server.install_status == 'waiting_agent' %}Ajan bağlantısı bekleniyor{% else %}Kurulum: {{ server.install_status }}{% endif %}</span>
-            {% elif server.last_status == 'online' and server.last_seen_at %}
-              <span class="balance-state online" data-balance-status>Çevrimiçi</span>
-            {% elif server.agent_token_hash %}
-              <span class="balance-state offline" data-balance-status>Çevrimdışı</span>
-            {% elif server.install_status == 'failed' %}
-              <span class="balance-state offline" data-balance-status>Kurulum başarısız</span>
-            {% else %}
-              <span class="balance-state unknown" data-balance-status>Kurulum bekliyor</span>
-            {% endif %}
-          </div>
-          {% if server.ssh_host %}<p class="balance-install-info">SSH: {{ server.ssh_username }}@{{ server.ssh_host }}:{{ server.ssh_port }}{% if server.ssh_fingerprint %} · Parmak izi: {{ server.ssh_fingerprint }}{% endif %}</p>{% endif %}
-          {% if server.install_status or server.last_error %}
-            <p class="balance-install-info" data-install-state>{{ server.install_log.split('\n')[-1] if server.install_log else server.last_error or server.install_status }}</p>
-            {% if server.last_error %}<p class="balance-server-error" data-install-error>{{ server.last_error }}</p>{% endif %}
-            <details><summary>Kurulum günlüğü</summary><pre class="balance-install-log" data-install-log>{{ server.install_log }}</pre></details>
-          {% endif %}
-          <div class="balance-server-detail">
-            {% if server.cpu_cores %}<span>CPU: {{ server.cpu_cores }} çekirdek · yük {{ server.load_1m or 0 }}</span>{% endif %}
-            {% if server.ram_total_gib is not none %}<span>RAM: {{ server.ram_total_gib }} GiB · %{{ server.ram_used_percent or 0 }}</span>{% endif %}
-            {% if server.disk_total_gib is not none %}<span>Disk: {{ server.disk_free_gib }} / {{ server.disk_total_gib }} GiB boş</span>{% endif %}
-            {% if server.gpu_name %}<span>GPU: {{ server.gpu_name }}{% if server.gpu_driver %} · {{ server.gpu_driver }}{% elif server.gpu_status == 'detected_driver_pending' %} · sürücü bekleniyor{% endif %}{% if server.gpu_status == 'reboot_required' %} · yeniden başlatma gerekli{% elif server.gpu_status == 'install_failed' %} · sürücü kurulumu başarısız{% endif %}</span>{% endif %}
-            {% if server.agent_token_hash %}<span>Aktif iş: {{ server.active_jobs or 0 }}</span><span>Ajan sürümü: {{ server.last_version or 'bilinmiyor' }}</span>{% endif %}
-            <span>Son sinyal: {{ server.last_seen_at or 'Henüz alınmadı' }}</span>
-          </div>
-          <div class="balance-actions">
-            {% if server.install_status == 'updating' %}
-              <form method="post" action="{{ url_for('balance.server_check', server_id=server.id) }}">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button class="balance-action" type="submit">Durumu yenile</button>
-              </form>
-            {% elif not server.agent_token_hash and server.install_status == 'failed' and server.ssh_host %}
-              <form method="post" action="{{ url_for('balance.server_retry', server_id=server.id) }}">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <label class="field">SSH parolasını tekrar gir
-                  <input name="ssh_password" type="password" autocomplete="new-password" required>
-                </label>
-                <button class="balance-submit" type="submit">Kurulumu yeniden dene</button>
-              </form>
-            {% elif not server.agent_token_hash and server.install_status not in ['queued', 'connecting', 'installing', 'waiting_agent'] %}
-              <form method="post" action="{{ url_for('balance.server_setup', server_id=server.id) }}">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button class="balance-action" type="submit">Tek kullanımlık komutu göster</button>
-              </form>
-            {% else %}
-              <form method="post" action="{{ url_for('balance.server_agent_update', server_id=server.id) }}">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button class="balance-action" type="submit">Ajanı güncelle</button>
-              </form>
-              <form method="post" action="{{ url_for('balance.server_check', server_id=server.id) }}">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button class="balance-action" type="submit">Durumu yenile</button>
-              </form>
-            {% endif %}
-            <form method="post" action="{{ url_for('balance.server_delete', server_id=server.id) }}" onsubmit="return confirm('Bu denge sunucusu panelden kaldırılsın mı?')">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <button class="balance-delete" type="submit">Sil</button>
-            </form>
-          </div>
-          <details class="balance-edit">
-            <summary>Sunucu adını düzenle</summary>
-            <form method="post" action="{{ url_for('balance.server_save') }}" class="balance-form">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <input type="hidden" name="server_id" value="{{ server.id }}">
-              <label class="field">Sunucu adı
-                <input name="name" type="text" maxlength="80" value="{{ server.name }}" required>
-              </label>
-              <button class="balance-submit" type="submit">Kaydet</button>
-            </form>
-          </details>
-        </article>
-      {% endfor %}
+    <div class="balance-table-wrap">
+      <table class="balance-table">
+        <thead><tr><th>Sunucu</th><th>Durum</th><th>Kaynaklar</th><th>Son sinyal</th><th>İşlemler</th></tr></thead>
+        <tbody>
+        {% for server in balance_servers %}
+          <tr data-balance-server-id="{{ server.id }}">
+            <td>
+              <div class="balance-server-name">{{ server.name }}</div>
+              <span class="balance-url">{{ server.ssh_host or server.hostname or 'Ajan henüz bağlanmadı' }}{% if server.ssh_port %}:{{ server.ssh_port }}{% endif %}</span>
+              {% if server.install_status or server.last_error %}
+                <p class="balance-install-info" data-install-state>{{ server.install_log.split('\n')[-1] if server.install_log else server.last_error or server.install_status }}</p>
+                {% if server.last_error %}<p class="balance-server-error" data-install-error>{{ server.last_error }}</p>{% endif %}
+                <details><summary>İşlem günlüğü</summary><pre class="balance-install-log" data-install-log>{{ server.install_log }}</pre></details>
+              {% endif %}
+              <details class="balance-edit">
+                <summary>Düzenle</summary>
+                <form method="post" action="{{ url_for('balance.server_save') }}" class="balance-form" autocomplete="off">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <input type="hidden" name="server_id" value="{{ server.id }}">
+                  <label class="field">Sunucu adı<input name="name" type="text" maxlength="80" value="{{ server.name }}" required></label>
+                  <label class="field">IP adresi<input name="host" type="text" value="{{ server.ssh_host }}" inputmode="url" required></label>
+                  <label class="field">SSH portu<input name="ssh_port" type="number" min="1" max="65535" value="{{ server.ssh_port or 22 }}" required></label>
+                  <label class="field">SSH kullanıcı adı<input name="ssh_username" type="text" maxlength="120" value="{{ server.ssh_username or 'root' }}" required></label>
+                  <button class="balance-submit" type="submit">Değişiklikleri kaydet</button>
+                </form>
+              </details>
+            </td>
+            <td>
+              {% if server.install_status in ['queued', 'connecting', 'installing', 'waiting_agent', 'updating', 'restarting', 'shutting_down'] %}
+                <span class="balance-state unknown" data-balance-status>{% if server.install_status == 'updating' %}Ajan güncelleniyor{% elif server.install_status == 'waiting_agent' %}Ajan bağlantısı bekleniyor{% elif server.install_status == 'restarting' %}Yeniden başlatılıyor{% elif server.install_status == 'shutting_down' %}Kapatılıyor{% else %}{{ server.install_status }}{% endif %}</span>
+              {% elif server.last_status == 'online' and server.last_seen_at %}
+                <span class="balance-state online" data-balance-status>Çevrimiçi</span>
+              {% elif server.agent_token_hash %}
+                <span class="balance-state offline" data-balance-status>Çevrimdışı</span>
+              {% elif server.install_status == 'failed' %}
+                <span class="balance-state offline" data-balance-status>Kurulum başarısız</span>
+              {% else %}
+                <span class="balance-state unknown" data-balance-status>Kurulum bekliyor</span>
+              {% endif %}
+              {% if server.gpu_status == 'reboot_required' %}<div class="balance-install-info">GPU için yeniden başlatma gerekli</div>{% endif %}
+            </td>
+            <td><div class="balance-server-detail">
+              {% if server.cpu_cores %}<span>CPU {{ server.cpu_cores }} çekirdek</span>{% endif %}
+              {% if server.ram_total_gib is not none %}<span>RAM {{ server.ram_total_gib }} GiB · %{{ server.ram_used_percent or 0 }}</span>{% endif %}
+              {% if server.disk_total_gib is not none %}<span>Disk {{ server.disk_free_gib }} / {{ server.disk_total_gib }} GiB boş</span>{% endif %}
+              {% if server.gpu_name %}<span>GPU {{ server.gpu_name }}{% if server.gpu_driver %} · {{ server.gpu_driver }}{% endif %}</span>{% endif %}
+              {% if server.agent_token_hash %}<span>Ajan v{{ server.last_version or 'bilinmiyor' }}</span><span>Aktif iş: {{ server.active_jobs or 0 }}</span>{% endif %}
+            </div></td>
+            <td>{{ server.last_seen_at or 'Henüz alınmadı' }}</td>
+            <td>
+              <div class="balance-actions">
+                {% if server.install_status == 'updating' %}
+                  <form method="post" action="{{ url_for('balance.server_check', server_id=server.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="balance-action" type="submit">Durumu yenile</button></form>
+                {% elif not server.agent_token_hash and server.install_status == 'failed' and server.ssh_host %}
+                  <form method="post" action="{{ url_for('balance.server_retry', server_id=server.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label class="field">SSH parolasını tekrar gir<input name="ssh_password" type="password" autocomplete="new-password" required></label><button class="balance-submit" type="submit">Kurulumu yeniden dene</button></form>
+                {% elif not server.agent_token_hash and server.install_status not in ['queued', 'connecting', 'installing', 'waiting_agent'] %}
+                  <form method="post" action="{{ url_for('balance.server_setup', server_id=server.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="balance-action" type="submit">Kurulum komutunu göster</button></form>
+                {% else %}
+                  <form method="post" action="{{ url_for('balance.server_agent_update', server_id=server.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="balance-action" type="submit">Ajanı güncelle</button></form>
+                  <form method="post" action="{{ url_for('balance.server_check', server_id=server.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="balance-action" type="submit">Durumu yenile</button></form>
+                {% endif %}
+                <form method="post" action="{{ url_for('balance.server_power', server_id=server.id) }}" onsubmit="return confirm('Sunucu yeniden başlatılacak. Aktif iş olmadığını doğruladın mı?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="restart"><button class="balance-action" type="submit">Yeniden başlat</button></form>
+                <form method="post" action="{{ url_for('balance.server_power', server_id=server.id) }}" onsubmit="return confirm('Sunucu kapatılacak ve tekrar açmak için sağlayıcı panelinden açman gerekecek. Devam edilsin mi?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="shutdown"><button class="balance-delete" type="submit">Kapat</button></form>
+                <form method="post" action="{{ url_for('balance.server_delete', server_id=server.id) }}" onsubmit="return confirm('Sunucu kaydı panelden silinsin mi? Uzak sunucudaki dosyalara dokunulmaz.')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="balance-delete" type="submit">Sil</button></form>
+              </div>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
     </div>
   {% else %}
     <div class="balance-empty">Henüz denge sunucusu eklenmedi. IP ve SSH bilgilerini girince kurulum panelden başlar.</div>
@@ -209,7 +202,7 @@
 <script>
 (() => {
   const statusUrl = {{ url_for('balance.server_status')|tojson }};
-  const labels = {queued:"Kuyrukta",connecting:"SSH bağlantısı kuruluyor",installing:"Kuruluyor",waiting_agent:"Ajanın ilk bağlantısı bekleniyor",complete:"Kurulum tamamlandı",failed:"Kurulum başarısız"};
+  const labels = {queued:"Kuyrukta",connecting:"SSH bağlantısı kuruluyor",installing:"Kuruluyor",waiting_agent:"Ajanın ilk bağlantısı bekleniyor",updating:"Ajan güncelleniyor",restarting:"Yeniden başlatılıyor",shutting_down:"Kapatılıyor",complete:"Kurulum tamamlandı",failed:"Kurulum başarısız"};
   async function pollBalance() {
     try {
       const response = await fetch(statusUrl, {credentials:"same-origin",cache:"no-store"});
@@ -221,7 +214,10 @@
         const state = card.querySelector("[data-balance-status]");
         const progress = card.querySelector("[data-install-state]");
         const log = card.querySelector("[data-install-log]");
-        if (state && server.last_status === "online") {
+        if (state && ["queued","connecting","installing","waiting_agent","updating","restarting","shutting_down"].includes(server.install_status)) {
+          state.textContent = labels[server.install_status] || server.install_status;
+          state.className = "balance-state unknown";
+        } else if (state && server.last_status === "online") {
           state.textContent = "Çevrimiçi";
           state.className = "balance-state online";
         } else if (state && server.install_status === "failed") {
