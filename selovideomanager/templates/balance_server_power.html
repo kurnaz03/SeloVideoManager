@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}{{ server_name }} · Sunucu işlemi{% endblock %}
+{% block content %}
+<header class="top">
+  <div><h1>{{ server_name }}</h1><span class="tag">Panelden {{ action_label }}</span></div>
+  <a class="button-link" href="{{ url_for('main.servers', _anchor='balance-servers') }}">Sunuculara dön</a>
+</header>
+<section class="card">
+  <h2>{% if action == 'restart' %}Sunucuyu yeniden başlat{% else %}Sunucuyu kapat{% endif %}</h2>
+  {% if action == 'restart' %}
+    <div class="notice info">SSH parolan bu işlem için kullanılır, kaydedilmez. Sunucuda aktif medya işi varsa işlem engellenir.</div>
+  {% else %}
+    <div class="notice error">Bu işlem sunucuyu kapatır. Tekrar açmak için sağlayıcının sunucu yönetim panelini kullanman gerekir. Aktif medya işi varsa işlem engellenir.</div>
+    <label class="check-row"><input type="checkbox" name="confirm_shutdown" value="yes" form="power-form" required> Sunucunun kapatılmasını onaylıyorum.</label>
+  {% endif %}
+  <form id="power-form" method="post" action="{{ url_for('balance.server_power', server_id=server_id) }}" class="balance-form" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="{{ action }}">
+    <label class="field">SSH parolası
+      <input name="ssh_password" type="password" autocomplete="new-password" required>
+    </label>
+    <button class="{% if action == 'restart' %}balance-action{% else %}balance-delete{% endif %}" type="submit">{% if action == 'restart' %}Yeniden başlatmayı başlat{% else %}Sunucuyu kapat{% endif %}</button>
+  </form>
+</section>
+{% endblock %}
