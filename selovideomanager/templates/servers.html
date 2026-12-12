@@ -93,7 +93,7 @@
             {% if server.cpu_cores %}<span>CPU: {{ server.cpu_cores }} çekirdek · yük {{ server.load_1m or 0 }}</span>{% endif %}
             {% if server.ram_total_gib is not none %}<span>RAM: {{ server.ram_total_gib }} GiB · %{{ server.ram_used_percent or 0 }}</span>{% endif %}
             {% if server.disk_total_gib is not none %}<span>Disk: {{ server.disk_free_gib }} / {{ server.disk_total_gib }} GiB boş</span>{% endif %}
-            {% if server.gpu_name %}<span>GPU: {{ server.gpu_name }}{% if server.gpu_driver %} · sürücü {{ server.gpu_driver }}{% elif server.gpu_status == 'detected_driver_pending' %} · sürücü bekleniyor / yeniden başlatma gerekebilir{% endif %}</span>{% endif %}
+            {% if server.gpu_name %}<span>GPU: {{ server.gpu_name }}{% if server.gpu_driver %} · {{ server.gpu_driver }}{% elif server.gpu_status == 'detected_driver_pending' %} · sürücü bekleniyor{% endif %}{% if server.gpu_status == 'reboot_required' %} · yeniden başlatma gerekli{% elif server.gpu_status == 'install_failed' %} · sürücü kurulumu başarısız{% endif %}</span>{% endif %}
             {% if server.agent_token_hash %}<span>Aktif iş: {{ server.active_jobs or 0 }}</span>{% endif %}
             <span>Son sinyal: {{ server.last_seen_at or 'Henüz alınmadı' }}</span>
           </div>
