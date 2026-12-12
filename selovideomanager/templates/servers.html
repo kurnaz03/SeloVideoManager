@@ -1,6 +1,40 @@
 {% extends "base.html" %}
 {% set https_busy = https_status and https_status.stage in ['validating', 'issuing', 'configuring', 'restarting'] %}
 {% block title %}Sunucular · SeloVideoManager{% endblock %}
+{% block head_extra %}
+<style>
+  .balance-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
+  .balance-heading p{margin:6px 0 0}
+  .balance-count{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:999px;background:#eef5fb;color:#18324b;font-size:.88rem;font-weight:700}
+  .balance-form{display:grid;grid-template-columns:1fr 1.4fr auto;align-items:end;gap:14px;margin:18px 0 22px;padding:16px;border:1px solid #dfe7ef;border-radius:14px;background:#f8fbfd}
+  .balance-form .field{margin:0}
+  .balance-form input{width:100%;box-sizing:border-box}
+  .balance-submit,.balance-action,.balance-delete{min-height:42px;padding:10px 14px;border:0;border-radius:10px;font:inherit;font-weight:700;cursor:pointer}
+  .balance-submit{background:#13abc1;color:white}
+  .balance-action{background:#e8f4f8;color:#14506a}
+  .balance-delete{background:#fff0f0;color:#a52c35}
+  .balance-server-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}
+  .balance-server-card{min-width:0;border:1px solid #dfe7ef;border-radius:14px;padding:16px;background:#fff}
+  .balance-server-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+  .balance-server-top h3{margin:0 0 5px;font-size:1.04rem;overflow-wrap:anywhere}
+  .balance-url{display:block;color:#63788a;overflow-wrap:anywhere;font-size:.9rem}
+  .balance-state{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;padding:6px 9px;border-radius:999px;font-size:.8rem;font-weight:700;background:#edf1f5;color:#536273}
+  .balance-state::before{content:"";width:8px;height:8px;border-radius:50%;background:#8795a4}
+  .balance-state.online{background:#e8f7ef;color:#187a4b}
+  .balance-state.online::before{background:#20a66a}
+  .balance-state.offline{background:#fff0f0;color:#a52c35}
+  .balance-state.offline::before{background:#d94c53}
+  .balance-server-detail{display:flex;flex-wrap:wrap;gap:8px 18px;margin:15px 0;color:#536273;font-size:.88rem}
+  .balance-server-error{margin:0 0 12px;color:#a52c35;font-size:.86rem;overflow-wrap:anywhere}
+  .balance-actions{display:flex;flex-wrap:wrap;gap:8px}
+  .balance-actions form{margin:0}
+  .balance-edit{margin-top:13px;border-top:1px solid #e6edf2;padding-top:12px}
+  .balance-edit summary{cursor:pointer;color:#14506a;font-weight:700}
+  .balance-edit .balance-form{grid-template-columns:1fr 1.4fr auto;margin:12px 0 0;padding:0;border:0;background:transparent}
+  .balance-empty{padding:22px;border:1px dashed #cbd7e1;border-radius:14px;text-align:center;color:#63788a}
+  @media(max-width:700px){.balance-form,.balance-edit .balance-form{grid-template-columns:1fr}.balance-submit{width:100%}}
+</style>
+{% endblock %}
 {% block content %}
 <header class="top">
   <div><h1>Sunucular</h1><span class="tag">Sunucu bilgileri ve güvenli bağlantı</span></div>
@@ -17,6 +51,75 @@
     <div class="tile"><strong>Bellek</strong>{% if metrics.ram_total_gib is not none %}{{ metrics.ram_total_gib }} GiB · %{{ metrics.ram_used_percent }} kullanım{% else %}Bilgi alınamadı{% endif %}</div>
     <div class="tile"><strong>Disk</strong>{{ metrics.disk_total_gib }} GiB · %{{ metrics.disk_used_percent }} kullanım · {{ metrics.disk_free_gib }} GiB boş</div>
   </div>
+</section>
+
+
+<section class="card" id="balance-servers">
+  <div class="balance-heading">
+    <div>
+      <h2>Denge sunucularını yönet</h2>
+      <p class="muted">Sunucu adreslerini kaydet, bağlantıyı kontrol et ve kayıtları buradan düzenle.</p>
+    </div>
+    <span class="balance-count">{{ balance_online_count }} çevrimiçi · {{ balance_servers|length }} kayıtlı</span>
+  </div>
+
+  <form method="post" action="{{ url_for('main.balance_server_save') }}" class="balance-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="field">Sunucu adı
+      <input name="name" type="text" maxlength="80" placeholder="Örn. Denge Sunucusu 1" required>
+    </label>
+    <label class="field">Sunucu adresi
+      <input name="base_url" type="url" maxlength="255" placeholder="https://sunucu.ornek.com veya http://192.168.1.20:8091" required>
+    </label>
+    <button class="balance-submit" type="submit">Sunucu ekle</button>
+  </form>
+
+  {% if balance_servers %}
+    <div class="balance-server-list">
+      {% for server in balance_servers %}
+        <article class="balance-server-card">
+          <div class="balance-server-top">
+            <div>
+              <h3>{{ server.name }}</h3>
+              <span class="balance-url">{{ server.base_url }}</span>
+            </div>
+            <span class="balance-state {{ server.last_status }}">{{ 'Çevrimiçi' if server.last_status == 'online' else 'Çevrimdışı' if server.last_status == 'offline' else 'Kontrol edilmedi' }}</span>
+          </div>
+          <div class="balance-server-detail">
+            {% if server.last_version %}<span>Sürüm: v{{ server.last_version }}</span>{% endif %}
+            <span>Son kontrol: {{ server.last_checked_at or 'Henüz kontrol edilmedi' }}</span>
+          </div>
+          {% if server.last_error %}<p class="balance-server-error">{{ server.last_error }}</p>{% endif %}
+          <div class="balance-actions">
+            <form method="post" action="{{ url_for('main.balance_server_check', server_id=server.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="balance-action" type="submit">Bağlantıyı kontrol et</button>
+            </form>
+            <form method="post" action="{{ url_for('main.balance_server_delete', server_id=server.id) }}" onsubmit="return confirm('Bu denge sunucusu kayıtlardan silinsin mi?')">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="balance-delete" type="submit">Sil</button>
+            </form>
+          </div>
+          <details class="balance-edit">
+            <summary>Sunucu bilgilerini düzenle</summary>
+            <form method="post" action="{{ url_for('main.balance_server_save') }}" class="balance-form">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="server_id" value="{{ server.id }}">
+              <label class="field">Sunucu adı
+                <input name="name" type="text" maxlength="80" value="{{ server.name }}" required>
+              </label>
+              <label class="field">Sunucu adresi
+                <input name="base_url" type="url" maxlength="255" value="{{ server.base_url }}" required>
+              </label>
+              <button class="balance-submit" type="submit">Kaydet</button>
+            </form>
+          </details>
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="balance-empty">Henüz denge sunucusu eklenmedi. İlk sunucuyu yukarıdaki formdan kaydedebilirsin.</div>
+  {% endif %}
 </section>
 
 <section class="card">
