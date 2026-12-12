@@ -380,7 +380,8 @@ def agent_upload_chunk(job_id):
     server = _agent_from_request()
     if not server:
         return jsonify(error="Ajan anahtarı geçersiz."), 401
-    if not _owned_job(server, job_id):
+    job = _owned_job(server, job_id)
+    if not job:
         return jsonify(error="İş bu ajana ait değil veya artık etkin değil."), 409
     if request.content_length is None or request.content_length > MAX_CHUNK_BYTES:
         return jsonify(error="Dosya parçası boyutu geçersiz."), 413
@@ -397,9 +398,16 @@ def agent_upload_chunk(job_id):
     if not data or len(data) > MAX_CHUNK_BYTES or offset + len(data) > total:
         return jsonify(error="Dosya parçası geçersiz."), 400
 
-    incoming = Path(current_app.config["DATABASE_PATH"]).resolve().parent / "balance-incoming"
-    incoming.mkdir(mode=0o700, parents=True, exist_ok=True)
-    target = incoming / f"{job_id}.part"
+    from .downloader import _target_directory
+    try:
+        target_dir = _target_directory(job)
+        target_dir.mkdir(parents=True, exist_ok=True)
+        free_bytes = shutil.disk_usage(target_dir).free
+    except OSError as error:
+        return jsonify(error=f"Medya klasörü yazılamıyor: {error.strerror or error}"), 507
+    if offset == 0 and total > max(0, free_bytes - 256 * 1024 * 1024):
+        return jsonify(error="Ana sunucuda dosya aktarımı için yeterli boş disk alanı yok."), 507
+    target = target_dir / f".selo-balance-{job_id}.part"
     if offset == 0:
         mode = "wb"
     else:
@@ -440,15 +448,14 @@ def agent_finish(job_id):
     suffix = Path(filename).suffix.lower()
     if suffix not in VIDEO_EXTENSIONS:
         return jsonify(error="Ajan desteklenmeyen dosya biçimi gönderdi."), 400
-    incoming = Path(current_app.config["DATABASE_PATH"]).resolve().parent / "balance-incoming"
-    source = incoming / f"{job_id}.part"
     try:
+        target_dir = _target_directory(row)
+        source = target_dir / f".selo-balance-{job_id}.part"
         if not source.is_file() or source.stat().st_size != size:
             return jsonify(error="Aktarılan dosyanın boyutu uyuşmuyor."), 409
-        target_dir = _target_directory(row)
         target_dir.mkdir(parents=True, exist_ok=True)
         target = _unique_path(target_dir / _safe_component(filename))
-        shutil.move(str(source), str(target))
+        source.replace(target)
         app = current_app._get_current_object()
         _register_media_file(app, row, target)
         _register_series_episode(app, row, target)
@@ -478,6 +485,13 @@ def agent_fail(job_id):
         return jsonify(error="İş bu ajana ait değil veya artık etkin değil."), 409
     payload = request.get_json(silent=True) or {}
     reason = str(payload.get("error") or "Denge sunucusunda indirme başarısız oldu.")[:1200]
+    row = _owned_job(server, job_id)
+    if row:
+        try:
+            from .downloader import _target_directory
+            (_target_directory(row) / f".selo-balance-{job_id}.part").unlink(missing_ok=True)
+        except OSError:
+            pass
     db = get_db()
     db.execute(
         """UPDATE download_job SET status = 'queued', worker_server_id = NULL,
