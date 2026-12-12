@@ -679,7 +679,7 @@ def agent_heartbeat():
            ram_total_gib = ?, ram_used_percent = ?, disk_total_gib = ?, disk_free_gib = ?,
            gpu_name = ?, gpu_driver = ?, gpu_status = ?, active_jobs = ?,
            network_rx_mbps = ?, network_tx_mbps = ?,
-           install_status = CASE WHEN install_status IN ('waiting_agent', 'installing', 'connecting', 'restarting')
+           install_status = CASE WHEN install_status IN ('waiting_agent', 'installing', 'connecting', 'restarting', 'shutting_down')
                                  THEN 'complete' ELSE install_status END
            WHERE id = ?""",
         (
