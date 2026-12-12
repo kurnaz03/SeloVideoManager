@@ -813,40 +813,51 @@ a.button-link:not(.button-secondary):hover,
 }
 
 
-/* Dashboard server fleet cards: soft light surfaces */
+/* Dashboard server cards: compact network metrics */
 .dashboard-fleet { margin: 0 0 18px; }
 .dashboard-section-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; margin: 0 0 13px; }
 .dashboard-section-heading h2 { margin: 0 0 4px; color: #263d57; }
 .dashboard-section-heading p { margin: 0; color: #718198; font-size: 12px; }
 .dashboard-small-link { color: #148fa0; font-size: 12px; font-weight: 700; text-decoration: none; white-space: nowrap; }
 .dashboard-small-link:hover { color: #087c8b; text-decoration: underline; }
-.dashboard-fleet-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 14px; }
-.dashboard-server-card { min-width: 0; padding: 17px; border: 1px solid #e3eaf0; border-radius: 15px; background: #fff; box-shadow: 0 8px 24px #263d570d; }
-.dashboard-server-card-head { display: flex; align-items: center; gap: 11px; padding: 12px; border: 1px solid #e5eef3; border-radius: 12px; background: linear-gradient(120deg, #f3fafb, #f8fbfd); }
-.dashboard-server-icon { display: grid; width: 40px; height: 40px; flex: 0 0 40px; place-items: center; border: 1px solid #d5ecee; border-radius: 11px; color: #258f9a; background: #eaf6f7; font-size: 19px; }
+.dashboard-fleet-grid { display: grid; max-width: 930px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 12px; }
+.dashboard-server-card { min-width: 0; padding: 14px; border: 1px solid #e3eaf0; border-radius: 14px; background: #fff; box-shadow: 0 8px 24px #263d570d; }
+.dashboard-server-card-head { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid #e5eef3; border-radius: 11px; background: linear-gradient(120deg, #f3fafb, #f8fbfd); }
+.dashboard-server-icon { display: grid; width: 38px; height: 38px; flex: 0 0 38px; place-items: center; border: 1px solid #d5ecee; border-radius: 10px; color: #258f9a; background: #eaf6f7; font-size: 18px; }
 .dashboard-server-identity { min-width: 0; flex: 1; }
-.dashboard-server-role { display: block; margin-bottom: 3px; color: #728397; font-size: 10px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; }
-.dashboard-server-identity h3 { margin: 0; overflow: hidden; color: #2b4058; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
-.dashboard-server-state { display: inline-flex; align-items: center; gap: 7px; padding: 6px 9px; border: 1px solid #d8eee4; border-radius: 999px; color: #397c64; background: #f0f8f4; font-size: 10px; font-weight: 700; white-space: nowrap; }
-.dashboard-server-state i { width: 7px; height: 7px; border-radius: 50%; background: #78c5a3; }
-.dashboard-server-platform { margin: 9px 0 13px 52px; overflow: hidden; color: #7a899a; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.dashboard-server-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
-.dashboard-server-metric { display: flex; min-width: 0; align-items: center; gap: 9px; padding: 10px 8px; border: 1px solid #edf1f4; border-radius: 11px; background: #fff; }
-.dashboard-server-gauge { --usage: 0%; --gauge-color: #69bfc8; position: relative; display: grid; width: 49px; height: 49px; flex: 0 0 49px; place-items: center; border-radius: 50%; background: conic-gradient(var(--gauge-color) var(--usage), #edf1f4 0); }
-.dashboard-server-gauge::before { position: absolute; width: 39px; height: 39px; border-radius: 50%; background: #fff; content: ""; }
-.dashboard-server-gauge span { position: relative; z-index: 1; color: #4a5d72; font-size: 9px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dashboard-server-role { display: block; margin-bottom: 3px; color: #728397; font-size: 9px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; }
+.dashboard-server-identity h3 { margin: 0; overflow: hidden; color: #2b4058; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.dashboard-server-state { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border: 1px solid #d8eee4; border-radius: 999px; color: #397c64; background: #f0f8f4; font-size: 9px; font-weight: 700; white-space: nowrap; }
+.dashboard-server-state i { width: 6px; height: 6px; border-radius: 50%; background: #78c5a3; }
+.dashboard-server-platform { margin: 8px 0 11px 48px; overflow: hidden; color: #7a899a; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.dashboard-server-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.dashboard-server-metric { display: flex; min-width: 0; align-items: center; gap: 7px; padding: 8px 6px; border: 1px solid #edf1f4; border-radius: 10px; background: #fff; }
+.dashboard-server-gauge { --usage: 0%; --gauge-color: #69bfc8; position: relative; display: grid; width: 44px; height: 44px; flex: 0 0 44px; place-items: center; border-radius: 50%; background: conic-gradient(var(--gauge-color) var(--usage), #edf1f4 0); }
+.dashboard-server-gauge::before { position: absolute; width: 35px; height: 35px; border-radius: 50%; background: #fff; content: ""; }
+.dashboard-server-gauge span { position: relative; z-index: 1; color: #4a5d72; font-size: 8px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .dashboard-server-gauge.ram { --gauge-color: #9395d5; }
 .dashboard-server-gauge.disk { --gauge-color: #78c3a2; }
 .dashboard-server-metric-copy { min-width: 0; }
-.dashboard-server-metric-copy strong { display: block; color: #344a61; font-size: 10px; }
-.dashboard-server-metric-copy small { display: block; margin-top: 4px; overflow-wrap: anywhere; color: #8190a1; font-size: 9px; line-height: 1.4; }
-.dashboard-server-future { display: flex; min-height: 135px; align-items: center; gap: 13px; padding: 18px; border: 1px solid #e5eaf0; border-radius: 15px; color: #66788d; background: #fff; box-shadow: 0 8px 24px #263d5708; }
-.dashboard-server-future > span { display: grid; width: 36px; height: 36px; flex: 0 0 36px; place-items: center; border: 1px solid #e2e8ed; border-radius: 11px; color: #8392a2; background: #fff; font-size: 20px; }
-.dashboard-server-future strong { color: #53677d; font-size: 12px; }
-.dashboard-server-future p { margin: 5px 0 0; color: #8290a0; font-size: 11px; line-height: 1.5; }
+.dashboard-server-metric-copy strong { display: block; color: #344a61; font-size: 9px; }
+.dashboard-server-metric-copy small { display: block; margin-top: 3px; overflow-wrap: anywhere; color: #8190a1; font-size: 8px; line-height: 1.35; }
+.dashboard-network-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 9px; }
+.dashboard-network-item { display: flex; min-width: 0; align-items: center; gap: 9px; padding: 8px 10px; border: 1px solid #e4f0f1; border-radius: 10px; background: #f4fafb; }
+.dashboard-network-item.outbound { border-color: #ecebf5; background: #f8f7fb; }
+.dashboard-network-icon { display: grid; width: 28px; height: 28px; flex: 0 0 28px; place-items: center; border-radius: 9px; color: #328f98; background: #e1f1f2; font-size: 17px; font-weight: 700; }
+.dashboard-network-item.outbound .dashboard-network-icon { color: #7779b8; background: #eeedf8; }
+.dashboard-network-item > div { min-width: 0; }
+.dashboard-network-item small { display: block; margin-bottom: 2px; color: #778799; font-size: 9px; }
+.dashboard-network-item strong { display: block; overflow: hidden; color: #3d7580; font-size: 11px; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.dashboard-network-item.outbound strong { color: #6d6eaa; }
+.dashboard-server-future { display: flex; min-height: 128px; align-items: center; gap: 12px; padding: 16px; border: 1px solid #e5eaf0; border-radius: 14px; color: #66788d; background: #fff; box-shadow: 0 8px 24px #263d5708; }
+.dashboard-server-future > span { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border: 1px solid #e2e8ed; border-radius: 10px; color: #8392a2; background: #fff; font-size: 19px; }
+.dashboard-server-future strong { color: #53677d; font-size: 11px; }
+.dashboard-server-future p { margin: 5px 0 0; color: #8290a0; font-size: 10px; line-height: 1.45; }
 @media (max-width: 600px) {
   .dashboard-section-heading { align-items: flex-start; }
   .dashboard-server-metrics { grid-template-columns: minmax(0, 1fr); }
-  .dashboard-server-metric { min-height: 69px; padding: 9px 11px; }
+  .dashboard-server-metric { min-height: 62px; padding: 8px 10px; }
+  .dashboard-server-metric-copy strong { font-size: 10px; }
+  .dashboard-server-metric-copy small { font-size: 9px; }
   .dashboard-server-future { min-height: auto; }
 }
