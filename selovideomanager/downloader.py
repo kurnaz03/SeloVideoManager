@@ -84,10 +84,14 @@ def init_db(app):
             ("eta_seconds", "INTEGER"),
             ("downloaded_bytes", "INTEGER NOT NULL DEFAULT 0"),
             ("error_report", "TEXT NOT NULL DEFAULT ''"),
+            ("worker_server_id", "INTEGER"),
         ):
             if name not in columns:
                 db.execute(f"ALTER TABLE download_job ADD COLUMN {name} {declaration}")
         db.execute("CREATE INDEX IF NOT EXISTS idx_download_job_status ON download_job(status, id)")
+        db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_download_job_worker ON download_job(worker_server_id, status, id)"
+        )
         db.commit()
 
 
