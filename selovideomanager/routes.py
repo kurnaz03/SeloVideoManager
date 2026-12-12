@@ -183,10 +183,10 @@ def settings():
                         flash("Seçilen TMDB dil ve ülke seçeneği geçersiz.", "error")
                     else:
                         db.execute(
-                            \"\"\"INSERT INTO app_setting (key, value, updated_at)
+                            """INSERT INTO app_setting (key, value, updated_at)
                                VALUES (?, ?, CURRENT_TIMESTAMP)
                                ON CONFLICT(key) DO UPDATE SET
-                                 value = excluded.value, updated_at = CURRENT_TIMESTAMP\"\"\",
+                                 value = excluded.value, updated_at = CURRENT_TIMESTAMP""",
                             ("tmdb_language", language),
                         )
                         db.commit()
@@ -202,10 +202,10 @@ def settings():
             try:
                 tmdb_request("configuration", api_key=api_key)
                 db.execute(
-                    \"\"\"INSERT INTO app_setting (key, value, updated_at)
+                    """INSERT INTO app_setting (key, value, updated_at)
                        VALUES (?, ?, CURRENT_TIMESTAMP)
                        ON CONFLICT(key) DO UPDATE SET
-                         value = excluded.value, updated_at = CURRENT_TIMESTAMP\"\"\",
+                         value = excluded.value, updated_at = CURRENT_TIMESTAMP""",
                     ("tmdb_api_key", api_key),
                 )
                 db.commit()
