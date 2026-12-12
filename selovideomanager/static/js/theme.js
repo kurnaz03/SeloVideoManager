@@ -46,3 +46,44 @@
   mobile.addEventListener("change", () => render());
   render();
 })();
+
+(() => {
+  const root = document.querySelector("[data-settings-tabs]");
+  if (!root) return;
+  const tabs = Array.from(root.querySelectorAll('[role="tab"]'));
+  const panels = Array.from(root.parentElement.querySelectorAll("[data-settings-panel]"));
+  if (!tabs.length || !panels.length) return;
+
+  function activate(tab, updateHash = false) {
+    tabs.forEach((item) => {
+      const selected = item === tab;
+      item.setAttribute("aria-selected", String(selected));
+      item.tabIndex = selected ? 0 : -1;
+    });
+    panels.forEach((panel) => {
+      panel.hidden = panel.dataset.settingsPanel !== tab.dataset.settingsTab;
+    });
+    if (updateHash) history.replaceState(null, "", `${location.pathname}${location.search}#${tab.dataset.settingsTab}`);
+  }
+
+  const initialKey = location.hash.slice(1);
+  activate(tabs.find((tab) => tab.dataset.settingsTab === initialKey) || tabs[0]);
+
+  root.addEventListener("click", (event) => {
+    const tab = event.target.closest('[role="tab"]');
+    if (tab && tabs.includes(tab)) activate(tab, true);
+  });
+  root.addEventListener("keydown", (event) => {
+    const current = tabs.indexOf(event.target.closest('[role="tab"]'));
+    if (current < 0) return;
+    let next = current;
+    if (event.key === "ArrowRight") next = (current + 1) % tabs.length;
+    else if (event.key === "ArrowLeft") next = (current - 1 + tabs.length) % tabs.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = tabs.length - 1;
+    else return;
+    event.preventDefault();
+    tabs[next].focus();
+    activate(tabs[next], true);
+  });
+})();
