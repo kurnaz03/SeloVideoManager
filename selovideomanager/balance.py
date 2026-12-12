@@ -301,6 +301,48 @@ def _owned_job(server, job_id):
     ).fetchone()
 
 
+@bp.get("/api/balance/agent/jobs/<int:job_id>/control")
+@csrf.exempt
+def agent_control(job_id):
+    server = _agent_from_request()
+    if not server:
+        return jsonify(error="Ajan anahtarı geçersiz."), 401
+    row = get_db().execute(
+        """SELECT status, pause_requested, cancel_requested FROM download_job
+           WHERE id = ? AND worker_server_id = ?""",
+        (job_id, server["id"]),
+    ).fetchone()
+    if not row:
+        return jsonify(active=False, status="reassigned")
+    return jsonify(
+        active=True, status=row["status"],
+        pause_requested=bool(row["pause_requested"]),
+        cancel_requested=bool(row["cancel_requested"]),
+    )
+
+
+@bp.post("/api/balance/agent/jobs/<int:job_id>/cancelled")
+@csrf.exempt
+def agent_cancelled(job_id):
+    server = _agent_from_request()
+    if not server:
+        return jsonify(error="Ajan anahtarı geçersiz."), 401
+    db = get_db()
+    changed = db.execute(
+        """UPDATE download_job SET status = 'cancelled', worker_active = 0,
+           process_pid = NULL, pause_requested = 0, cancel_requested = 0,
+           speed = '', eta_seconds = NULL, error = 'İndirme iptal edildi.',
+           error_report = 'İş denge sunucusunda kullanıcı tarafından iptal edildi.',
+           updated_at = CURRENT_TIMESTAMP
+           WHERE id = ? AND worker_server_id = ? AND status IN ('downloading', 'paused', 'cancelling')""",
+        (job_id, server["id"]),
+    ).rowcount
+    db.commit()
+    if not changed:
+        return jsonify(error="İş bu ajana ait değil veya artık etkin değil."), 409
+    return jsonify(ok=True, status="cancelled")
+
+
 @bp.post("/api/balance/agent/jobs/<int:job_id>/progress")
 @csrf.exempt
 def agent_progress(job_id):
