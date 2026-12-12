@@ -11,7 +11,7 @@
 <section class="card">
   <h2>Panel üzerinden güncelle</h2>
   <p class="muted"><strong>{{ server_name }}</strong> sunucusuna panel, kayıtlı SSH adresini kullanarak bağlanır. SSH parolasını bir kez gir; parola yalnızca bu işlem belleğinde kullanılır ve veritabanına kaydedilmez.</p>
-  <form method="post" action="{{ url_for('balance.server_agent_update', server_id=request.view_args.server_id) }}" class="balance-form" style="grid-template-columns:minmax(220px,1fr) auto">
+  <form method="post" action="{{ url_for('balance.server_agent_update', server_id=server_id) }}" class="balance-form" style="grid-template-columns:minmax(220px,1fr) auto">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label class="field">SSH parolası
       <input name="ssh_password" type="password" autocomplete="new-password" maxlength="4096" required autofocus>
