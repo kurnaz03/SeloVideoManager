@@ -1,7 +1,10 @@
+import base64
 import hashlib
 import json
 import secrets
+import shlex
 import shutil
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -16,6 +19,127 @@ bp = Blueprint("balance", __name__)
 MAX_CHUNK_BYTES = 8 * 1024 * 1024
 MAX_REMOTE_FILE_BYTES = 100 * 1024 * 1024 * 1024
 
+
+
+def _install_log(db, server_id, message, status=None, error=None):
+    row = db.execute("SELECT install_log FROM balance_server WHERE id = ?", (server_id,)).fetchone()
+    previous = row["install_log"] if row else ""
+    log_text = (str(previous or "") + str(message or "") + "\n")[-12000:]
+    db.execute(
+        """UPDATE balance_server SET install_log = ?,
+           install_status = COALESCE(?, install_status), last_error = ?
+           WHERE id = ?""",
+        (log_text, status, error, server_id),
+    )
+    db.commit()
+
+
+def _provision_agent(app, server_id, host, port, username, password, enrollment_token):
+    client = None
+    sftp = None
+    remote_script = None
+    with app.app_context():
+        db = get_db()
+        server = db.execute("SELECT name FROM balance_server WHERE id = ?", (server_id,)).fetchone()
+        if not server:
+            return
+        server_name = server["name"]
+        try:
+            import paramiko
+
+            _install_log(db, server_id, "SSH bağlantısı kuruluyor.", "connecting", "")
+            client = paramiko.SSHClient()
+            client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+            client.connect(
+                hostname=host,
+                port=port,
+                username=username,
+                password=password,
+                timeout=20,
+                banner_timeout=20,
+                auth_timeout=20,
+                allow_agent=False,
+                look_for_keys=False,
+            )
+            remote_key = client.get_transport().get_remote_server_key()
+            fingerprint = "SHA256:" + base64.b64encode(
+                hashlib.sha256(remote_key.asbytes()).digest()
+            ).decode("ascii").rstrip("=")
+            db.execute(
+                """UPDATE balance_server SET ssh_fingerprint = ?, last_status = 'installing'
+                   WHERE id = ?""",
+                (fingerprint, server_id),
+            )
+            db.commit()
+            _install_log(db, server_id, f"SSH bağlantısı doğrulandı · {fingerprint}", "installing", "")
+            local_script = Path(__file__).resolve().parent / "deploy" / "install_balance_agent.sh"
+            script_text = local_script.read_text(encoding="utf-8")
+            remote_script = f"/tmp/selovideomanager-agent-{server_id}-{secrets.token_hex(6)}.sh"
+            sftp = client.open_sftp()
+            with sftp.file(remote_script, "w") as remote_file:
+                remote_file.write(script_text)
+            sftp.chmod(remote_script, 0o700)
+
+            version = str(app.config.get("APP_VERSION", "1.0.0"))
+            release_tag = "v" + version
+            status_path = Path(app.config["DATABASE_PATH"]).resolve().parent / "https-status.json"
+            https_status = json.loads(status_path.read_text(encoding="utf-8"))
+            panel_url = "https://" + str(https_status["domain"]).strip().lower()
+            args = [panel_url, enrollment_token, server_name, release_tag]
+            command = (
+                ("bash " if username == "root" else "sudo -S -p '' bash ")
+                + shlex.quote(remote_script)
+                + " "
+                + " ".join(shlex.quote(value) for value in args)
+            )
+            _install_log(db, server_id, "Ajan ve donanım paketleri kuruluyor; işlem birkaç dakika sürebilir.", "installing")
+            stdin, stdout, _stderr = client.exec_command(command, get_pty=True)
+            if username != "root":
+                stdin.write(password + "\n")
+                stdin.flush()
+            stdin.channel.shutdown_write()
+            log_buffer = []
+            for line in iter(stdout.readline, ""):
+                clean = line.rstrip().replace(password, "[gizli]")
+                clean = clean.replace(enrollment_token, "[tek kullanımlık anahtar]")
+                if clean:
+                    log_buffer.append(clean)
+                if len(log_buffer) >= 20:
+                    _install_log(db, server_id, "\n".join(log_buffer), "installing")
+                    log_buffer.clear()
+            if log_buffer:
+                _install_log(db, server_id, "\n".join(log_buffer), "installing")
+            exit_code = stdout.channel.recv_exit_status()
+            if exit_code:
+                raise RuntimeError(f"Uzak kurulum başarısız oldu (çıkış kodu {exit_code}).")
+            db.execute(
+                """UPDATE balance_server SET install_status = 'waiting_agent',
+                   last_status = 'offline', last_error = '' WHERE id = ?""",
+                (server_id,),
+            )
+            db.commit()
+            _install_log(db, server_id, "Kurulum tamamlandı; ajanın panele ilk bağlantısı bekleniyor.", "waiting_agent")
+        except Exception as error:
+            message = str(error).replace(password, "[gizli]")[:1000]
+            current_app.logger.exception("Balance server SSH installation failed for server %s.", server_id)
+            db.execute(
+                """UPDATE balance_server SET install_status = 'failed',
+                   last_status = 'offline', last_error = ? WHERE id = ?""",
+                (message, server_id),
+            )
+            db.commit()
+            _install_log(db, server_id, "Kurulum tamamlanamadı: " + message, "failed", message)
+        finally:
+            if sftp is not None and remote_script:
+                try:
+                    sftp.remove(remote_script)
+                except OSError:
+                    pass
+                sftp.close()
+            if client is not None:
+                client.close()
+            password = ""
+            enrollment_token = ""
 
 def _token_hash(value):
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
@@ -110,6 +234,27 @@ def server_save():
             flash("Sunucu adı güncellendi.", "success")
         return redirect(url_for("main.servers", _anchor="balance-servers"))
 
+    host = request.form.get("host", "").strip()
+    username = request.form.get("ssh_username", "root").strip()
+    password = request.form.get("ssh_password", "")
+    try:
+        import ipaddress
+        host = str(ipaddress.ip_address(host))
+        port = int(request.form.get("ssh_port", "22"))
+    except (ValueError, TypeError):
+        flash("Geçerli bir IP adresi ve SSH portu girin.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+    if not username or len(username) > 120 or not password or len(password) > 4096 or not 1 <= port <= 65535:
+        flash("SSH kullanıcı adı, parola ve 1–65535 arası port gerekli.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+    status_path = Path(current_app.config["DATABASE_PATH"]).resolve().parent / "https-status.json"
+    try:
+        https_status = json.loads(status_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        https_status = {}
+    if https_status.get("stage") != "complete" or not https_status.get("domain"):
+        flash("Otomatik kurulum için önce panelde HTTPS kurulumunu tamamlayın.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
     if db.execute(
         "SELECT id FROM balance_server WHERE name = ? COLLATE NOCASE", (name,)
     ).fetchone():
@@ -120,12 +265,22 @@ def server_save():
     expires = (datetime.now(timezone.utc) + timedelta(minutes=20)).strftime("%Y-%m-%d %H:%M:%S")
     cursor = db.execute(
         """INSERT INTO balance_server
-           (name, base_url, last_status, enrollment_token_hash, enrollment_expires_at)
-           VALUES (?, ?, 'pending', ?, ?)""",
-        (name, "agent://" + secrets.token_urlsafe(12), _token_hash(token), expires),
+           (name, base_url, last_status, enrollment_token_hash, enrollment_expires_at,
+            ssh_host, ssh_port, ssh_username, install_status, install_log)
+           VALUES (?, ?, 'installing', ?, ?, ?, ?, ?, 'queued', '')""",
+        (name, "agent://" + secrets.token_urlsafe(12), _token_hash(token), expires,
+         host, port, username),
     )
     db.commit()
-    return _render_install(cursor.lastrowid, name, token)
+    app = current_app._get_current_object()
+    threading.Thread(
+        target=_provision_agent,
+        args=(app, cursor.lastrowid, host, port, username, password, token),
+        daemon=True,
+        name=f"balance-install-{cursor.lastrowid}",
+    ).start()
+    flash("Sunucu eklendi. SSH üzerinden otomatik kurulum başlatıldı.", "success")
+    return redirect(url_for("main.servers", _anchor="balance-servers"))
 
 
 @bp.post("/servers/balance/<int:server_id>/setup")
@@ -198,6 +353,16 @@ def server_delete(server_id):
     return redirect(url_for("main.servers", _anchor="balance-servers"))
 
 
+@bp.get("/api/balance/servers/status")
+@login_required
+def server_status():
+    rows = get_db().execute(
+        """SELECT id, last_status, install_status, install_log, last_error, last_seen_at
+           FROM balance_server ORDER BY id"""
+    ).fetchall()
+    return jsonify(servers=[dict(row) for row in rows])
+
+
 @bp.post("/api/balance/agent/enroll")
 @csrf.exempt
 def agent_enroll():
@@ -246,7 +411,9 @@ def agent_heartbeat():
            last_version = ?, hostname = ?, platform = ?, cpu_cores = ?, load_1m = ?,
            ram_total_gib = ?, ram_used_percent = ?, disk_total_gib = ?, disk_free_gib = ?,
            gpu_name = ?, gpu_driver = ?, gpu_status = ?, active_jobs = ?,
-           network_rx_mbps = ?, network_tx_mbps = ?
+           network_rx_mbps = ?, network_tx_mbps = ?,
+           install_status = CASE WHEN install_status IN ('waiting_agent', 'installing', 'connecting')
+                                 THEN 'complete' ELSE install_status END
            WHERE id = ?""",
         (
             _now_utc(), _now_utc(),
