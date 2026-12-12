@@ -294,6 +294,31 @@ def server_save():
     return redirect(url_for("main.servers", _anchor="balance-servers"))
 
 
+def _render_agent_update(name):
+    status_path = Path(current_app.config["DATABASE_PATH"]).resolve().parent / "https-status.json"
+    try:
+        https_status = json.loads(status_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        https_status = {}
+    domain = https_status.get("domain", "")
+    if https_status.get("stage") != "complete" or not domain:
+        flash("Denge sunucusu ajanını güncellemek için önce panel HTTPS kurulumunu tamamlayın.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+    release_tag = "v" + str(current_app.config["APP_VERSION"])
+    installer_url = (
+        "https://raw.githubusercontent.com/kurnaz03/SeloVideoManager/"
+        + release_tag + "/selovideomanager/deploy/update_balance_agent.sh"
+    )
+    import shlex
+    command = "curl -fsSL " + shlex.quote(installer_url) + " | sudo bash -s -- " + shlex.quote(release_tag)
+    return render_template(
+        "balance_agent_update.html",
+        server_name=name,
+        app_version=current_app.config["APP_VERSION"],
+        update_command=command,
+    )
+
+
 @bp.post("/servers/balance/<int:server_id>/setup")
 @login_required
 def server_setup(server_id):
