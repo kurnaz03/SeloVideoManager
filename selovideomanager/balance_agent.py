@@ -1,0 +1,323 @@
+#!/usr/bin/env python3
+"""Outbound-only worker agent for SeloVideoManager balance nodes."""
+
+import json
+import os
+import platform
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+CONFIG_PATH = Path(os.environ.get("SELO_AGENT_CONFIG", "/etc/selovideomanager-agent.env"))
+DATA_DIR = Path(os.environ.get("SELO_AGENT_DATA", "/var/lib/selovideomanager-agent"))
+CHUNK_SIZE = 8 * 1024 * 1024
+PROGRESS_RE = re.compile(r"\[download\]\s+([0-9.]+)%")
+SPEED_RE = re.compile(r"\bat\s+([0-9.]+\s*[KMGTP]?i?B/s)\s+ETA\s+([0-9:]+)", re.I)
+QUALITY_FORMATS = {
+    "best": "bv*[vcodec^=avc1]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a]",
+    "1080": "bv*[vcodec^=avc1][width=1920][height=1080]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][width=1920][height=1080]/bv*[vcodec^=avc1][width<=1920][height<=1080]+ba[acodec^=mp4a][width<=1920][height<=1080]",
+    "720": "bv*[vcodec^=avc1][width=1280][height=720]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][width=1280][height=720]/bv*[vcodec^=avc1][width<=1280][height<=720]+ba[acodec^=mp4a][width<=1280][height<=720]",
+    "480": "bv*[vcodec^=avc1][width<=854][height<=480]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][width<=854][height<=480]",
+}
+ACTIVE = {"job_id": None, "lock": threading.Lock()}
+
+
+def load_config():
+    values = {}
+    for line in CONFIG_PATH.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        values[key.strip()] = value.strip()
+    panel_url = values.get("PANEL_URL", "").rstrip("/")
+    token = values.get("AGENT_TOKEN", "")
+    if not panel_url.startswith("https://") or not token:
+        raise RuntimeError("HTTPS panel adresi veya ajan anahtarı yapılandırılmamış.")
+    return panel_url, token
+
+
+def api_request(path, payload=None, data=None, method=None, content_type="application/json", headers=None, timeout=30):
+    panel_url, token = load_config()
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else data
+    request_headers = {
+        "Accept": "application/json",
+        "Authorization": f"Bearer {token}",
+        "User-Agent": "SeloVideoManager-BalanceAgent/1",
+    }
+    if body is not None:
+        request_headers["Content-Type"] = content_type
+    if headers:
+        request_headers.update(headers)
+    request = Request(panel_url + path, data=body, headers=request_headers, method=method)
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            raw = response.read(2 * 1024 * 1024)
+        return json.loads(raw.decode("utf-8")) if raw else {}
+    except HTTPError as error:
+        detail = error.read(2048).decode("utf-8", errors="replace")
+        raise RuntimeError(f"Panel isteği reddedildi ({error.code}): {detail[:500]}") from error
+    except (OSError, URLError, TimeoutError, json.JSONDecodeError) as error:
+        raise RuntimeError(f"Panel bağlantısı başarısız: {str(error)[:300]}") from error
+
+
+def _memory_metrics():
+    values = {}
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="ascii").splitlines():
+            key, raw = line.split(":", 1)
+            values[key] = int(raw.strip().split()[0])
+    except (OSError, ValueError, IndexError):
+        return None, None
+    total, available = values.get("MemTotal", 0), values.get("MemAvailable", 0)
+    if not total:
+        return None, None
+    return round(total / 1024 / 1024, 1), round((total - available) * 100 / total)
+
+
+def _gpu_metrics():
+    try:
+        result = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader"],
+            capture_output=True, text=True, timeout=5, check=True,
+        )
+        line = result.stdout.strip().splitlines()[0]
+        name, _, version = line.partition(",")
+        return name.strip()[:160], version.strip()[:40], "ready"
+    except (OSError, subprocess.SubprocessError, IndexError):
+        pass
+    try:
+        result = subprocess.run(
+            ["lspci", "-nn"], capture_output=True, text=True, timeout=5, check=True,
+        )
+        for line in result.stdout.splitlines():
+            if re.search(r"VGA compatible controller|3D controller|Display controller", line, re.I):
+                return line.split(":", 2)[-1].strip()[:160], "", "detected_driver_pending"
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return "", "", "none"
+
+
+def collect_metrics():
+    try:
+        load_1m = os.getloadavg()[0]
+    except (AttributeError, OSError):
+        load_1m = None
+    cores = os.cpu_count() or 1
+    ram_total, ram_percent = _memory_metrics()
+    try:
+        disk = shutil.disk_usage(DATA_DIR)
+        disk_total = round(disk.total / 1024**3, 1)
+        disk_free = round(disk.free / 1024**3, 1)
+    except OSError:
+        disk_total = disk_free = None
+    gpu_name, gpu_driver, gpu_status = _gpu_metrics()
+    with ACTIVE["lock"]:
+        active_jobs = 1 if ACTIVE["job_id"] else 0
+        active_job_id = ACTIVE["job_id"]
+    return {
+        "hostname": socket.gethostname()[:120],
+        "platform": platform.platform()[:200],
+        "agent_version": "1",
+        "cpu_cores": cores,
+        "load_1m": round(load_1m, 2) if load_1m is not None else None,
+        "ram_total_gib": ram_total,
+        "ram_used_percent": ram_percent,
+        "disk_total_gib": disk_total,
+        "disk_free_gib": disk_free,
+        "gpu_name": gpu_name,
+        "gpu_driver": gpu_driver,
+        "gpu_status": gpu_status,
+        "active_jobs": active_jobs,
+        "active_job_id": active_job_id,
+    }
+
+
+def heartbeat_loop():
+    while True:
+        try:
+            api_request("/api/balance/agent/heartbeat", payload=collect_metrics(), timeout=12)
+        except Exception as error:
+            print(f"Heartbeat failed: {error}", file=sys.stderr, flush=True)
+        time.sleep(15)
+
+
+def _eta_seconds(value):
+    try:
+        parts = [int(part) for part in value.split(":")]
+    except (AttributeError, ValueError):
+        return None
+    if len(parts) == 2:
+        return parts[0] * 60 + parts[1]
+    if len(parts) == 3:
+        return parts[0] * 3600 + parts[1] * 60 + parts[2]
+    return None
+
+
+def _download(job, job_dir):
+    quality = job.get("quality", "best")
+    format_value = QUALITY_FORMATS.get(quality)
+    if not format_value:
+        raise ValueError("İndirme kalitesi geçersiz.")
+    job_id = int(job["id"])
+    output = str(job_dir / f"%(title).180B [%(id)s] [job{job_id}].%(ext)s")
+    command = [
+        sys.executable, "-m", "yt_dlp", "--no-playlist", "--newline", "--progress",
+        "--format", format_value, "--format-sort", "res,codec:avc:m4a",
+        "--merge-output-format", "mp4", "--output", output, "--print", "after_move:filepath",
+        "--remote-components", "ejs:github",
+    ]
+    deno = Path(__file__).resolve().parent / ".local" / "bin" / "deno"
+    if deno.is_file() and os.access(deno, os.X_OK):
+        command.extend(["--js-runtimes", f"deno:{deno}"])
+    command.append(job["url"])
+    process = subprocess.Popen(
+        command, cwd=job_dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, encoding="utf-8", errors="replace", bufsize=1,
+    )
+    result_path = ""
+    last_report = 0.0
+    report_lines = []
+    assert process.stdout is not None
+    for line in process.stdout:
+        report_lines.append(line.rstrip()[:500])
+        match = PROGRESS_RE.search(line)
+        if match and time.monotonic() - last_report >= 1:
+            progress = min(99.0, max(0.0, float(match.group(1))))
+            speed_eta = SPEED_RE.search(line)
+            try:
+                api_request(
+                    f"/api/balance/agent/jobs/{job_id}/progress",
+                    payload={
+                        "progress": progress,
+                        "speed": speed_eta.group(1).strip() if speed_eta else "",
+                        "eta_seconds": _eta_seconds(speed_eta.group(2)) if speed_eta else None,
+                    },
+                    timeout=10,
+                )
+            except Exception:
+                pass
+            last_report = time.monotonic()
+        candidate = line.strip()
+        if candidate.startswith(str(job_dir) + os.sep) and Path(candidate).is_file():
+            result_path = candidate
+    code = process.wait()
+    if code != 0 or not result_path or not Path(result_path).is_file():
+        safe_lines = [re.sub(r"https?://\S+", "[URL gizlendi]", item) for item in report_lines[-8:]]
+        raise RuntimeError("İndirme başarısız oldu. " + " | ".join(safe_lines)[:1200])
+    return Path(result_path)
+
+
+def _upload(job_id, path):
+    total = path.stat().st_size
+    if total <= 0:
+        raise RuntimeError("İndirilen dosya boş.")
+    offset = 0
+    with path.open("rb") as source:
+        while True:
+            chunk = source.read(CHUNK_SIZE)
+            if not chunk:
+                break
+            api_request(
+                f"/api/balance/agent/jobs/{job_id}/chunks",
+                data=chunk,
+                method="PUT",
+                content_type="application/octet-stream",
+                headers={"X-Chunk-Offset": str(offset), "X-Chunk-Total": str(total)},
+                timeout=120,
+            )
+            offset += len(chunk)
+            progress = min(99.0, 90 + offset * 9 / total)
+            try:
+                api_request(
+                    f"/api/balance/agent/jobs/{job_id}/progress",
+                    payload={"progress": progress, "speed": "Dosya panele aktarılıyor", "eta_seconds": None},
+                    timeout=10,
+                )
+            except Exception:
+                pass
+    api_request(
+        f"/api/balance/agent/jobs/{job_id}/finish",
+        payload={"size": total, "filename": path.name},
+        timeout=120,
+    )
+
+
+def process_job(job):
+    job_id = int(job["id"])
+    job_dir = DATA_DIR / "jobs" / str(job_id)
+    job_dir.mkdir(parents=True, exist_ok=True)
+    with ACTIVE["lock"]:
+        ACTIVE["job_id"] = job_id
+    try:
+        path = _download(job, job_dir)
+        _upload(job_id, path)
+    except Exception as error:
+        try:
+            api_request(
+                f"/api/balance/agent/jobs/{job_id}/fail",
+                payload={"error": str(error)[:1200]},
+                timeout=15,
+            )
+        except Exception as report_error:
+            print(f"Could not report job failure: {report_error}", file=sys.stderr, flush=True)
+        raise
+    finally:
+        with ACTIVE["lock"]:
+            ACTIVE["job_id"] = None
+        shutil.rmtree(job_dir, ignore_errors=True)
+
+
+def enroll(panel_url, token, name):
+    payload = {"name": name, "enrollment_token": token}
+    panel_url = panel_url.rstrip("/")
+    if not panel_url.startswith("https://"):
+        raise RuntimeError("Ajan kurulumu yalnızca HTTPS panel bağlantısını kabul eder.")
+    request = Request(
+        panel_url + "/api/balance/agent/enroll",
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={"Accept": "application/json", "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=20) as response:
+            result = json.loads(response.read(16384).decode("utf-8"))
+    except (OSError, URLError, TimeoutError, json.JSONDecodeError) as error:
+        raise RuntimeError(f"Panel kaydı başarısız: {str(error)[:300]}") from error
+    return result["agent_token"]
+
+
+def run():
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    threading.Thread(target=heartbeat_loop, name="selo-balance-heartbeat", daemon=True).start()
+    while True:
+        try:
+            result = api_request("/api/balance/agent/jobs/claim", payload={}, timeout=20)
+            job = result.get("job")
+            if job:
+                process_job(job)
+            else:
+                time.sleep(4)
+        except Exception as error:
+            print(f"Agent loop error: {error}", file=sys.stderr, flush=True)
+            time.sleep(8)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 5 and sys.argv[1] == "enroll":
+        try:
+            print(enroll(sys.argv[2], sys.argv[3], sys.argv[4]))
+        except Exception as error:
+            print(str(error), file=sys.stderr)
+            raise SystemExit(1)
+    elif len(sys.argv) == 1:
+        run()
+    else:
+        raise SystemExit("Usage: balance_agent.py enroll PANEL_URL TOKEN NAME")
