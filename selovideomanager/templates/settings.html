@@ -2,24 +2,40 @@
 {% block title %}Ayarlar · SeloVideoManager{% endblock %}
 {% block content %}
 <header class="page-intro">
-  <div><h1>Ayarlar</h1><p>Dizi arama ve sezon bilgileri için TMDB bağlantısını yapılandır.</p></div>
+  <div><h1>Ayarlar</h1><p>Bağlantı ve oturum ayarlarını buradan yönet.</p></div>
 </header>
-<section class="card settings-card">
-  <div class="section-heading"><div><h2>TMDB API</h2><p class="muted">TMDB V3 API anahtarıyla dizi adı arama ve sezon verisi alma.</p></div><span class="tag {{ 'success' if tmdb_configured else '' }}">{{ 'Bağlı' if tmdb_configured else 'Yapılandırılmadı' }}</span></div>
-  <form method="post" action="{{ url_for('main.settings') }}" class="settings-form">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label for="tmdb-api-key">TMDB API anahtarı</label>
-    <input id="tmdb-api-key" name="tmdb_api_key" type="password" maxlength="1024" autocomplete="new-password" placeholder="{{ 'Kayıtlı anahtarı değiştirmek için yeni anahtar girin' if tmdb_configured else 'TMDB hesabındaki API ayarlarından anahtarını girin' }}" required>
-    <p class="muted">Anahtar kaydedilmeden önce TMDB bağlantısı doğrulanır. Kayıtlı anahtar ekranda tekrar gösterilmez.</p>
-    <button type="submit">Anahtarı doğrula ve kaydet</button>
-  </form>
-  <p>API anahtarını <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener noreferrer">TMDB hesap ayarlarından</a> alabilirsin.</p>
-  <div class="tmdb-credit">This product uses the TMDB API but is not endorsed or certified by TMDB.</div>
-</section>
-<section class="card settings-card youtube-settings-entry">
-  <div class="section-heading">
-    <div><h2>YouTube oturumu</h2><p class="muted">Sunucu tarayıcısında YouTube hesabına giriş yap. Oturum çerezleri şifreli saklanır ve indiricide kullanılır.</p></div>
-    <a class="button button-primary" href="{{ url_for('youtube_session.page') }}">Oturum sayfasını aç</a>
+<section class="card settings-card settings-workspace">
+  <div class="settings-tabs" data-settings-tabs role="tablist" aria-label="Ayar kategorileri">
+    <button class="settings-tab" id="settings-tab-tmdb" type="button" role="tab" aria-selected="true" aria-controls="settings-panel-tmdb" data-settings-tab="tmdb">TMDB API</button>
+    <button class="settings-tab" id="settings-tab-youtube" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-youtube" data-settings-tab="youtube" tabindex="-1">YouTube Çerezleri</button>
+  </div>
+  <div class="settings-tab-panels" data-settings-panels>
+    <section class="settings-tab-panel" id="settings-panel-tmdb" role="tabpanel" aria-labelledby="settings-tab-tmdb" data-settings-panel="tmdb">
+      <div class="section-heading">
+        <div><h2>TMDB API ayarları</h2><p class="muted">Dizi arama ve sezon bilgileri için TMDB bağlantısı.</p></div>
+        <span class="tag {{ 'success' if tmdb_configured else '' }}">{{ 'Bağlı' if tmdb_configured else 'Yapılandırılmadı' }}</span>
+      </div>
+      <form method="post" action="{{ url_for('main.settings') }}" class="settings-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label for="tmdb-api-key">TMDB API anahtarı</label>
+        <input id="tmdb-api-key" name="tmdb_api_key" type="password" maxlength="1024" autocomplete="new-password" placeholder="{{ 'Kayıtlı anahtarı değiştirmek için yeni anahtar girin' if tmdb_configured else 'TMDB hesabındaki API ayarlarından anahtarını girin' }}" required>
+        <p class="muted">Anahtar kaydedilmeden önce TMDB bağlantısı doğrulanır. Kayıtlı anahtar ekranda tekrar gösterilmez.</p>
+        <button type="submit">Anahtarı doğrula ve kaydet</button>
+      </form>
+      <p>API anahtarını <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener noreferrer">TMDB hesap ayarlarından</a> alabilirsin.</p>
+      <div class="tmdb-credit">This product uses the TMDB API but is not endorsed or certified by TMDB.</div>
+    </section>
+    <section class="settings-tab-panel" id="settings-panel-youtube" role="tabpanel" aria-labelledby="settings-tab-youtube" data-settings-panel="youtube" hidden>
+      <div class="section-heading">
+        <div><h2>YouTube çerez ayarları</h2><p class="muted">Sunucu tarayıcısında YouTube hesabına giriş yapıp oturum çerezlerini indiricide kullan.</p></div>
+        <span class="tag">Şifreli oturum</span>
+      </div>
+      <div class="settings-youtube-info">
+        <span class="settings-youtube-icon" aria-hidden="true">▶</span>
+        <div><strong>YouTube oturumunu yönet</strong><p>Giriş parolan panele kaydedilmez. Oturum çerezleri şifrelenerek sunucuya aktarılır.</p></div>
+      </div>
+      <a class="button button-primary settings-youtube-action" href="{{ url_for('youtube_session.page') }}">YouTube çerez ayarlarını aç</a>
+    </section>
   </div>
 </section>
 {% endblock %}
