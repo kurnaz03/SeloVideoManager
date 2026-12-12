@@ -76,9 +76,18 @@ def init_db(app):
         )
         db.execute(
             """CREATE TABLE IF NOT EXISTS media_user_isp_cache (
-                ip_address TEXT PRIMARY KEY, isp_name TEXT NOT NULL DEFAULT '', checked_at TEXT NOT NULL
+                ip_address TEXT PRIMARY KEY, isp_name TEXT NOT NULL DEFAULT '',
+                country_name TEXT NOT NULL DEFAULT '', country_code TEXT NOT NULL DEFAULT '',
+                checked_at TEXT NOT NULL
             )"""
         )
+        cache_columns = {
+            row["name"] for row in db.execute("PRAGMA table_info(media_user_isp_cache)").fetchall()
+        }
+        if "country_name" not in cache_columns:
+            db.execute("ALTER TABLE media_user_isp_cache ADD COLUMN country_name TEXT NOT NULL DEFAULT ''")
+        if "country_code" not in cache_columns:
+            db.execute("ALTER TABLE media_user_isp_cache ADD COLUMN country_code TEXT NOT NULL DEFAULT ''")
         users = db.execute("SELECT id FROM media_user WHERE m3u_token IS NULL OR m3u_token = ''").fetchall()
         for user in users:
             db.execute(
@@ -140,45 +149,60 @@ def _client_ip():
         return ""
 
 
-def _lookup_isp(ip_address):
+def _lookup_network(ip_address):
     try:
         parsed = ipaddress.ip_address(ip_address)
     except ValueError:
-        return ""
+        return {"isp_name": "", "country_name": "", "country_code": ""}
     if not parsed.is_global:
-        return ""
+        return {"isp_name": "", "country_name": "", "country_code": ""}
     db = get_db()
     now = datetime.now(timezone.utc)
     cache_key = hashlib.sha256(str(parsed).encode("ascii")).hexdigest()
     cached = db.execute(
-        "SELECT isp_name, checked_at FROM media_user_isp_cache WHERE ip_address = ?", (cache_key,)
+        "SELECT isp_name, country_name, country_code, checked_at "
+        "FROM media_user_isp_cache WHERE ip_address = ?", (cache_key,)
     ).fetchone()
     if cached:
         try:
             checked = datetime.fromisoformat(cached["checked_at"])
-            ttl = timedelta(days=30) if cached["isp_name"] else timedelta(minutes=15)
+            has_location = bool(cached["isp_name"] or cached["country_code"] or cached["country_name"])
+            ttl = timedelta(days=30) if has_location else timedelta(minutes=15)
             if now - checked < ttl:
-                return cached["isp_name"]
+                return {
+                    "isp_name": cached["isp_name"],
+                    "country_name": cached["country_name"],
+                    "country_code": cached["country_code"],
+                }
         except ValueError:
             pass
-    isp_name = ""
+    isp_name = country_name = country_code = ""
     try:
-        url = f"https://ipwho.is/{urllib.parse.quote(str(parsed), safe=':')}?fields=success,connection"
-        req = urllib.request.Request(url, headers={"User-Agent": "SeloVideoManager/1.8.7"})
+        url = (
+            f"https://ipwho.is/{urllib.parse.quote(str(parsed), safe=':')}"
+            "?fields=success,connection,country,country_code"
+        )
+        req = urllib.request.Request(url, headers={"User-Agent": "SeloVideoManager/1.9.0"})
         with urllib.request.urlopen(req, timeout=2.5) as response:
             payload = json.loads(response.read(65536).decode("utf-8"))
         connection = payload.get("connection") or {}
         if payload.get("success") is True:
             isp_name = str(connection.get("isp") or "")[:160]
+            country_name = str(payload.get("country") or "")[:100]
+            code = str(payload.get("country_code") or "").upper()
+            country_code = code if len(code) == 2 and code.isalpha() else ""
     except (OSError, ValueError, json.JSONDecodeError):
         pass
     db.execute(
-        "INSERT INTO media_user_isp_cache (ip_address, isp_name, checked_at) VALUES (?, ?, ?) "
-        "ON CONFLICT(ip_address) DO UPDATE SET isp_name = excluded.isp_name, checked_at = excluded.checked_at",
-        (cache_key, isp_name, now.isoformat()),
+        "INSERT INTO media_user_isp_cache "
+        "(ip_address, isp_name, country_name, country_code, checked_at) VALUES (?, ?, ?, ?, ?) "
+        "ON CONFLICT(ip_address) DO UPDATE SET isp_name = excluded.isp_name, "
+        "country_name = excluded.country_name, country_code = excluded.country_code, "
+        "checked_at = excluded.checked_at",
+        (cache_key, isp_name, country_name, country_code, now.isoformat()),
     )
     db.commit()
-    return isp_name
+    return {"isp_name": isp_name, "country_name": country_name, "country_code": country_code}
 
 
 @bp.get("/users/create")
@@ -241,7 +265,7 @@ def index():
     for session in active_sessions:
         if session["user_id"] in user_streams:
             stream = dict(session)
-            stream["isp_name"] = _lookup_isp(stream["ip_address"] or "") if stream["ip_address"] else ""
+            stream.update(_lookup_network(stream["ip_address"] or ""))
             user_streams[session["user_id"]].append(stream)
     now = datetime.now(timezone.utc)
     user_statuses = {}
@@ -293,7 +317,7 @@ def active_streams_status():
     grouped = {}
     for row in rows:
         stream = dict(row)
-        stream["isp_name"] = _lookup_isp(stream["ip_address"] or "") if stream["ip_address"] else ""
+        stream.update(_lookup_network(stream["ip_address"] or ""))
         grouped.setdefault(str(stream["user_id"]), []).append(stream)
     response = jsonify(grouped)
     response.headers["Cache-Control"] = "private, no-store"
