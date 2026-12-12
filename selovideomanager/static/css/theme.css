@@ -1082,3 +1082,73 @@ a.button-link:not(.button-secondary):hover,
     clip-path: inset(50%);
   }
 }
+
+/* Settings page tabs */
+.settings-workspace { max-width: 860px; overflow: hidden; padding: 0; }
+.settings-tabs {
+  display: flex;
+  gap: 5px;
+  padding: 14px 18px 0;
+  border-bottom: 1px solid #dfe8ef;
+  background: #f8fbfd;
+}
+.settings-tab {
+  position: relative;
+  min-height: 46px;
+  padding: 10px 17px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
+  color: #64758b;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-size: 13px;
+  font-weight: 700;
+}
+.settings-tab:hover { color: #087caa; background: #effbff !important; }
+.settings-tab[aria-selected="true"] {
+  margin-bottom: -1px;
+  border-color: #dfe8ef;
+  border-bottom: 1px solid #fff;
+  color: #087ca8;
+  background: #fff !important;
+  box-shadow: inset 0 2px #00b8cc !important;
+}
+.settings-tab-panels { padding: clamp(20px, 3vw, 30px); }
+.settings-tab-panel[hidden] { display: none !important; }
+.settings-tab-panel .section-heading { align-items: flex-start; }
+.settings-tab-panel .section-heading h2 { margin-bottom: 5px; }
+.settings-tab-panel .section-heading p { margin: 0; font-size: 12px; }
+.settings-tab-panel .settings-form { margin-top: 21px; }
+.settings-youtube-info {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 23px 0 18px;
+  padding: 16px;
+  border: 1px solid #e3edf3;
+  border-radius: 13px;
+  background: linear-gradient(140deg, #f8fcfe, #f3f8fc);
+}
+.settings-youtube-icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  place-items: center;
+  border: 1px solid #cfe7ef;
+  border-radius: 13px;
+  color: #078cbd;
+  background: linear-gradient(145deg, #edfcff, #f1f5ff);
+  font-size: 18px;
+}
+.settings-youtube-info strong { display: block; margin-bottom: 4px; color: #2e465d; font-size: 13px; }
+.settings-youtube-info p { margin: 0; color: #718198; font-size: 12px; line-height: 1.5; }
+.settings-youtube-action { min-height: 42px; }
+@media (max-width: 560px) {
+  .settings-tabs { padding-inline: 12px; }
+  .settings-tab { flex: 1 1 50%; padding-inline: 8px; }
+  .settings-tab-panels { padding: 18px 14px; }
+  .settings-tab-panel .section-heading { flex-direction: column; }
+  .settings-tab-panel .settings-form button, .settings-youtube-action { width: 100%; }
+}
