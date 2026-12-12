@@ -106,6 +106,21 @@
       </div>
     </article>
     {% endfor %}
+    {% if dashboard_servers|length > 1 %}
+    <article class="dashboard-server-pool">
+      <div class="dashboard-server-pool-head">
+        <span class="dashboard-server-pool-icon" aria-hidden="true">⇄</span>
+        <div class="dashboard-server-pool-copy">
+          <strong>Dengeleme havuzu aktif</strong>
+          <p>{{ network_pool_server_count - 1 }} ek sunucu çevrimiçi</p>
+        </div>
+      </div>
+      <div class="dashboard-server-pool-traffic" aria-label="Dengeleme sunucularının toplam ağ kullanımı">
+        <div class="inbound"><small>Toplam gelen</small><strong>{{ "%.2f"|format(network_pool_rx_mbps) }} Mbps</strong></div>
+        <div class="outbound"><small>Toplam giden</small><strong>{{ "%.2f"|format(network_pool_tx_mbps) }} Mbps</strong></div>
+      </div>
+    </article>
+    {% endif %}
   </div>
 </section>
 
