@@ -21,8 +21,53 @@
   </article>
   <article class="dashboard-kpi">
     <span class="dashboard-kpi-icon server-kpi-icon" aria-hidden="true">▤</span>
-    <div><span class="summary-label">Sunucu</span><strong>Çalışıyor</strong><span class="summary-meta">{{ server_metrics.hostname }}</span></div>
+    <div><span class="summary-label">Sunucular</span><strong>{{ dashboard_servers|length }}</strong><span class="summary-meta">Dashboard kartları</span></div>
   </article>
+</section>
+
+<section class="dashboard-fleet" aria-labelledby="dashboard-fleet-title">
+  <div class="dashboard-section-heading">
+    <div><h2 id="dashboard-fleet-title">Sunucu durumu</h2><p>Ana sunucu ve dengeleme sunucularının canlı özeti</p></div>
+    <a class="dashboard-small-link" href="{{ url_for('main.servers') }}">Sunucu yönetimi <span aria-hidden="true">→</span></a>
+  </div>
+  <div class="dashboard-fleet-grid">
+    {% for server in dashboard_servers %}
+    <article class="dashboard-server-card">
+      <div class="dashboard-server-card-head">
+        <span class="dashboard-server-icon" aria-hidden="true">▤</span>
+        <div class="dashboard-server-identity">
+          <span class="dashboard-server-role">{{ server.role }}</span>
+          <h3>{{ server.name }}</h3>
+        </div>
+        <span class="dashboard-server-state"><i aria-hidden="true"></i> Çalışıyor</span>
+      </div>
+      <p class="dashboard-server-platform">{{ server.platform }} · {{ server.cpu_cores }} çekirdek</p>
+      <div class="dashboard-server-metrics">
+        <div class="dashboard-server-metric">
+          <div><span>CPU yükü</span><strong>{% if server.cpu_load_percent is not none %}%{{ server.cpu_load_percent }}{% else %}—{% endif %}</strong></div>
+          <div class="dashboard-server-track"><span class="cpu" style="width: {{ server.cpu_load_percent or 0 }}%"></span></div>
+          <small>{% if server.load_1m is not none %}1 dk yükü {{ "%.2f"|format(server.load_1m) }}{% else %}Bilgi alınamadı{% endif %}</small>
+        </div>
+        <div class="dashboard-server-metric">
+          <div><span>Bellek</span><strong>{% if server.ram_used_percent is not none %}%{{ server.ram_used_percent }}{% else %}—{% endif %}</strong></div>
+          <div class="dashboard-server-track"><span class="ram" style="width: {{ server.ram_used_percent or 0 }}%"></span></div>
+          <small>{% if server.ram_used_gib is not none and server.ram_total_gib is not none %}{{ server.ram_used_gib }} / {{ server.ram_total_gib }} GiB{% else %}Bilgi alınamadı{% endif %}</small>
+        </div>
+        <div class="dashboard-server-metric">
+          <div><span>Medya diski</span><strong>{% if server.disk_used_percent is not none %}%{{ server.disk_used_percent }}{% else %}—{% endif %}</strong></div>
+          <div class="dashboard-server-track"><span class="disk" style="width: {{ server.disk_used_percent or 0 }}%"></span></div>
+          <small>{% if server.disk_free_gib is not none and server.disk_total_gib is not none %}{{ server.disk_free_gib }} GiB boş / {{ server.disk_total_gib }} GiB{% else %}Disk bilgisi alınamadı{% endif %}</small>
+        </div>
+      </div>
+    </article>
+    {% endfor %}
+    {% if dashboard_servers|length == 1 %}
+    <div class="dashboard-server-future">
+      <span aria-hidden="true">＋</span>
+      <div><strong>Dengeleme sunucularına hazır</strong><p>Yeni sunucular eklendiğinde durumları ve kaynakları burada ayrı kartlarda görünecek.</p></div>
+    </div>
+    {% endif %}
+  </div>
 </section>
 
 <section class="dashboard-main-grid">
