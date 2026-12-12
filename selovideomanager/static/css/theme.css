@@ -811,3 +811,42 @@ a.button-link:not(.button-secondary):hover,
   .session-toolbar > * { flex: 1 1 100%; }
   .session-text-form button { flex: 1 1 100%; }
 }
+
+
+/* Dashboard server fleet cards */
+.dashboard-fleet { margin: 0 0 18px; }
+.dashboard-section-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; margin: 0 0 13px; }
+.dashboard-section-heading h2 { margin: 0 0 4px; }
+.dashboard-section-heading p { margin: 0; color: var(--muted); font-size: 12px; }
+.dashboard-small-link { color: var(--cyan); font-size: 12px; font-weight: 700; text-decoration: none; white-space: nowrap; }
+.dashboard-small-link:hover { text-decoration: underline; }
+.dashboard-fleet-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap: 14px; }
+.dashboard-server-card { min-width: 0; padding: 18px; border: 1px solid var(--line); border-radius: 16px; background: linear-gradient(145deg, #102943, #0b1c31 80%); box-shadow: var(--shadow); }
+.dashboard-server-card-head { display: flex; align-items: center; gap: 11px; }
+.dashboard-server-icon { display: grid; width: 40px; height: 40px; flex: 0 0 40px; place-items: center; border: 1px solid #1a879080; border-radius: 12px; color: var(--cyan); background: #0b4654; font-size: 19px; }
+.dashboard-server-identity { min-width: 0; flex: 1; }
+.dashboard-server-role { display: block; margin-bottom: 3px; color: #8fa9c1; font-size: 10px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; }
+.dashboard-server-identity h3 { margin: 0; overflow: hidden; color: #edf7ff; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.dashboard-server-state { display: inline-flex; align-items: center; gap: 7px; padding: 6px 9px; border: 1px solid #17684f; border-radius: 999px; color: #bdffdf; background: #103327; font-size: 10px; font-weight: 700; white-space: nowrap; }
+.dashboard-server-state i { width: 7px; height: 7px; border-radius: 50%; background: #20d2a0; box-shadow: 0 0 9px #20d2a0a8; }
+.dashboard-server-platform { margin: 10px 0 15px 51px; overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.dashboard-server-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.dashboard-server-metric { min-width: 0; padding: 11px; border: 1px solid #1a3b57; border-radius: 11px; background: #081a2e8c; }
+.dashboard-server-metric > div:first-child { display: flex; align-items: center; justify-content: space-between; gap: 5px; }
+.dashboard-server-metric > div:first-child span { color: #91a6bd; font-size: 10px; }
+.dashboard-server-metric strong { color: #edf7ff; font-size: 12px; font-variant-numeric: tabular-nums; }
+.dashboard-server-metric small { display: block; min-height: 28px; margin-top: 7px; overflow-wrap: anywhere; color: #91a6bd; font-size: 9px; line-height: 1.4; }
+.dashboard-server-track { height: 5px; margin-top: 8px; overflow: hidden; border-radius: 999px; background: #1a344c; }
+.dashboard-server-track span { display: block; height: 100%; max-width: 100%; border-radius: inherit; background: linear-gradient(90deg, #0b8baa, #12d6df); }
+.dashboard-server-track span.ram { background: linear-gradient(90deg, #546cdb, #8b8cf5); }
+.dashboard-server-track span.disk { background: linear-gradient(90deg, #14a878, #20d2a0); }
+.dashboard-server-future { display: flex; min-height: 148px; align-items: center; gap: 13px; padding: 18px; border: 1px dashed #28506a; border-radius: 16px; color: #a9bfd3; background: #0b1c2e88; }
+.dashboard-server-future > span { display: grid; width: 38px; height: 38px; flex: 0 0 38px; place-items: center; border: 1px solid #27536b; border-radius: 12px; color: var(--cyan); background: #0d2b3d; font-size: 22px; }
+.dashboard-server-future strong { color: #d7e8f5; font-size: 12px; }
+.dashboard-server-future p { margin: 5px 0 0; color: #91a6bd; font-size: 11px; line-height: 1.5; }
+@media (max-width: 600px) {
+  .dashboard-section-heading { align-items: flex-start; }
+  .dashboard-server-metrics { grid-template-columns: minmax(0, 1fr); }
+  .dashboard-server-metric small { min-height: 0; }
+  .dashboard-server-future { min-height: auto; }
+}
