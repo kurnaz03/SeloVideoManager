@@ -37,6 +37,7 @@ elif lspci -nn 2>/dev/null | grep -Ei 'VGA compatible controller|3D controller|D
   GPU_KIND="intel"
 fi
 GPU_STATE="none"
+install -d -m 755 "$DATA_DIR"
 
 if [ "$GPU_KIND" = nvidia ]; then
   log "NVIDIA ekran kartı algılandı; resmî Debian nvidia-driver paketi kuruluyor"
@@ -44,7 +45,7 @@ if [ "$GPU_KIND" = nvidia ]; then
     [ -f "$source" ] || continue
     if grep -Eq '^[[:space:]]*deb(-src)?[[:space:]].*(deb.debian.org|security.debian.org)' "$source"; then
       [ -e "$source.selovideomanager-backup" ] || cp -a "$source" "$source.selovideomanager-backup"
-      sed -E -i '/^[[:space:]]*deb(-src)?[[:space:]].*(deb.debian.org|security.debian.org)/ { /non-free/! s/[[:space:]]*$/ contrib non-free non-free-firmware/; }' "$source"
+      sed -E -i '/^[[:space:]]*deb(-src)?[[:space:]].*(deb.debian.org|security.debian.org)/ { /(^|[[:space:]])non-free([[:space:]]|$)/! s/[[:space:]]*$/ contrib non-free non-free-firmware/; }' "$source"
     fi
   done
   apt-get update
@@ -61,7 +62,7 @@ elif [ "$GPU_KIND" = intel ]; then
   log "Intel ekran kartı algılandı; Debian firmware ve VA-API paketleri kuruluyor"
   if apt-get install -y firmware-intel-graphics intel-media-va-driver; then GPU_STATE="firmware_installed"; else GPU_STATE="firmware_install_failed"; fi
 fi
-printf 'GPU_DRIVER_STATE=%s\n' "$GPU_STATE" > /run/selovideomanager-gpu-state
+printf 'GPU_DRIVER_STATE=%s\n' "$GPU_STATE" > "$DATA_DIR/gpu-driver-state"
 
 log "Ajan yazılımı indiriliyor"
 install -d -m 755 "$APP_DIR" "$DATA_DIR"
