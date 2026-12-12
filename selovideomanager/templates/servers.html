@@ -137,6 +137,10 @@
                 <button class="balance-action" type="submit">Tek kullanımlık komutu göster</button>
               </form>
             {% else %}
+              <form method="post" action="{{ url_for('balance.server_agent_update', server_id=server.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="balance-action" type="submit">Ajanı güncelle</button>
+              </form>
               <form method="post" action="{{ url_for('balance.server_check', server_id=server.id) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button class="balance-action" type="submit">Durumu yenile</button>
