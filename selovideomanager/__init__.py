@@ -227,6 +227,7 @@ def create_app(test_config=None):
     login_manager.init_app(app)
 
     from .routes import bp
+    from .balance import bp as balance_bp
     from .movies import bp as movies_bp
     from .series import bp as series_bp
     from .downloader import bp as downloader_bp, ensure_worker as ensure_downloader_worker, init_db as init_downloads_db
@@ -236,6 +237,7 @@ def create_app(test_config=None):
     from .customers import bp as customers_bp, init_db as init_customers_db
 
     app.register_blueprint(bp)
+    app.register_blueprint(balance_bp)
     app.register_blueprint(movies_bp)
     app.register_blueprint(series_bp)
     app.register_blueprint(downloader_bp)
