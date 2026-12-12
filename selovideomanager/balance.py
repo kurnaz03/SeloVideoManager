@@ -521,6 +521,9 @@ def server_power(server_id):
     if len(password) > 4096:
         flash("SSH parolası geçersiz.", "error")
         return redirect(url_for("main.servers", _anchor="balance-servers"))
+    if action == "shutdown" and request.form.get("confirm_shutdown") != "yes":
+        flash("Sunucuyu kapatma işlemi onaylanmadı.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
     state = "restarting" if action == "restart" else "shutting_down"
     db.execute(
         "UPDATE balance_server SET install_status = ?, install_log = '', last_error = '' WHERE id = ?",
@@ -550,7 +553,7 @@ def server_delete(server_id):
     row = db.execute(
         "SELECT id, install_status FROM balance_server WHERE id = ?", (server_id,)
     ).fetchone()
-    if row and row["install_status"] in {"queued", "connecting", "installing"}:
+    if row and row["install_status"] in {"queued", "connecting", "installing", "updating", "restarting", "shutting_down"}:
         flash("Bu sunucuya kurulum devam ediyor. Kurulum bitince tekrar deneyin.", "error")
         return redirect(url_for("main.servers", _anchor="balance-servers"))
     active = db.execute(
