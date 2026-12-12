@@ -27,7 +27,7 @@ def _install_log(db, server_id, message, status=None, error=None):
     log_text = (str(previous or "") + str(message or "") + "\n")[-12000:]
     db.execute(
         """UPDATE balance_server SET install_log = ?,
-           install_status = COALESCE(?, install_status), last_error = ?
+           install_status = COALESCE(?, install_status), last_error = COALESCE(?, last_error)
            WHERE id = ?""",
         (log_text, status, error, server_id),
     )
