@@ -184,7 +184,8 @@ def server_delete(server_id):
         flash("Silinecek sunucu bulunamadı.", "error")
     else:
         db.execute(
-            "UPDATE download_job SET worker_server_id = NULL WHERE worker_server_id = ? AND status = 'queued'",
+            """UPDATE download_job SET worker_server_id = NULL
+               WHERE worker_server_id = ? AND status IN ('queued', 'pending_confirmation')""",
             (server_id,),
         )
         db.execute("DELETE FROM balance_server WHERE id = ?", (server_id,))
