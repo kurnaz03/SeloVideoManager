@@ -229,20 +229,46 @@ def server_save():
         return redirect(url_for("main.servers", _anchor="balance-servers"))
 
     if server_id:
+        try:
+            import ipaddress
+            host = str(ipaddress.ip_address(request.form.get("host", "").strip()))
+            port = int(request.form.get("ssh_port", "22"))
+        except (ValueError, TypeError):
+            flash("Geçerli bir IP adresi ve SSH portu girin.", "error")
+            return redirect(url_for("main.servers", _anchor="balance-servers"))
+        username = request.form.get("ssh_username", "").strip()
+        if not username or len(username) > 120 or not 1 <= port <= 65535:
+            flash("SSH kullanıcı adı ve 1–65535 arası port gerekli.", "error")
+            return redirect(url_for("main.servers", _anchor="balance-servers"))
         row = db.execute(
-            "SELECT id, name FROM balance_server WHERE id = ?", (server_id,)
+            "SELECT id, name, ssh_host, ssh_port, ssh_username, install_status FROM balance_server WHERE id = ?",
+            (server_id,),
         ).fetchone()
         if not row:
             flash("Düzenlenecek sunucu bulunamadı.", "error")
+        elif row["install_status"] in {"queued", "connecting", "installing", "updating", "restarting", "shutting_down"}:
+            flash("Kurulum, güncelleme veya güç işlemi sürerken sunucu bilgileri değiştirilemez.", "error")
         elif db.execute(
             "SELECT id FROM balance_server WHERE name = ? COLLATE NOCASE AND id != ?",
             (name, server_id),
         ).fetchone():
             flash("Bu sunucu adı zaten kayıtlı.", "error")
         else:
-            db.execute("UPDATE balance_server SET name = ? WHERE id = ?", (name, server_id))
+            endpoint_changed = (
+                host != row["ssh_host"] or port != row["ssh_port"] or username != row["ssh_username"]
+            )
+            db.execute(
+                """UPDATE balance_server SET name = ?, ssh_host = ?, ssh_port = ?,
+                   ssh_username = ?, ssh_fingerprint = CASE WHEN ? THEN '' ELSE ssh_fingerprint END
+                   WHERE id = ?""",
+                (name, host, port, username, int(endpoint_changed), server_id),
+            )
             db.commit()
-            flash("Sunucu adı güncellendi.", "success")
+            flash(
+                "Sunucu bilgileri güncellendi. SSH adresi değiştiği için yeni sunucu parmak izi ilk bağlantıda alınacak."
+                if endpoint_changed else "Sunucu bilgileri güncellendi.",
+                "success",
+            )
         return redirect(url_for("main.servers", _anchor="balance-servers"))
 
     host = request.form.get("host", "").strip()
@@ -292,118 +318,6 @@ def server_save():
     ).start()
     flash("Sunucu eklendi. SSH üzerinden otomatik kurulum başlatıldı.", "success")
     return redirect(url_for("main.servers", _anchor="balance-servers"))
-
-
-def _update_agent_remote(app, server_id, password):
-    client = None
-    with app.app_context():
-        db = get_db()
-        server = db.execute(
-            """SELECT name, ssh_host, ssh_port, ssh_username, ssh_fingerprint
-               FROM balance_server WHERE id=? AND agent_token_hash!=''""",
-            (server_id,),
-        ).fetchone()
-        if not server:
-            password = ""
-            return
-        try:
-            import paramiko
-
-            _install_log(db, server_id, "Panel üzerinden güvenli ajan güncellemesi başlatıldı.", "updating", "")
-            client = paramiko.SSHClient()
-            client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-            client.connect(
-                hostname=server["ssh_host"],
-                port=server["ssh_port"],
-                username=server["ssh_username"],
-                password=password,
-                timeout=20,
-                banner_timeout=20,
-                auth_timeout=20,
-                allow_agent=False,
-                look_for_keys=False,
-            )
-            remote_key = client.get_transport().get_remote_server_key()
-            fingerprint = "SHA256:" + base64.b64encode(
-                hashlib.sha256(remote_key.asbytes()).digest()
-            ).decode("ascii").rstrip("=")
-            if server["ssh_fingerprint"] and server["ssh_fingerprint"] != fingerprint:
-                raise RuntimeError("SSH sunucu parmak izi değişmiş; güncelleme güvenlik nedeniyle durduruldu.")
-            if not server["ssh_fingerprint"]:
-                db.execute(
-                    "UPDATE balance_server SET ssh_fingerprint=? WHERE id=?",
-                    (fingerprint, server_id),
-                )
-                db.commit()
-
-            release_tag = "v" + str(app.config.get("APP_VERSION", "1.0.0"))
-            script_url = (
-                "https://raw.githubusercontent.com/kurnaz03/SeloVideoManager/"
-                + release_tag + "/selovideomanager/deploy/update_balance_agent.sh"
-            )
-            command = (
-                "curl --fail --silent --show-error --location "
-                + shlex.quote(script_url)
-                + " | "
-                + ("bash -s -- " if server["ssh_username"] == "root" else "sudo -S -p '' bash -s -- ")
-                + shlex.quote(release_tag)
-            )
-            _install_log(db, server_id, "Ajan dosyası indiriliyor ve servis panel üzerinden yeniden başlatılıyor.", "updating")
-            stdin, stdout, _stderr = client.exec_command(command, get_pty=True, timeout=180)
-            if server["ssh_username"] != "root":
-                stdin.write(password + "\n")
-                stdin.flush()
-            stdin.channel.shutdown_write()
-
-            log_buffer = []
-            for line in iter(stdout.readline, ""):
-                clean = line.rstrip().replace(password, "[gizli]")
-                if clean:
-                    log_buffer.append(clean)
-                if len(log_buffer) >= 20:
-                    _install_log(db, server_id, "\n".join(log_buffer), "updating")
-                    log_buffer.clear()
-            if log_buffer:
-                _install_log(db, server_id, "\n".join(log_buffer), "updating")
-            exit_code = stdout.channel.recv_exit_status()
-            if exit_code:
-                raise RuntimeError(f"Uzak ajan güncellemesi başarısız oldu (çıkış kodu {exit_code}).")
-
-            try:
-                _stdin, gpu_stdout, gpu_stderr = client.exec_command(
-                    "nvidia-smi --query-gpu=name,driver_version --format=csv,noheader",
-                    timeout=15,
-                )
-                gpu_output = gpu_stdout.read(4096).decode("utf-8", errors="replace").strip()
-                gpu_error = gpu_stderr.read(2048).decode("utf-8", errors="replace").strip()
-                gpu_code = gpu_stdout.channel.recv_exit_status()
-                if gpu_code == 0 and gpu_output:
-                    _install_log(db, server_id, "NVIDIA GPU hazır: " + gpu_output[:300], "updating")
-                elif gpu_error:
-                    _install_log(db, server_id, "NVIDIA GPU henüz hazır değil: " + gpu_error[:300], "updating")
-            except Exception:
-                pass
-
-            db.execute(
-                """UPDATE balance_server SET install_status='waiting_agent', last_error=''
-                   WHERE id=?""",
-                (server_id,),
-            )
-            db.commit()
-            _install_log(db, server_id, "Ajan güncellendi; yeni ajan sinyali bekleniyor.", "waiting_agent", "")
-        except Exception as error:
-            message = str(error).replace(password, "[gizli]")[:1000]
-            current_app.logger.exception("Balance agent update failed for server %s.", server_id)
-            db.execute(
-                "UPDATE balance_server SET install_status='failed', last_error=? WHERE id=?",
-                (message, server_id),
-            )
-            db.commit()
-            _install_log(db, server_id, "Ajan güncellemesi tamamlanamadı: " + message, "failed", message)
-        finally:
-            if client is not None:
-                client.close()
-            password = ""
 
 
 @bp.post("/servers/balance/<int:server_id>/setup")
@@ -501,6 +415,131 @@ def server_check(server_id):
         online = bool(row["last_seen_at"] and row["last_seen_at"] >= cutoff)
         flash("Ajan çevrimiçi." if online else "Ajan çevrimdışı; servis ve ağ bağlantısını kontrol edin.",
               "success" if online else "error")
+    return redirect(url_for("main.servers", _anchor="balance-servers"))
+
+
+def _remote_power_action(app, server_id, action, password):
+    client = None
+    with app.app_context():
+        db = get_db()
+        row = db.execute(
+            """SELECT name, ssh_host, ssh_port, ssh_username, ssh_fingerprint
+               FROM balance_server WHERE id = ?""",
+            (server_id,),
+        ).fetchone()
+        if not row:
+            return
+        try:
+            import paramiko
+            client = paramiko.SSHClient()
+            client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+            client.connect(
+                hostname=row["ssh_host"], port=row["ssh_port"], username=row["ssh_username"],
+                password=password, timeout=20, banner_timeout=20, auth_timeout=20,
+                allow_agent=False, look_for_keys=False,
+            )
+            remote_key = client.get_transport().get_remote_server_key()
+            fingerprint = "SHA256:" + base64.b64encode(
+                hashlib.sha256(remote_key.asbytes()).digest()
+            ).decode("ascii").rstrip("=")
+            if not row["ssh_fingerprint"] or row["ssh_fingerprint"] != fingerprint:
+                raise RuntimeError("SSH sunucu parmak izi uyuşmuyor; güç komutu güvenlik nedeniyle durduruldu.")
+            command = "systemctl reboot" if action == "restart" else "systemctl poweroff"
+            if row["ssh_username"] != "root":
+                command = "sudo -S -p '' " + command
+            _install_log(db, server_id, "Panelden güç komutu gönderiliyor: " + action)
+            stdin, stdout, stderr = client.exec_command(command, get_pty=row["ssh_username"] != "root")
+            if row["ssh_username"] != "root":
+                stdin.write(password + "\n")
+                stdin.flush()
+            stdin.channel.shutdown_write()
+            try:
+                exit_code = stdout.channel.recv_exit_status()
+            except Exception:
+                exit_code = -1
+            if exit_code not in (0, -1):
+                message = stderr.read().decode("utf-8", "replace").replace(password, "[gizli]").strip()
+                raise RuntimeError(message or f"Uzak güç komutu başarısız oldu (çıkış kodu {exit_code}).")
+            result = "Sunucunun yeniden başlatma komutu kabul edildi." if action == "restart" else "Sunucunun kapatma komutu kabul edildi."
+            _install_log(db, server_id, result)
+        except Exception as error:
+            message = str(error).replace(password, "[gizli]")[:1000]
+            current_app.logger.exception("Balance server power action failed for server %s.", server_id)
+            _install_log(db, server_id, "Güç işlemi tamamlanamadı: " + message, error=message)
+            db.execute(
+                "UPDATE balance_server SET install_status = 'complete' WHERE id = ?",
+                (server_id,),
+            )
+            db.commit()
+        finally:
+            if client is not None:
+                client.close()
+            password = ""
+
+
+@bp.post("/servers/balance/<int:server_id>/power")
+@login_required
+def server_power(server_id):
+    action = request.form.get("action", "").strip()
+    if action not in {"restart", "shutdown"}:
+        flash("Sunucu işlemi geçersiz.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+    db = get_db()
+    row = db.execute(
+        """SELECT id, name, ssh_host, ssh_port, ssh_username, ssh_fingerprint,
+                  agent_token_hash, install_status, active_jobs
+           FROM balance_server WHERE id = ?""",
+        (server_id,),
+    ).fetchone()
+    if not row:
+        flash("Sunucu bulunamadı.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+    if not row["ssh_host"] or not row["ssh_fingerprint"]:
+        flash("SSH adresi veya kayıtlı sunucu parmak izi eksik. Sunucuya güvenli bağlantı doğrulanmadan komut gönderilemez.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+    busy_states = {"queued", "connecting", "installing", "updating", "restarting", "shutting_down"}
+    if row["install_status"] in busy_states:
+        flash("Sunucuda başka bir kurulum veya yönetim işlemi sürüyor.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+    active = db.execute(
+        """SELECT COUNT(*) FROM download_job
+           WHERE worker_server_id = ? AND status IN ('downloading', 'paused', 'cancelling')""",
+        (server_id,),
+    ).fetchone()[0]
+    if active:
+        flash("Sunucuda medya işi çalışıyor. İş bitmeden yeniden başlatma veya kapatma yapılamaz.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+    password = request.form.get("ssh_password", "")
+    if not password:
+        return render_template(
+            "balance_server_power.html",
+            server_id=server_id,
+            server_name=row["name"],
+            action=action,
+            action_label="yeniden başlatma" if action == "restart" else "kapatma",
+        )
+    if len(password) > 4096:
+        flash("SSH parolası geçersiz.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+    state = "restarting" if action == "restart" else "shutting_down"
+    db.execute(
+        "UPDATE balance_server SET install_status = ?, install_log = '', last_error = '' WHERE id = ?",
+        (state, server_id),
+    )
+    db.commit()
+    app = current_app._get_current_object()
+    threading.Thread(
+        target=_remote_power_action,
+        args=(app, server_id, action, password),
+        daemon=True,
+        name=f"balance-power-{server_id}",
+    ).start()
+    password = ""
+    flash(
+        "Yeniden başlatma panelden gönderildi." if action == "restart"
+        else "Kapatma komutu panelden gönderildi. Sunucuyu yeniden açmak için sağlayıcı panelini kullanın.",
+        "success",
+    )
     return redirect(url_for("main.servers", _anchor="balance-servers"))
 
 
@@ -637,7 +676,7 @@ def agent_heartbeat():
            ram_total_gib = ?, ram_used_percent = ?, disk_total_gib = ?, disk_free_gib = ?,
            gpu_name = ?, gpu_driver = ?, gpu_status = ?, active_jobs = ?,
            network_rx_mbps = ?, network_tx_mbps = ?,
-           install_status = CASE WHEN install_status IN ('waiting_agent', 'installing', 'connecting')
+           install_status = CASE WHEN install_status IN ('waiting_agent', 'installing', 'connecting', 'restarting')
                                  THEN 'complete' ELSE install_status END
            WHERE id = ?""",
         (
