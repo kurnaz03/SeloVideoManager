@@ -55,12 +55,16 @@ def _number(data, key, minimum=None, maximum=None, integer=False):
 
 
 def _render_install(server_id, name, token):
-    forwarded_proto = request.headers.get("X-Forwarded-Proto", "").split(",", 1)[0].strip().lower()
-    forwarded_host = request.headers.get("X-Forwarded-Host", request.host).split(",", 1)[0].strip()
-    panel_url = "https://" + forwarded_host if forwarded_proto == "https" else request.url_root.rstrip("/")
-    if not panel_url.startswith("https://"):
+    status_path = Path(current_app.config["DATABASE_PATH"]).resolve().parent / "https-status.json"
+    try:
+        https_status = json.loads(status_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        https_status = {}
+    domain = https_status.get("domain", "")
+    if https_status.get("stage") != "complete" or not domain:
         flash("Denge sunucusu ajanı için önce panelde HTTPS kurulumunu tamamlayın.", "error")
         return redirect(url_for("main.servers", _anchor="balance-servers"))
+    panel_url = "https://" + str(domain).strip().lower()
     release_tag = "v" + current_app.config["APP_VERSION"]
     installer_url = (
         "https://raw.githubusercontent.com/kurnaz03/SeloVideoManager/"
