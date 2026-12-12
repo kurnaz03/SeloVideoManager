@@ -240,7 +240,8 @@ def agent_heartbeat():
            last_status = 'online', last_error = '', last_seen_at = ?, last_checked_at = ?,
            last_version = ?, hostname = ?, platform = ?, cpu_cores = ?, load_1m = ?,
            ram_total_gib = ?, ram_used_percent = ?, disk_total_gib = ?, disk_free_gib = ?,
-           gpu_name = ?, gpu_driver = ?, gpu_status = ?, active_jobs = ?
+           gpu_name = ?, gpu_driver = ?, gpu_status = ?, active_jobs = ?,
+           network_rx_mbps = ?, network_tx_mbps = ?
            WHERE id = ?""",
         (
             _now_utc(), _now_utc(),
@@ -257,6 +258,8 @@ def agent_heartbeat():
             str(payload.get("gpu_driver") or "")[:40],
             str(payload.get("gpu_status") or "unknown")[:40],
             _number(payload, "active_jobs", 0, 1, True) or 0,
+            _number(payload, "network_rx_mbps", 0, 1000000),
+            _number(payload, "network_tx_mbps", 0, 1000000),
             server["id"],
         ),
     )
