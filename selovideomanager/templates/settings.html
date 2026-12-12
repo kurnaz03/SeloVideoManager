@@ -17,11 +17,42 @@
       </div>
       <form method="post" action="{{ url_for('main.settings') }}" class="settings-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="settings_action" value="save_tmdb_api_key">
         <label for="tmdb-api-key">TMDB API anahtarı</label>
         <input id="tmdb-api-key" name="tmdb_api_key" type="password" maxlength="1024" autocomplete="new-password" placeholder="{{ 'Kayıtlı anahtarı değiştirmek için yeni anahtar girin' if tmdb_configured else 'TMDB hesabındaki API ayarlarından anahtarını girin' }}" required>
         <p class="muted">Anahtar kaydedilmeden önce TMDB bağlantısı doğrulanır. Kayıtlı anahtar ekranda tekrar gösterilmez.</p>
         <button type="submit">Anahtarı doğrula ve kaydet</button>
       </form>
+
+      <div class="tmdb-language-block">
+        <div class="tmdb-language-heading">
+          <div><h3>Veri dili ve ülkesi</h3><p class="muted">Film ve dizi bilgileri seçtiğin dil ve ülke biçiminde alınır.</p></div>
+          <span class="tag">{{ tmdb_language }}</span>
+        </div>
+        <form method="post" action="{{ url_for('main.settings') }}" class="settings-form tmdb-language-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="settings_action" value="save_tmdb_language">
+          <label for="tmdb-language">TMDB dili / ülkesi</label>
+          <select id="tmdb-language" name="tmdb_language" {% if not tmdb_language_options %}disabled{% endif %} required>
+            {% if tmdb_language_options %}
+              {% for option in tmdb_language_options %}
+                <option value="{{ option.code }}" {% if option.code == tmdb_language %}selected{% endif %}>{{ option.label }}</option>
+              {% endfor %}
+            {% else %}
+              <option value="{{ tmdb_language }}" selected>{{ tmdb_language }}</option>
+            {% endif %}
+          </select>
+          {% if not tmdb_configured %}
+            <p class="muted">Önce yukarıdan TMDB API anahtarını kaydet; ardından TMDB’nin desteklediği dil ve ülke seçenekleri burada listelenir.</p>
+          {% elif tmdb_language_error %}
+            <p class="muted">{{ tmdb_language_error }} Dil listesini yenilemek için sayfayı tekrar aç.</p>
+          {% else %}
+            <p class="muted">Kaydedince sonraki TMDB aramaları ve ayrıntı istekleri bu dilde yapılır. TMDB çevirisi olmayan içeriklerde orijinal başlık gösterilebilir.</p>
+          {% endif %}
+          <button type="submit" {% if not tmdb_language_options %}disabled{% endif %}>Dili kaydet</button>
+        </form>
+      </div>
+
       <p>API anahtarını <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener noreferrer">TMDB hesap ayarlarından</a> alabilirsin.</p>
       <div class="tmdb-credit">This product uses the TMDB API but is not endorsed or certified by TMDB.</div>
     </section>
