@@ -6,7 +6,7 @@
   .balance-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
   .balance-heading p{margin:6px 0 0}
   .balance-count{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:999px;background:#eef5fb;color:#18324b;font-size:.88rem;font-weight:700}
-  .balance-form{display:grid;grid-template-columns:minmax(220px,1fr) auto;align-items:end;gap:14px;margin:18px 0 22px;padding:16px;border:1px solid #dfe7ef;border-radius:14px;background:#f8fbfd}
+  .balance-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));align-items:end;gap:14px;margin:18px 0 22px;padding:16px;border:1px solid #dfe7ef;border-radius:14px;background:#f8fbfd}
   .balance-form .field{margin:0}
   .balance-form input{width:100%;box-sizing:border-box}
   .balance-submit,.balance-action,.balance-delete{min-height:42px;padding:10px 14px;border:0;border-radius:10px;font:inherit;font-weight:700;cursor:pointer}
@@ -26,6 +26,8 @@
   .balance-state.offline::before{background:#d94c53}
   .balance-server-detail{display:flex;flex-wrap:wrap;gap:8px 18px;margin:15px 0;color:#536273;font-size:.88rem}
   .balance-server-error{margin:0 0 12px;color:#a52c35;font-size:.86rem;overflow-wrap:anywhere}
+  .balance-install-info{margin:10px 0;color:#31576a;font-size:.88rem}
+  .balance-install-log{max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px;border-radius:9px;background:#f4f7fa;color:#425466;font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
   .balance-actions{display:flex;flex-wrap:wrap;gap:8px}
   .balance-actions form{margin:0}
   .balance-edit{margin-top:13px;border-top:1px solid #e6edf2;padding-top:12px}
@@ -58,37 +60,60 @@
   <div class="balance-heading">
     <div>
       <h2>Otomatik denge sunucuları</h2>
-      <p class="muted">Sunucu ekle; Debian 12/13 ajanı indirme işlerini otomatik alır ve tamamlanan videoyu ana medya klasörüne aktarır.</p>
+      <p class="muted">IP adresini ve SSH bilgilerini gir; Debian 12/13 ajanı uzaktan kurulsun, indirme işleri otomatik dağıtılsın.</p>
     </div>
     <span class="balance-count">{{ balance_online_count }} çevrimiçi · {{ balance_servers|length }} kayıtlı</span>
   </div>
   <div class="notice info">Ajan yalnızca ana panele HTTPS üzerinden dış bağlantı kurar. YouTube çerezleri uzak sunucuya gönderilmez; kayıtlı çerez gerektirebilecek YouTube işleri ana sunucuda kalır. NVIDIA sürücüsü kurulursa etkinleşmesi için yeniden başlatma gerekebilir.</div>
 
-  <form method="post" action="{{ url_for('balance.server_save') }}" class="balance-form">
+  <form method="post" action="{{ url_for('balance.server_save') }}" class="balance-form" autocomplete="off">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label class="field">Sunucu adı
       <input name="name" type="text" maxlength="80" placeholder="Örn. Denge Sunucusu 1" required>
     </label>
-    <button class="balance-submit" type="submit">Sunucu ekle ve kurulum komutu oluştur</button>
+    <label class="field">Sunucu IP adresi
+      <input name="host" type="text" inputmode="url" placeholder="94.23.217.55" autocomplete="off" required>
+    </label>
+    <label class="field">SSH portu
+      <input name="ssh_port" type="number" min="1" max="65535" value="22" required>
+    </label>
+    <label class="field">SSH kullanıcı adı
+      <input name="ssh_username" type="text" value="root" autocomplete="off" required>
+    </label>
+    <label class="field">SSH parolası
+      <input name="ssh_password" type="password" autocomplete="new-password" required>
+    </label>
+    <button class="balance-submit" type="submit">Sunucuyu ekle ve otomatik kur</button>
   </form>
+  <p class="muted">Parola veritabanına kaydedilmez; yalnızca bu kurulum bağlantısında kullanılır. İlk SSH bağlantısında sunucu parmak izi panele kaydedilir. Bu işlem için panelde HTTPS etkin olmalı.</p>
 
   {% if balance_servers %}
     <div class="balance-server-list">
       {% for server in balance_servers %}
-        <article class="balance-server-card">
+        <article class="balance-server-card" data-balance-server-id="{{ server.id }}">
           <div class="balance-server-top">
             <div>
               <h3>{{ server.name }}</h3>
               {% if server.hostname %}<span class="balance-url">{{ server.hostname }} · {{ server.platform }}</span>{% else %}<span class="balance-url">Ajan henüz bağlanmadı</span>{% endif %}
             </div>
-            {% if server.last_status == 'online' and server.last_seen_at %}
-              <span class="balance-state online">Çevrimiçi</span>
+            {% if server.install_status in ['queued', 'connecting', 'installing', 'waiting_agent'] %}
+              <span class="balance-state unknown" data-balance-status>Kurulum: {{ server.install_status }}</span>
+            {% elif server.last_status == 'online' and server.last_seen_at %}
+              <span class="balance-state online" data-balance-status>Çevrimiçi</span>
             {% elif server.agent_token_hash %}
-              <span class="balance-state offline">Çevrimdışı</span>
+              <span class="balance-state offline" data-balance-status>Çevrimdışı</span>
+            {% elif server.install_status == 'failed' %}
+              <span class="balance-state offline" data-balance-status>Kurulum başarısız</span>
             {% else %}
-              <span class="balance-state unknown">Kurulum bekliyor</span>
+              <span class="balance-state unknown" data-balance-status>Kurulum bekliyor</span>
             {% endif %}
           </div>
+          {% if server.ssh_host %}<p class="balance-install-info">SSH: {{ server.ssh_username }}@{{ server.ssh_host }}:{{ server.ssh_port }}{% if server.ssh_fingerprint %} · Parmak izi: {{ server.ssh_fingerprint }}{% endif %}</p>{% endif %}
+          {% if server.install_status or server.last_error %}
+            <p class="balance-install-info" data-install-state>{{ server.install_log.split('\n')[-1] if server.install_log else server.last_error or server.install_status }}</p>
+            {% if server.last_error %}<p class="balance-server-error" data-install-error>{{ server.last_error }}</p>{% endif %}
+            <details><summary>Kurulum günlüğü</summary><pre class="balance-install-log" data-install-log>{{ server.install_log }}</pre></details>
+          {% endif %}
           <div class="balance-server-detail">
             {% if server.cpu_cores %}<span>CPU: {{ server.cpu_cores }} çekirdek · yük {{ server.load_1m or 0 }}</span>{% endif %}
             {% if server.ram_total_gib is not none %}<span>RAM: {{ server.ram_total_gib }} GiB · %{{ server.ram_used_percent or 0 }}</span>{% endif %}
@@ -98,10 +123,10 @@
             <span>Son sinyal: {{ server.last_seen_at or 'Henüz alınmadı' }}</span>
           </div>
           <div class="balance-actions">
-            {% if not server.agent_token_hash %}
+            {% if not server.agent_token_hash and server.install_status not in ['queued', 'connecting', 'installing', 'waiting_agent'] %}
               <form method="post" action="{{ url_for('balance.server_setup', server_id=server.id) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button class="balance-submit" type="submit">Kurulum komutunu göster</button>
+                <button class="balance-submit" type="submit">Kurulumu tekrar başlat</button>
               </form>
             {% else %}
               <form method="post" action="{{ url_for('balance.server_check', server_id=server.id) }}">
@@ -129,7 +154,7 @@
       {% endfor %}
     </div>
   {% else %}
-    <div class="balance-empty">Henüz denge sunucusu eklenmedi. Sunucu ekleyince tek kullanımlık kurulum komutu çıkacak.</div>
+    <div class="balance-empty">Henüz denge sunucusu eklenmedi. IP ve SSH bilgilerini girince kurulum panelden başlar.</div>
   {% endif %}
 </section>
 <section class="card">
@@ -164,6 +189,40 @@
   <p class="muted">HTTPS kurulumu uygulama veritabanına veya medya dosyalarına dokunmaz. Panel oturum çerezi HTTPS için güvenli moda alınır. Kurulum tamamlanınca panel alan adına yönlendirilir.</p>
 </section>
 
+<script>
+(() => {
+  const statusUrl = {{ url_for('balance.server_status')|tojson }};
+  const labels = {queued:"Kuyrukta",connecting:"SSH bağlantısı kuruluyor",installing:"Kuruluyor",waiting_agent:"Ajanın ilk bağlantısı bekleniyor",complete:"Kurulum tamamlandı",failed:"Kurulum başarısız"};
+  async function pollBalance() {
+    try {
+      const response = await fetch(statusUrl, {credentials:"same-origin",cache:"no-store"});
+      if (!response.ok) return;
+      const payload = await response.json();
+      for (const server of payload.servers || []) {
+        const card = document.querySelector('[data-balance-server-id="' + server.id + '"]');
+        if (!card) continue;
+        const state = card.querySelector("[data-balance-status]");
+        const progress = card.querySelector("[data-install-state]");
+        const log = card.querySelector("[data-install-log]");
+        if (state && server.install_status) state.textContent = labels[server.install_status] || server.install_status;
+        if (progress && server.install_log) progress.textContent = server.install_log.split("\n").filter(Boolean).slice(-1)[0] || "";
+        if (log && server.install_log) log.textContent = server.install_log;
+        if (server.last_error) {
+          let error = card.querySelector("[data-install-error]");
+          if (!error) {
+            error = document.createElement("p");
+            error.className = "balance-server-error";
+            error.dataset.installError = "";
+            card.insertBefore(error, card.querySelector(".balance-server-detail"));
+          }
+          error.textContent = server.last_error;
+        }
+      }
+    } catch (_error) {}
+  }
+  window.setInterval(pollBalance, 3000);
+})();
+</script>
 {% if helper_ready %}
 <script>
 (() => {
