@@ -79,6 +79,7 @@ def _choose_server(db):
                    WHERE t.worker_server_id=s.id AND t.status IN ('queued','processing','paused')) AS work_count
            FROM balance_server s
            WHERE s.agent_enabled=1 AND s.agent_token_hash!=''
+             AND CAST(s.last_version AS INTEGER)>=2
              AND s.last_seen_at>=?""",
         (cutoff,),
     ).fetchall()
