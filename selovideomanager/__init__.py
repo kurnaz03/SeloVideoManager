@@ -70,7 +70,9 @@ def _init_db(app):
                 gpu_name TEXT NOT NULL DEFAULT '',
                 gpu_driver TEXT NOT NULL DEFAULT '',
                 gpu_status TEXT NOT NULL DEFAULT 'unknown',
-                active_jobs INTEGER NOT NULL DEFAULT 0
+                active_jobs INTEGER NOT NULL DEFAULT 0,
+                network_rx_mbps REAL,
+                network_tx_mbps REAL
             )"""
         )
         balance_columns = {
@@ -94,6 +96,8 @@ def _init_db(app):
             ("gpu_driver", "TEXT NOT NULL DEFAULT ''"),
             ("gpu_status", "TEXT NOT NULL DEFAULT 'unknown'"),
             ("active_jobs", "INTEGER NOT NULL DEFAULT 0"),
+            ("network_rx_mbps", "REAL"),
+            ("network_tx_mbps", "REAL"),
         ):
             if name not in balance_columns:
                 connection.execute(f"ALTER TABLE balance_server ADD COLUMN {name} {declaration}")
