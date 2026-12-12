@@ -527,7 +527,7 @@ def process_job(job):
         try:
             api_request(
                 f"/api/balance/agent/jobs/{job_id}/fail",
-                payload={"error": re.sub(r"https?://\\S+", "[URL gizlendi]", str(error))[:1200]},
+                payload={"error": re.sub(r"https?://\S+", "[URL gizlendi]", str(error))[:1200]},
                 timeout=15,
             )
         except Exception as report_error:
