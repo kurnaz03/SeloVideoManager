@@ -539,6 +539,266 @@ def process_job(job):
         shutil.rmtree(job_dir, ignore_errors=True)
 
 
+
+
+def _transcode_control(job_id):
+    return api_request(f"/transcodes/api/agent/transcodes/{job_id}/control", timeout=10)
+
+
+def _wait_for_transcode_control(job_id):
+    while True:
+        control = _transcode_control(job_id)
+        if not control.get("active") or control.get("cancel_requested") or control.get("status") in {"cancelled", "reassigned"}:
+            raise AgentCancelled("Dönüştürme işi kullanıcı tarafından iptal edildi.")
+        if control.get("pause_requested") or control.get("status") == "paused":
+            time.sleep(2)
+            continue
+        return
+
+
+def _download_transcode_input(job, destination):
+    job_id = int(job["id"])
+    panel_url, token = load_config()
+    request = Request(
+        f"{panel_url}/transcodes/api/agent/transcodes/{job_id}/input",
+        headers={"Authorization": f"Bearer {token}", "User-Agent": "SeloVideoManager-BalanceAgent/1"},
+    )
+    temporary = destination.with_name("." + destination.name + ".part")
+    try:
+        with urlopen(request, timeout=180) as response, temporary.open("wb") as output:
+            total_header = response.headers.get("Content-Length")
+            try:
+                total = int(total_header) if total_header else 0
+            except ValueError:
+                total = 0
+            if total > MAX_REMOTE_FILE_BYTES:
+                raise ValueError("Kaynak video 100 GiB sınırını aştı.")
+            downloaded, last_control, last_report = 0, 0.0, time.monotonic()
+            while True:
+                now = time.monotonic()
+                if now - last_control >= 2:
+                    _wait_for_transcode_control(job_id)
+                    last_control = time.monotonic()
+                chunk = response.read(1024 * 1024)
+                if not chunk:
+                    break
+                downloaded += len(chunk)
+                if downloaded > MAX_REMOTE_FILE_BYTES:
+                    raise ValueError("Kaynak video 100 GiB sınırını aştı.")
+                output.write(chunk)
+                now = time.monotonic()
+                if total and now - last_report >= 1:
+                    try:
+                        api_request(
+                            f"/transcodes/api/agent/transcodes/{job_id}/progress",
+                            payload={"progress": min(10, downloaded * 10 / total)},
+                            timeout=10,
+                        )
+                    except Exception:
+                        pass
+                    last_report = now
+        if downloaded <= 0 or (total and downloaded != total):
+            raise RuntimeError("Panelden alınan kaynak video boş veya eksik.")
+        temporary.replace(destination)
+        return destination
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def _transcode_command(source, output, preset):
+    profiles = {
+        "1080p-balanced": (1080, 5300, 160),
+        "720p-balanced": (720, 3000, 128),
+        "480p-balanced": (480, 1450, 96),
+    }
+    if preset not in profiles:
+        raise ValueError("Dönüştürme profili geçersiz.")
+    height, video_kbps, audio_kbps = profiles[preset]
+    encoder = "libx264"
+    if shutil.which("nvidia-smi") and shutil.which("ffmpeg"):
+        try:
+            encoders = subprocess.run(
+                ["ffmpeg", "-hide_banner", "-encoders"], capture_output=True,
+                text=True, timeout=10, check=True,
+            ).stdout
+            if "h264_nvenc" in encoders:
+                subprocess.run(
+                    ["nvidia-smi", "-L"], capture_output=True, text=True,
+                    timeout=5, check=True,
+                )
+                encoder = "h264_nvenc"
+        except (OSError, subprocess.SubprocessError):
+            pass
+    scale = f"scale=w='min(1920,iw)':h='min({height},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
+    command = [
+        "ffmpeg", "-hide_banner", "-nostdin", "-y", "-loglevel", "error",
+        "-i", str(source), "-map", "0:v:0", "-map", "0:a?",
+        "-vf", scale, "-c:v", encoder,
+    ]
+    if encoder == "h264_nvenc":
+        command += [
+            "-preset", "p5", "-rc", "vbr", "-b:v", f"{video_kbps}k",
+            "-maxrate", f"{int(video_kbps * 1.15)}k", "-bufsize", f"{video_kbps * 2}k",
+        ]
+    else:
+        command += [
+            "-preset", "veryfast", "-b:v", f"{video_kbps}k",
+            "-maxrate", f"{int(video_kbps * 1.15)}k", "-bufsize", f"{video_kbps * 2}k",
+        ]
+    command += [
+        "-c:a", "aac", "-b:a", f"{audio_kbps}k", "-sn",
+        "-movflags", "+faststart", "-progress", "pipe:1", "-nostats",
+        "-stats_period", "1", "-f", "mp4", str(output),
+    ]
+    return command
+
+
+def _monitor_transcode_control(job_id, process, stop_event, state):
+    paused = False
+    while not stop_event.wait(2):
+        try:
+            control = _transcode_control(job_id)
+        except Exception:
+            continue
+        if not control.get("active") or control.get("cancel_requested") or control.get("status") in {"cancelled", "reassigned"}:
+            state["cancelled"] = True
+            if process.poll() is None:
+                try:
+                    if paused:
+                        os.killpg(process.pid, signal.SIGCONT)
+                    os.killpg(process.pid, signal.SIGTERM)
+                    process.wait(timeout=5)
+                except Exception:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except OSError:
+                        pass
+            return
+        should_pause = control.get("pause_requested") or control.get("status") == "paused"
+        if should_pause and not paused and process.poll() is None:
+            try:
+                os.killpg(process.pid, signal.SIGSTOP)
+                paused = True
+            except OSError:
+                pass
+        elif not should_pause and paused and process.poll() is None:
+            try:
+                os.killpg(process.pid, signal.SIGCONT)
+                paused = False
+            except OSError:
+                pass
+
+
+def _upload_transcode(job_id, path):
+    total = path.stat().st_size
+    if total <= 0:
+        raise RuntimeError("Dönüştürülmüş çıktı boş.")
+    offset = 0
+    with path.open("rb") as source:
+        while True:
+            _wait_for_transcode_control(job_id)
+            chunk = source.read(CHUNK_SIZE)
+            if not chunk:
+                break
+            api_request(
+                f"/transcodes/api/agent/transcodes/{job_id}/chunks",
+                data=chunk, method="POST", content_type="application/octet-stream",
+                headers={"X-Chunk-Offset": str(offset), "X-Chunk-Total": str(total)},
+                timeout=120,
+            )
+            offset += len(chunk)
+            try:
+                api_request(
+                    f"/transcodes/api/agent/transcodes/{job_id}/progress",
+                    payload={"progress": min(99, 90 + offset * 9 / total)},
+                    timeout=10,
+                )
+            except Exception:
+                pass
+    api_request(
+        f"/transcodes/api/agent/transcodes/{job_id}/finish",
+        payload={"size": total}, timeout=180,
+    )
+
+
+def process_transcode(job):
+    job_id = int(job["id"])
+    job_dir = DATA_DIR / "transcodes" / str(job_id)
+    job_dir.mkdir(parents=True, exist_ok=True)
+    source_name = _safe_component(Path(job.get("source_path") or "source.mp4").name)
+    source = job_dir / source_name
+    staged = job_dir / f"{job_id}.output.mp4"
+    process = None
+    stop_event = threading.Event()
+    monitor_state = {"cancelled": False}
+    with ACTIVE["lock"]:
+        ACTIVE["job_id"] = job_id
+    try:
+        _download_transcode_input(job, source)
+        process = subprocess.Popen(
+            _transcode_command(source, staged, job["preset"]),
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="utf-8", errors="replace", bufsize=1,
+            start_new_session=True,
+        )
+        monitor = threading.Thread(
+            target=_monitor_transcode_control,
+            args=(job_id, process, stop_event, monitor_state),
+            name=f"selo-agent-transcode-control-{job_id}", daemon=True,
+        )
+        monitor.start()
+        duration = float(job.get("duration_seconds") or 0)
+        last_report, report_lines = 0.0, []
+        assert process.stdout is not None
+        for line in process.stdout:
+            report_lines.append(line.rstrip()[:400])
+            if line.startswith("out_time_ms=") and duration > 0 and time.monotonic() - last_report >= 1:
+                try:
+                    progress = min(89, float(line.split("=", 1)[1]) / 1_000_000 / duration * 89)
+                    api_request(
+                        f"/transcodes/api/agent/transcodes/{job_id}/progress",
+                        payload={"progress": progress}, timeout=10,
+                    )
+                except Exception:
+                    pass
+                last_report = time.monotonic()
+        code = process.wait()
+        stop_event.set()
+        monitor.join(timeout=3)
+        if monitor_state["cancelled"]:
+            raise AgentCancelled("Dönüştürme işi kullanıcı tarafından iptal edildi.")
+        if code != 0 or not staged.is_file() or staged.stat().st_size <= 0:
+            details = " | ".join(report_lines[-6:])
+            raise RuntimeError(("FFmpeg dönüştürmeyi tamamlayamadı. " + details)[:1200])
+        _upload_transcode(job_id, staged)
+    except AgentCancelled:
+        try:
+            api_request(f"/transcodes/api/agent/transcodes/{job_id}/cancelled", payload={}, timeout=15)
+        except Exception as error:
+            print(f"Could not report transcode cancellation: {error}", file=sys.stderr, flush=True)
+    except Exception as error:
+        if process and process.poll() is None:
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+                process.wait(timeout=5)
+            except Exception:
+                pass
+        try:
+            safe_error = re.sub(r"https?://\\S+", "[URL gizlendi]", str(error))[:1200]
+            api_request(
+                f"/transcodes/api/agent/transcodes/{job_id}/fail",
+                payload={"error": safe_error}, timeout=20,
+            )
+        except Exception as report_error:
+            print(f"Could not report transcode failure: {report_error}", file=sys.stderr, flush=True)
+    finally:
+        stop_event.set()
+        with ACTIVE["lock"]:
+            ACTIVE["job_id"] = None
+        shutil.rmtree(job_dir, ignore_errors=True)
+
+
 def enroll(panel_url, token, name):
     payload = {"name": name, "enrollment_token": token}
     panel_url = panel_url.rstrip("/")
@@ -561,14 +821,36 @@ def enroll(panel_url, token, name):
 def run():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     threading.Thread(target=heartbeat_loop, name="selo-balance-heartbeat", daemon=True).start()
+    next_queue = "download"
     while True:
         try:
-            result = api_request("/api/balance/agent/jobs/claim", payload={}, timeout=20)
-            job = result.get("job")
-            if job:
-                process_job(job)
+            if next_queue == "download":
+                result = api_request("/api/balance/agent/jobs/claim", payload={}, timeout=20)
+                job = result.get("job")
+                if job:
+                    process_job(job)
+                    next_queue = "transcode"
+                    continue
+                result = api_request("/transcodes/api/agent/transcodes/claim", timeout=20)
+                job = result.get("job")
+                if job:
+                    process_transcode(job)
+                    next_queue = "download"
+                    continue
             else:
-                time.sleep(4)
+                result = api_request("/transcodes/api/agent/transcodes/claim", timeout=20)
+                job = result.get("job")
+                if job:
+                    process_transcode(job)
+                    next_queue = "download"
+                    continue
+                result = api_request("/api/balance/agent/jobs/claim", payload={}, timeout=20)
+                job = result.get("job")
+                if job:
+                    process_job(job)
+                    next_queue = "transcode"
+                    continue
+            time.sleep(4)
         except Exception as error:
             print(f"Agent loop error: {error}", file=sys.stderr, flush=True)
             time.sleep(8)
