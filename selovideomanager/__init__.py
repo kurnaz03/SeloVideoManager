@@ -251,6 +251,7 @@ def create_app(test_config=None):
     from .bouquets import bp as bouquets_bp, init_db as init_bouquets_db
     from .packages import bp as packages_bp, init_db as init_packages_db
     from .customers import bp as customers_bp, init_db as init_customers_db
+    from .transcodes import bp as transcodes_bp, ensure_worker as ensure_transcode_worker, init_db as init_transcodes_db
 
     app.register_blueprint(bp)
     app.register_blueprint(balance_bp)
@@ -261,6 +262,7 @@ def create_app(test_config=None):
     app.register_blueprint(bouquets_bp)
     app.register_blueprint(packages_bp)
     app.register_blueprint(customers_bp)
+    app.register_blueprint(transcodes_bp)
 
     @app.teardown_appcontext
     def close_db(_error=None):
@@ -272,7 +274,9 @@ def create_app(test_config=None):
     init_bouquets_db(app)
     init_packages_db(app)
     init_customers_db(app)
+    init_transcodes_db(app)
     if not app.testing:
         ensure_downloader_worker(app)
+        ensure_transcode_worker(app)
 
     return app
