@@ -117,13 +117,18 @@ def _load_jobs(db, limit=40):
 
 
 def _ffmpeg_encoder():
-    if shutil.which("nvidia-smi"):
+    if shutil.which("nvidia-smi") and shutil.which("ffmpeg"):
         try:
             subprocess.run(
                 ["nvidia-smi", "-L"], stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, timeout=5, check=True,
             )
-            return "h264_nvenc"
+            encoders = subprocess.run(
+                ["ffmpeg", "-hide_banner", "-encoders"], capture_output=True,
+                text=True, timeout=10, check=True,
+            ).stdout
+            if "h264_nvenc" in encoders:
+                return "h264_nvenc"
         except (OSError, subprocess.SubprocessError):
             pass
     return "libx264"
