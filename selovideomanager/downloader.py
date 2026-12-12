@@ -641,6 +641,59 @@ def _run_job(app, row):
             except OSError:
                 pass
 
+
+def _choose_worker_server(db, source_type):
+    # Saved YouTube cookies remain on the main server; remote agents never receive them.
+    if source_type == "youtube":
+        try:
+            from .youtube_session import get_saved_cookie_text
+            if get_saved_cookie_text():
+                return None
+        except Exception:
+            return None
+
+    cutoff = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() - 45))
+    remote_rows = db.execute(
+        """SELECT id FROM balance_server
+           WHERE agent_enabled = 1 AND agent_token_hash != ''
+             AND last_status = 'online' AND last_seen_at >= ?
+           ORDER BY id""",
+        (cutoff,),
+    ).fetchall()
+    candidates = [None] + [int(row["id"]) for row in remote_rows]
+    if len(candidates) == 1:
+        return None
+
+    counts = {candidate: 0 for candidate in candidates}
+    for row in db.execute(
+        """SELECT worker_server_id, COUNT(*) AS amount FROM download_job
+           WHERE status IN ('queued', 'downloading', 'paused', 'cancelling')
+           GROUP BY worker_server_id"""
+    ).fetchall():
+        candidate = row["worker_server_id"]
+        if candidate in counts:
+            counts[candidate] = row["amount"]
+
+    cursor_row = db.execute(
+        "SELECT value FROM app_setting WHERE key = 'balance_dispatch_cursor'"
+    ).fetchone()
+    try:
+        cursor = int(cursor_row["value"]) % len(candidates) if cursor_row else 0
+    except (TypeError, ValueError):
+        cursor = 0
+    rotated = candidates[cursor:] + candidates[:cursor]
+    selected = min(rotated, key=lambda candidate: counts[candidate])
+    next_cursor = (candidates.index(selected) + 1) % len(candidates)
+    db.execute(
+        """INSERT INTO app_setting (key, value, updated_at)
+           VALUES ('balance_dispatch_cursor', ?, CURRENT_TIMESTAMP)
+           ON CONFLICT(key) DO UPDATE SET
+             value = excluded.value, updated_at = CURRENT_TIMESTAMP""",
+        (str(next_cursor),),
+    )
+    return selected
+
+
 def ensure_worker(app):
     global _worker_thread
     with _worker_lock:
@@ -666,15 +719,32 @@ def ensure_worker(app):
                            error_report = 'İndirme işlemi panel yeniden başlatıldığı için kesildi.',
                            process_pid = NULL, worker_active = 0, pause_requested = 0, cancel_requested = 0,
                            updated_at = CURRENT_TIMESTAMP
-                           WHERE status IN ('downloading', 'paused', 'cancelling')"""
+                           WHERE status IN ('downloading', 'paused', 'cancelling')
+                             AND worker_server_id IS NULL"""
                     )
                     db.commit()
                 while True:
                     try:
                         with app.app_context():
                             db = get_db()
+                            cutoff = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() - 45))
+                            db.execute(
+                                """UPDATE download_job SET status = 'queued', worker_server_id = NULL,
+                                   worker_active = 0, process_pid = NULL,
+                                   error = 'Denge sunucusu bağlantısı koptu; ana sunucu işi devralıyor.',
+                                   updated_at = CURRENT_TIMESTAMP
+                                   WHERE worker_server_id IS NOT NULL
+                                     AND status IN ('queued', 'downloading')
+                                     AND worker_server_id NOT IN (
+                                       SELECT id FROM balance_server WHERE agent_enabled = 1
+                                         AND last_status = 'online' AND last_seen_at >= ?
+                                     )""",
+                                (cutoff,),
+                            )
+                            db.commit()
                             row = db.execute(
                                 """SELECT * FROM download_job WHERE status = 'queued'
+                                   AND worker_server_id IS NULL
                                    ORDER BY priority DESC, id LIMIT 1"""
                             ).fetchone()
                         if row is None:
@@ -684,7 +754,8 @@ def ensure_worker(app):
                             db = get_db()
                             changed = db.execute(
                                 """UPDATE download_job SET status = 'downloading', priority = 0, worker_active = 1,
-                                   updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'queued'""",
+                                   updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'queued'
+                                     AND worker_server_id IS NULL""",
                                 (row["id"],),
                             ).rowcount
                             db.commit()
@@ -878,15 +949,16 @@ def create_job():
     ).fetchone()[0]
     if count >= 50:
         return jsonify(error="İndirme kuyruğu dolu. Önce mevcut indirmelerin tamamlanmasını bekleyin."), 429
+    worker_server_id = _choose_worker_server(db, source_type)
     cursor = db.execute(
         """INSERT INTO download_job
            (url, quality, source_type, target_type, category_id, series_id, season_id,
             episode_number, episode_name, tmdb_id, movie_title, movie_overview,
-            movie_poster_path, movie_release_year, status)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            movie_poster_path, movie_release_year, status, worker_server_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (url, quality, source_type, target_type, category_id, series_id, season_id,
          episode_number, episode_name, tmdb_id, movie_title, movie_overview,
-         movie_poster_path, movie_release_year, "pending_confirmation"),
+         movie_poster_path, movie_release_year, "pending_confirmation", worker_server_id),
     )
     db.commit()
     ensure_worker(current_app._get_current_object())
@@ -1001,7 +1073,8 @@ def jobs():
                   j.series_id, j.season_id, j.episode_number, j.episode_name,
                   j.tmdb_id, j.movie_title, j.movie_release_year,
                   j.status, j.progress, j.file_path, j.error, j.created_at,
-                  j.speed, j.eta_seconds, j.downloaded_bytes,
+                  j.speed, j.eta_seconds, j.downloaded_bytes, j.worker_server_id,
+                  (SELECT name FROM balance_server WHERE id = j.worker_server_id) AS worker_server_name,
                   CASE WHEN j.target_type = 'series'
                        THEN (SELECT name FROM series_category WHERE id = j.category_id)
                        ELSE (SELECT name FROM movie_category WHERE id = j.category_id)
