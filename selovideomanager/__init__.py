@@ -45,6 +45,18 @@ def _init_db(app):
             )"""
         )
         connection.execute(
+            """CREATE TABLE IF NOT EXISTS balance_server (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                base_url TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                last_status TEXT NOT NULL DEFAULT 'unknown',
+                last_version TEXT NOT NULL DEFAULT '',
+                last_error TEXT NOT NULL DEFAULT '',
+                last_checked_at TEXT,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )"""
+        )
+        connection.execute(
             """CREATE TABLE IF NOT EXISTS movie_category (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL COLLATE NOCASE UNIQUE,
