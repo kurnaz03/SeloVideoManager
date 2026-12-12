@@ -145,7 +145,13 @@ def _gpu_metrics():
         )
         for line in result.stdout.splitlines():
             if re.search(r"VGA compatible controller|3D controller|Display controller", line, re.I):
-                return line.split(":", 2)[-1].strip()[:160], "", "detected_driver_pending"
+                name = line.split(":", 2)[-1].strip()[:160]
+                if re.search(r"NVIDIA", line, re.I):
+                    return name, "", "detected_driver_pending"
+                if re.search(r"AMD|ATI", line, re.I):
+                    return name, "kernel/firmware", "ready"
+                if re.search(r"Intel", line, re.I):
+                    return name, "kernel/firmware", "ready"
     except (OSError, subprocess.SubprocessError):
         pass
     return "", "", "none"
