@@ -78,7 +78,7 @@ def init_db(app):
             """CREATE TABLE IF NOT EXISTS media_user_isp_cache (
                 ip_address TEXT PRIMARY KEY, isp_name TEXT NOT NULL DEFAULT '',
                 country_name TEXT NOT NULL DEFAULT '', country_code TEXT NOT NULL DEFAULT '',
-                checked_at TEXT NOT NULL
+                country_flag_url TEXT NOT NULL DEFAULT '', checked_at TEXT NOT NULL
             )"""
         )
         cache_columns = {
@@ -88,6 +88,8 @@ def init_db(app):
             db.execute("ALTER TABLE media_user_isp_cache ADD COLUMN country_name TEXT NOT NULL DEFAULT ''")
         if "country_code" not in cache_columns:
             db.execute("ALTER TABLE media_user_isp_cache ADD COLUMN country_code TEXT NOT NULL DEFAULT ''")
+        if "country_flag_url" not in cache_columns:
+            db.execute("ALTER TABLE media_user_isp_cache ADD COLUMN country_flag_url TEXT NOT NULL DEFAULT ''")
         users = db.execute("SELECT id FROM media_user WHERE m3u_token IS NULL OR m3u_token = ''").fetchall()
         for user in users:
             db.execute(
@@ -153,34 +155,35 @@ def _lookup_network(ip_address):
     try:
         parsed = ipaddress.ip_address(ip_address)
     except ValueError:
-        return {"isp_name": "", "country_name": "", "country_code": ""}
+        return {"isp_name": "", "country_name": "", "country_code": "", "country_flag_url": ""}
     if not parsed.is_global:
-        return {"isp_name": "", "country_name": "", "country_code": ""}
+        return {"isp_name": "", "country_name": "", "country_code": "", "country_flag_url": ""}
     db = get_db()
     now = datetime.now(timezone.utc)
     cache_key = hashlib.sha256(str(parsed).encode("ascii")).hexdigest()
     cached = db.execute(
-        "SELECT isp_name, country_name, country_code, checked_at "
+        "SELECT isp_name, country_name, country_code, country_flag_url, checked_at "
         "FROM media_user_isp_cache WHERE ip_address = ?", (cache_key,)
     ).fetchone()
     if cached:
         try:
             checked = datetime.fromisoformat(cached["checked_at"])
-            has_location = bool(cached["isp_name"] or cached["country_code"] or cached["country_name"])
-            ttl = timedelta(days=30) if has_location else timedelta(minutes=15)
+            has_flag = bool(cached["country_code"] and cached["country_flag_url"])
+            ttl = timedelta(days=30) if has_flag else timedelta(minutes=15)
             if now - checked < ttl:
                 return {
                     "isp_name": cached["isp_name"],
                     "country_name": cached["country_name"],
                     "country_code": cached["country_code"],
+                    "country_flag_url": cached["country_flag_url"],
                 }
         except ValueError:
             pass
-    isp_name = country_name = country_code = ""
+    isp_name = country_name = country_code = country_flag_url = ""
     try:
         url = (
             f"https://ipwho.is/{urllib.parse.quote(str(parsed), safe=':')}"
-            "?fields=success,connection,country,country_code"
+            "?fields=success,connection,country,country_code,flag.img"
         )
         req = urllib.request.Request(url, headers={"User-Agent": "SeloVideoManager/1.9.0"})
         with urllib.request.urlopen(req, timeout=2.5) as response:
@@ -191,18 +194,25 @@ def _lookup_network(ip_address):
             country_name = str(payload.get("country") or "")[:100]
             code = str(payload.get("country_code") or "").upper()
             country_code = code if len(code) == 2 and code.isalpha() else ""
+            flag_data = payload.get("flag") or {}
+            flag_url = str(flag_data.get("img") or "")
+            flag_prefix = "https://cdn.ipwhois.io/flags/"
+            flag_name = flag_url[len(flag_prefix):] if flag_url.startswith(flag_prefix) else ""
+            if flag_name.lower() == f"{country_code.lower()}.svg" and country_code:
+                country_flag_url = flag_url
     except (OSError, ValueError, json.JSONDecodeError):
         pass
     db.execute(
         "INSERT INTO media_user_isp_cache "
-        "(ip_address, isp_name, country_name, country_code, checked_at) VALUES (?, ?, ?, ?, ?) "
-        "ON CONFLICT(ip_address) DO UPDATE SET isp_name = excluded.isp_name, "
-        "country_name = excluded.country_name, country_code = excluded.country_code, "
+        "(ip_address, isp_name, country_name, country_code, country_flag_url, checked_at) "
+        "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(ip_address) DO UPDATE SET "
+        "isp_name = excluded.isp_name, country_name = excluded.country_name, "
+        "country_code = excluded.country_code, country_flag_url = excluded.country_flag_url, "
         "checked_at = excluded.checked_at",
-        (cache_key, isp_name, country_name, country_code, now.isoformat()),
+        (cache_key, isp_name, country_name, country_code, country_flag_url, now.isoformat()),
     )
     db.commit()
-    return {"isp_name": isp_name, "country_name": country_name, "country_code": country_code}
+    return {"isp_name": isp_name, "country_name": country_name, "country_code": country_code, "country_flag_url": country_flag_url}
 
 
 @bp.get("/users/create")
