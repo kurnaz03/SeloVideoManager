@@ -212,7 +212,16 @@
         const state = card.querySelector("[data-balance-status]");
         const progress = card.querySelector("[data-install-state]");
         const log = card.querySelector("[data-install-log]");
-        if (state && server.install_status) state.textContent = labels[server.install_status] || server.install_status;
+        if (state && server.last_status === "online") {
+          state.textContent = "Çevrimiçi";
+          state.className = "balance-state online";
+        } else if (state && server.install_status === "failed") {
+          state.textContent = "Kurulum başarısız";
+          state.className = "balance-state offline";
+        } else if (state && server.install_status) {
+          state.textContent = "Kurulum: " + (labels[server.install_status] || server.install_status);
+          state.className = "balance-state unknown";
+        }
         if (progress && server.install_log) progress.textContent = server.install_log.split("\n").filter(Boolean).slice(-1)[0] || "";
         if (log && server.install_log) log.textContent = server.install_log;
         if (server.last_error) {
