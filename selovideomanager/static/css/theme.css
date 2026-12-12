@@ -1152,3 +1152,35 @@ a.button-link:not(.button-secondary):hover,
   .settings-tab-panel .section-heading { flex-direction: column; }
   .settings-tab-panel .settings-form button, .settings-youtube-action { width: 100%; }
 }
+
+/* Strong contrast for settings tab buttons */
+.settings-tabs {
+  gap: 8px;
+  padding: 14px 18px;
+  border-bottom: 1px solid #dce7ef;
+  background: #f3f7fa;
+}
+.settings-tab {
+  border: 1px solid #d2dfe8 !important;
+  border-radius: 10px !important;
+  color: #465d73 !important;
+  background: #e9f1f6 !important;
+  box-shadow: 0 2px 7px #263d570e !important;
+}
+.settings-tab:hover {
+  border-color: #b6e2ed !important;
+  color: #087caa !important;
+  background: #e2f6fb !important;
+  box-shadow: 0 3px 9px #149fc51a !important;
+}
+.settings-tab[aria-selected="true"] {
+  margin-bottom: 0;
+  border: 1px solid #159bc0 !important;
+  color: #fff !important;
+  background: linear-gradient(110deg, #13bdc9 0%, #159cce 52%, #3479df 100%) !important;
+  box-shadow: 0 5px 13px #149fc538 !important;
+}
+@media (max-width: 560px) {
+  .settings-tabs { padding: 12px; }
+  .settings-tab { flex: 1 1 50%; }
+}
