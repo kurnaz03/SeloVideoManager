@@ -40,7 +40,7 @@ def _provision_agent(app, server_id, host, port, username, password, enrollment_
     remote_script = None
     with app.app_context():
         db = get_db()
-        server = db.execute("SELECT name FROM balance_server WHERE id = ?", (server_id,)).fetchone()
+        server = db.execute("SELECT name, ssh_fingerprint FROM balance_server WHERE id = ?", (server_id,)).fetchone()
         if not server:
             return
         server_name = server["name"]
@@ -65,13 +65,15 @@ def _provision_agent(app, server_id, host, port, username, password, enrollment_
             fingerprint = "SHA256:" + base64.b64encode(
                 hashlib.sha256(remote_key.asbytes()).digest()
             ).decode("ascii").rstrip("=")
+            if server["ssh_fingerprint"] and server["ssh_fingerprint"] != fingerprint:
+                raise RuntimeError("SSH sunucu parmak izi değişmiş; bağlantı güvenlik nedeniyle durduruldu.")
             db.execute(
                 """UPDATE balance_server SET ssh_fingerprint = ?, last_status = 'installing'
                    WHERE id = ?""",
                 (fingerprint, server_id),
             )
             db.commit()
-            _install_log(db, server_id, f"SSH bağlantısı doğrulandı · {fingerprint}", "installing", "")
+            _install_log(db, server_id, f"SSH sunucu parmak izi kaydedildi · {fingerprint}", "installing", "")
             local_script = Path(__file__).resolve().parent / "deploy" / "install_balance_agent.sh"
             script_text = local_script.read_text(encoding="utf-8")
             remote_script = f"/tmp/selovideomanager-agent-{server_id}-{secrets.token_hex(6)}.sh"
@@ -112,13 +114,22 @@ def _provision_agent(app, server_id, host, port, username, password, enrollment_
             exit_code = stdout.channel.recv_exit_status()
             if exit_code:
                 raise RuntimeError(f"Uzak kurulum başarısız oldu (çıkış kodu {exit_code}).")
+            heartbeat = db.execute(
+                "SELECT last_status FROM balance_server WHERE id = ?", (server_id,)
+            ).fetchone()
+            status = "complete" if heartbeat and heartbeat["last_status"] == "online" else "waiting_agent"
             db.execute(
-                """UPDATE balance_server SET install_status = 'waiting_agent',
-                   last_status = 'offline', last_error = '' WHERE id = ?""",
-                (server_id,),
+                """UPDATE balance_server SET install_status = ?,
+                   last_error = '' WHERE id = ?""",
+                (status, server_id),
             )
             db.commit()
-            _install_log(db, server_id, "Kurulum tamamlandı; ajanın panele ilk bağlantısı bekleniyor.", "waiting_agent")
+            message = (
+                "Kurulum tamamlandı; ajan çevrimiçi."
+                if status == "complete"
+                else "Kurulum tamamlandı; ajanın panele ilk bağlantısı bekleniyor."
+            )
+            _install_log(db, server_id, message, status, "")
         except Exception as error:
             message = str(error).replace(password, "[gizli]")[:1000]
             current_app.logger.exception("Balance server SSH installation failed for server %s.", server_id)
