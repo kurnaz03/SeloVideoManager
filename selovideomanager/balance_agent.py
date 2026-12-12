@@ -156,6 +156,12 @@ def _gpu_metrics():
                     if "installed_reboot_recommended" in install_state:
                         return name, "yeniden başlatma gerekli", "reboot_required"
                     return name, "", "detected_driver_pending"
+                try:
+                    install_state = (DATA_DIR / "gpu-driver-state").read_text(encoding="utf-8")
+                except OSError:
+                    install_state = ""
+                if "firmware_install_failed" in install_state:
+                    return name, "firmware kurulumu başarısız", "install_failed"
                 if re.search(r"AMD|ATI", line, re.I):
                     return name, "kernel/firmware", "ready"
                 if re.search(r"Intel", line, re.I):
