@@ -83,6 +83,51 @@ def _memory_metrics():
     return round(total / 1024 / 1024, 1), round((total - available) * 100 / total)
 
 
+
+def _network_interface_counters():
+    virtual_prefixes = ("lo", "veth", "docker", "br-", "virbr", "tun", "tap", "wg")
+    try:
+        lines = Path("/proc/net/dev").read_text(encoding="ascii").splitlines()[2:]
+    except OSError:
+        return None
+    physical = []
+    fallback = []
+    for line in lines:
+        if ":" not in line:
+            continue
+        name, raw = line.split(":", 1)
+        name = name.strip()
+        try:
+            values = [int(value) for value in raw.split()]
+            received, sent = values[0], values[8]
+        except (ValueError, IndexError):
+            continue
+        if name != "lo":
+            fallback.append((received, sent))
+        if name and not name.startswith(virtual_prefixes):
+            physical.append((received, sent))
+    selected = physical or fallback
+    if not selected:
+        return None
+    return sum(item[0] for item in selected), sum(item[1] for item in selected)
+
+
+def _network_io_metrics(sample_seconds=0.25):
+    before = _network_interface_counters()
+    if before is None:
+        return None, None
+    started = time.monotonic()
+    time.sleep(sample_seconds)
+    after = _network_interface_counters()
+    elapsed = time.monotonic() - started
+    if after is None or elapsed <= 0 or after[0] < before[0] or after[1] < before[1]:
+        return None, None
+    return (
+        round((after[0] - before[0]) * 8 / elapsed / 1_000_000, 2),
+        round((after[1] - before[1]) * 8 / elapsed / 1_000_000, 2),
+    )
+
+
 def _gpu_metrics():
     try:
         result = subprocess.run(
@@ -120,6 +165,7 @@ def collect_metrics():
     except OSError:
         disk_total = disk_free = None
     gpu_name, gpu_driver, gpu_status = _gpu_metrics()
+    network_rx_mbps, network_tx_mbps = _network_io_metrics()
     with ACTIVE["lock"]:
         active_jobs = 1 if ACTIVE["job_id"] else 0
         active_job_id = ACTIVE["job_id"]
@@ -136,6 +182,8 @@ def collect_metrics():
         "gpu_name": gpu_name,
         "gpu_driver": gpu_driver,
         "gpu_status": gpu_status,
+        "network_rx_mbps": network_rx_mbps,
+        "network_tx_mbps": network_tx_mbps,
         "active_jobs": active_jobs,
         "active_job_id": active_job_id,
     }
