@@ -971,7 +971,10 @@ def job_action(job_id):
     data = request.get_json(silent=True) or {}
     action = data.get("action")
     db = get_db()
-    job = db.execute("SELECT id, status, process_pid, worker_active FROM download_job WHERE id = ?", (job_id,)).fetchone()
+    job = db.execute(
+        "SELECT id, status, process_pid, worker_active, source_type FROM download_job WHERE id = ?",
+        (job_id,),
+    ).fetchone()
     if not job:
         return jsonify(error="Kuyruk kaydı bulunamadı."), 404
     status = job["status"]
@@ -986,11 +989,13 @@ def job_action(job_id):
             )
             resume_pid = job["process_pid"]
         elif status in {"pending_confirmation", "queued", "failed", "cancelled"}:
+            worker_server_id = _choose_worker_server(db, job["source_type"])
             db.execute(
                 """UPDATE download_job SET status = 'queued', progress = 0, error = '',
                    error_report = '', pause_requested = 0, cancel_requested = 0,
                    process_pid = NULL, worker_active = 0, speed = '', eta_seconds = NULL, downloaded_bytes = 0,
-                   priority = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?""", (job_id,),
+                   worker_server_id = ?, priority = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?""",
+                (worker_server_id, job_id),
             )
             resume_pid = None
         else:
