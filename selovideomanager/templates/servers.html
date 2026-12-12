@@ -6,7 +6,7 @@
   .balance-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
   .balance-heading p{margin:6px 0 0}
   .balance-count{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:999px;background:#eef5fb;color:#18324b;font-size:.88rem;font-weight:700}
-  .balance-form{display:grid;grid-template-columns:1fr 1.4fr auto;align-items:end;gap:14px;margin:18px 0 22px;padding:16px;border:1px solid #dfe7ef;border-radius:14px;background:#f8fbfd}
+  .balance-form{display:grid;grid-template-columns:minmax(220px,1fr) auto;align-items:end;gap:14px;margin:18px 0 22px;padding:16px;border:1px solid #dfe7ef;border-radius:14px;background:#f8fbfd}
   .balance-form .field{margin:0}
   .balance-form input{width:100%;box-sizing:border-box}
   .balance-submit,.balance-action,.balance-delete{min-height:42px;padding:10px 14px;border:0;border-radius:10px;font:inherit;font-weight:700;cursor:pointer}
@@ -30,7 +30,7 @@
   .balance-actions form{margin:0}
   .balance-edit{margin-top:13px;border-top:1px solid #e6edf2;padding-top:12px}
   .balance-edit summary{cursor:pointer;color:#14506a;font-weight:700}
-  .balance-edit .balance-form{grid-template-columns:1fr 1.4fr auto;margin:12px 0 0;padding:0;border:0;background:transparent}
+  .balance-edit .balance-form{grid-template-columns:minmax(220px,1fr) auto;margin:12px 0 0;padding:0;border:0;background:transparent}
   .balance-empty{padding:22px;border:1px dashed #cbd7e1;border-radius:14px;text-align:center;color:#63788a}
   @media(max-width:700px){.balance-form,.balance-edit .balance-form{grid-template-columns:1fr}.balance-submit{width:100%}}
 </style>
@@ -57,21 +57,19 @@
 <section class="card" id="balance-servers">
   <div class="balance-heading">
     <div>
-      <h2>Denge sunucularını yönet</h2>
-      <p class="muted">Sunucu adreslerini kaydet, bağlantıyı kontrol et ve kayıtları buradan düzenle.</p>
+      <h2>Otomatik denge sunucuları</h2>
+      <p class="muted">Sunucu ekle; Debian 12/13 ajanı indirme işlerini otomatik alır ve tamamlanan videoyu ana medya klasörüne aktarır.</p>
     </div>
     <span class="balance-count">{{ balance_online_count }} çevrimiçi · {{ balance_servers|length }} kayıtlı</span>
   </div>
+  <div class="notice info">Ajan yalnızca ana panele HTTPS üzerinden dış bağlantı kurar. YouTube çerezleri uzak sunucuya gönderilmez; kayıtlı çerez gerektirebilecek YouTube işleri ana sunucuda kalır. NVIDIA sürücüsü kurulursa etkinleşmesi için yeniden başlatma gerekebilir.</div>
 
-  <form method="post" action="{{ url_for('main.balance_server_save') }}" class="balance-form">
+  <form method="post" action="{{ url_for('balance.server_save') }}" class="balance-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label class="field">Sunucu adı
       <input name="name" type="text" maxlength="80" placeholder="Örn. Denge Sunucusu 1" required>
     </label>
-    <label class="field">Sunucu adresi
-      <input name="base_url" type="url" maxlength="255" placeholder="https://sunucu.ornek.com veya http://192.168.1.20:8091" required>
-    </label>
-    <button class="balance-submit" type="submit">Sunucu ekle</button>
+    <button class="balance-submit" type="submit">Sunucu ekle ve kurulum komutu oluştur</button>
   </form>
 
   {% if balance_servers %}
@@ -81,35 +79,48 @@
           <div class="balance-server-top">
             <div>
               <h3>{{ server.name }}</h3>
-              <span class="balance-url">{{ server.base_url }}</span>
+              {% if server.hostname %}<span class="balance-url">{{ server.hostname }} · {{ server.platform }}</span>{% else %}<span class="balance-url">Ajan henüz bağlanmadı</span>{% endif %}
             </div>
-            <span class="balance-state {{ server.last_status }}">{{ 'Çevrimiçi' if server.last_status == 'online' else 'Çevrimdışı' if server.last_status == 'offline' else 'Kontrol edilmedi' }}</span>
+            {% if server.last_status == 'online' and server.last_seen_at %}
+              <span class="balance-state online">Çevrimiçi</span>
+            {% elif server.agent_token_hash %}
+              <span class="balance-state offline">Çevrimdışı</span>
+            {% else %}
+              <span class="balance-state unknown">Kurulum bekliyor</span>
+            {% endif %}
           </div>
           <div class="balance-server-detail">
-            {% if server.last_version %}<span>Sürüm: v{{ server.last_version }}</span>{% endif %}
-            <span>Son kontrol: {{ server.last_checked_at or 'Henüz kontrol edilmedi' }}</span>
+            {% if server.cpu_cores %}<span>CPU: {{ server.cpu_cores }} çekirdek · yük {{ server.load_1m or 0 }}</span>{% endif %}
+            {% if server.ram_total_gib is not none %}<span>RAM: {{ server.ram_total_gib }} GiB · %{{ server.ram_used_percent or 0 }}</span>{% endif %}
+            {% if server.disk_total_gib is not none %}<span>Disk: {{ server.disk_free_gib }} / {{ server.disk_total_gib }} GiB boş</span>{% endif %}
+            {% if server.gpu_name %}<span>GPU: {{ server.gpu_name }}{% if server.gpu_driver %} · sürücü {{ server.gpu_driver }}{% elif server.gpu_status == 'detected_driver_pending' %} · sürücü bekleniyor / yeniden başlatma gerekebilir{% endif %}</span>{% endif %}
+            {% if server.agent_token_hash %}<span>Aktif iş: {{ server.active_jobs or 0 }}</span>{% endif %}
+            <span>Son sinyal: {{ server.last_seen_at or 'Henüz alınmadı' }}</span>
           </div>
-          {% if server.last_error %}<p class="balance-server-error">{{ server.last_error }}</p>{% endif %}
           <div class="balance-actions">
-            <form method="post" action="{{ url_for('main.balance_server_check', server_id=server.id) }}">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <button class="balance-action" type="submit">Bağlantıyı kontrol et</button>
-            </form>
-            <form method="post" action="{{ url_for('main.balance_server_delete', server_id=server.id) }}" onsubmit="return confirm('Bu denge sunucusu kayıtlardan silinsin mi?')">
+            {% if not server.agent_token_hash %}
+              <form method="post" action="{{ url_for('balance.server_setup', server_id=server.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="balance-submit" type="submit">Kurulum komutunu göster</button>
+              </form>
+            {% else %}
+              <form method="post" action="{{ url_for('balance.server_check', server_id=server.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="balance-action" type="submit">Durumu yenile</button>
+              </form>
+            {% endif %}
+            <form method="post" action="{{ url_for('balance.server_delete', server_id=server.id) }}" onsubmit="return confirm('Bu denge sunucusu panelden kaldırılsın mı?')">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <button class="balance-delete" type="submit">Sil</button>
             </form>
           </div>
           <details class="balance-edit">
-            <summary>Sunucu bilgilerini düzenle</summary>
-            <form method="post" action="{{ url_for('main.balance_server_save') }}" class="balance-form">
+            <summary>Sunucu adını düzenle</summary>
+            <form method="post" action="{{ url_for('balance.server_save') }}" class="balance-form">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <input type="hidden" name="server_id" value="{{ server.id }}">
               <label class="field">Sunucu adı
                 <input name="name" type="text" maxlength="80" value="{{ server.name }}" required>
-              </label>
-              <label class="field">Sunucu adresi
-                <input name="base_url" type="url" maxlength="255" value="{{ server.base_url }}" required>
               </label>
               <button class="balance-submit" type="submit">Kaydet</button>
             </form>
@@ -118,10 +129,9 @@
       {% endfor %}
     </div>
   {% else %}
-    <div class="balance-empty">Henüz denge sunucusu eklenmedi. İlk sunucuyu yukarıdaki formdan kaydedebilirsin.</div>
+    <div class="balance-empty">Henüz denge sunucusu eklenmedi. Sunucu ekleyince tek kullanımlık kurulum komutu çıkacak.</div>
   {% endif %}
 </section>
-
 <section class="card">
   <h2>Alan adı ve HTTPS</h2>
   {% if https_status %}
