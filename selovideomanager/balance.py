@@ -318,6 +318,21 @@ def server_setup(server_id):
     return _render_install(server_id, row["name"], token)
 
 
+
+
+@bp.post("/servers/balance/<int:server_id>/update-agent")
+@login_required
+def server_agent_update(server_id):
+    row = get_db().execute(
+        "SELECT id, name, agent_token_hash FROM balance_server WHERE id = ?",
+        (server_id,),
+    ).fetchone()
+    if not row or not row["agent_token_hash"]:
+        flash("Güncellenecek eşleştirilmiş ajan bulunamadı.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+    return _render_agent_update(row["name"])
+
+
 @bp.post("/servers/balance/<int:server_id>/check")
 @login_required
 def server_check(server_id):
