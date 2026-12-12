@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Denge sunucusu ajan güncellemesi · SeloVideoManager{% endblock %}
+{% block content %}
+<header class="top">
+  <div>
+    <h1>Denge sunucusu ajanını güncelle</h1>
+    <span class="tag">{{ server_name }} · v{{ app_version }}</span>
+  </div>
+  <div class="top-actions"><a class="button-link" href="{{ url_for('main.servers', _anchor='balance-servers') }}">Sunuculara dön</a></div>
+</header>
+<section class="card">
+  <h2>Güncelleme komutu</h2>
+  <p class="muted">Komutu <strong>{{ server_name }}</strong> sunucusunda Debian 12 veya 13 üzerinde root yetkisiyle çalıştır. Mevcut ajan dosyası yenilenir ve servis yeniden başlatılır.</p>
+  <pre class="command" style="white-space:pre-wrap;overflow-wrap:anywhere">{{ update_command }}</pre>
+  <div class="notice info">Ajan birkaç saniyeliğine yeniden başlar. Kayıtlı sunucu bağlantısı, medya dosyaları ve paneldeki sunucu kaydı korunur. Kurulum komutu GPU sürücülerini tekrar yüklemez.</div>
+  <p class="muted">Komut yalnızca resmi SeloVideoManager GitHub v{{ app_version }} sürümündeki ajan dosyasını indirir, Python sözdizimini kontrol eder ve servis sağlıklı şekilde açılmazsa önceki dosyayı geri yükler.</p>
+</section>
+{% endblock %}
