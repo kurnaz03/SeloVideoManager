@@ -123,10 +123,18 @@
             <span>Son sinyal: {{ server.last_seen_at or 'Henüz alınmadı' }}</span>
           </div>
           <div class="balance-actions">
-            {% if not server.agent_token_hash and server.install_status not in ['queued', 'connecting', 'installing', 'waiting_agent'] %}
+            {% if not server.agent_token_hash and server.install_status == 'failed' and server.ssh_host %}
+              <form method="post" action="{{ url_for('balance.server_retry', server_id=server.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label class="field">SSH parolasını tekrar gir
+                  <input name="ssh_password" type="password" autocomplete="new-password" required>
+                </label>
+                <button class="balance-submit" type="submit">Kurulumu yeniden dene</button>
+              </form>
+            {% elif not server.agent_token_hash and server.install_status not in ['queued', 'connecting', 'installing', 'waiting_agent'] %}
               <form method="post" action="{{ url_for('balance.server_setup', server_id=server.id) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button class="balance-submit" type="submit">Kurulumu tekrar başlat</button>
+                <button class="balance-action" type="submit">Tek kullanımlık komutu göster</button>
               </form>
             {% else %}
               <form method="post" action="{{ url_for('balance.server_check', server_id=server.id) }}">
