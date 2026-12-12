@@ -353,6 +353,48 @@ def server_delete(server_id):
     return redirect(url_for("main.servers", _anchor="balance-servers"))
 
 
+@bp.post("/servers/balance/<int:server_id>/retry")
+@login_required
+def server_retry(server_id):
+    db = get_db()
+    row = db.execute(
+        """SELECT id, name, ssh_host, ssh_port, ssh_username, agent_token_hash, install_status
+           FROM balance_server WHERE id = ?""",
+        (server_id,),
+    ).fetchone()
+    password = request.form.get("ssh_password", "")
+    if not row:
+        flash("Sunucu bulunamadı.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+    if row["agent_token_hash"]:
+        flash("Ajan bu sunucuyla daha önce eşleşmiş. Güvenli yeniden kurulum için kaydı kaldırıp sunucuyu tekrar ekleyin.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+    if row["install_status"] != "failed" or not row["ssh_host"]:
+        flash("Bu sunucu SSH üzerinden tekrar kuruluma uygun değil.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+    if not password or len(password) > 4096:
+        flash("SSH parolasını girin.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+    token = secrets.token_urlsafe(36)
+    expires = (datetime.now(timezone.utc) + timedelta(minutes=20)).strftime("%Y-%m-%d %H:%M:%S")
+    db.execute(
+        """UPDATE balance_server SET enrollment_token_hash = ?, enrollment_expires_at = ?,
+           install_status = 'queued', install_log = '', last_error = '', last_status = 'installing'
+           WHERE id = ?""",
+        (_token_hash(token), expires, server_id),
+    )
+    db.commit()
+    app = current_app._get_current_object()
+    threading.Thread(
+        target=_provision_agent,
+        args=(app, server_id, row["ssh_host"], row["ssh_port"], row["ssh_username"], password, token),
+        daemon=True,
+        name=f"balance-install-{server_id}",
+    ).start()
+    flash("SSH üzerinden otomatik kurulum yeniden başlatıldı.", "success")
+    return redirect(url_for("main.servers", _anchor="balance-servers"))
+
+
 @bp.get("/api/balance/servers/status")
 @login_required
 def server_status():
