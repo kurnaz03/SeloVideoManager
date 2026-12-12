@@ -1184,3 +1184,27 @@ a.button-link:not(.button-secondary):hover,
   .settings-tabs { padding: 12px; }
   .settings-tab { flex: 1 1 50%; }
 }
+
+/* TMDB language selection */
+.tmdb-language-block {
+  margin: 22px 0;
+  padding: 18px;
+  border: 1px solid #dfe8ef;
+  border-radius: 13px;
+  background: linear-gradient(145deg, #fbfdfe, #f5f9fc);
+}
+.tmdb-language-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.tmdb-language-heading h3 { margin: 0 0 4px; font-size: 15px; }
+.tmdb-language-heading p { margin: 0; font-size: 12px; }
+.tmdb-language-form { margin-bottom: 0 !important; }
+.tmdb-language-form select { min-height: 44px; }
+.tmdb-language-form button { min-width: 130px; }
+@media (max-width: 560px) {
+  .tmdb-language-block { padding: 14px; }
+  .tmdb-language-form button { width: 100%; }
+}
