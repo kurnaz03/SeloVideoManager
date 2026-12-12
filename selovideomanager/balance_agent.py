@@ -360,9 +360,13 @@ def _download_direct(job, job_dir):
             downloaded = 0
             started = time.monotonic()
             last_report = started
+            last_control = 0.0
             with temporary.open("wb") as output:
                 while True:
-                    _wait_for_upload_control(int(job["id"]))
+                    now = time.monotonic()
+                    if now - last_control >= 2:
+                        _wait_for_upload_control(int(job["id"]))
+                        last_control = time.monotonic()
                     chunk = response.read(1024 * 1024)
                     if not chunk:
                         break
