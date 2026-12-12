@@ -193,7 +193,7 @@ def collect_metrics():
     return {
         "hostname": socket.gethostname()[:120],
         "platform": platform.platform()[:200],
-        "agent_version": "1",
+        "agent_version": "2",
         "cpu_cores": cores,
         "load_1m": round(load_1m, 2) if load_1m is not None else None,
         "ram_total_gib": ram_total,
