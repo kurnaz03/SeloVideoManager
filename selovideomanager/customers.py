@@ -181,6 +181,20 @@ def _lookup_isp(ip_address):
     return isp_name
 
 
+@bp.get("/users/create")
+@login_required
+def create():
+    db = get_db()
+    packages = db.execute(
+        """SELECT id, name, duration_value, duration_unit
+           FROM service_package WHERE active = 1 ORDER BY name COLLATE NOCASE"""
+    ).fetchall()
+    bouquets = db.execute(
+        "SELECT id, name FROM bouquet ORDER BY name COLLATE NOCASE"
+    ).fetchall()
+    return render_template("user_create.html", packages=packages, bouquets=bouquets)
+
+
 @bp.get("/users")
 @login_required
 def index():
@@ -229,11 +243,36 @@ def index():
             stream = dict(session)
             stream["isp_name"] = _lookup_isp(stream["ip_address"] or "") if stream["ip_address"] else ""
             user_streams[session["user_id"]].append(stream)
+    now = datetime.now(timezone.utc)
+    user_statuses = {}
+    for user in users:
+        if not user["active"] or not user["m3u_enabled"]:
+            user_statuses[user["id"]] = "disabled"
+            continue
+        if user["package_id"] is not None and not user["package_active"]:
+            user_statuses[user["id"]] = "expired"
+            continue
+        expiry_value = user["expires_at"]
+        if expiry_value:
+            try:
+                expiry = datetime.fromisoformat(expiry_value)
+                if expiry.tzinfo is None:
+                    expiry = expiry.replace(tzinfo=timezone.utc)
+                if expiry <= now:
+                    user_statuses[user["id"]] = "expired"
+                    continue
+            except ValueError:
+                user_statuses[user["id"]] = "expired"
+                continue
+        user_statuses[user["id"]] = "active"
+    active_user_count = sum(status == "active" for status in user_statuses.values())
+    online_user_count = sum(bool(user_streams.get(user["id"])) for user in users)
     return render_template(
         "users.html", users=users, packages=packages, bouquets=bouquets,
         links=links, passwords=passwords, xtream_ready=xtream_ready,
         server_url=request.url_root.rstrip("/"), user_bouquets=user_bouquets,
-        user_streams=user_streams,
+        user_streams=user_streams, user_statuses=user_statuses,
+        active_user_count=active_user_count, online_user_count=online_user_count,
     )
 
 
