@@ -715,7 +715,7 @@ def _probe_balance_server(base_url):
         )
         with urlopen(probe, timeout=4) as response:
             payload = json.loads(response.read(16384).decode("utf-8"))
-        if payload.get("status") != "ok":
+        if not isinstance(payload, dict) or payload.get("status") != "ok":
             raise ValueError("Sunucu /health yanıtı geçerli değil.")
         return {
             "last_status": "online",
