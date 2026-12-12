@@ -53,9 +53,50 @@ def _init_db(app):
                 last_version TEXT NOT NULL DEFAULT '',
                 last_error TEXT NOT NULL DEFAULT '',
                 last_checked_at TEXT,
-                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                enrollment_token_hash TEXT NOT NULL DEFAULT '',
+                enrollment_expires_at TEXT NOT NULL DEFAULT '',
+                agent_token_hash TEXT NOT NULL DEFAULT '',
+                agent_enabled INTEGER NOT NULL DEFAULT 1,
+                last_seen_at TEXT NOT NULL DEFAULT '',
+                hostname TEXT NOT NULL DEFAULT '',
+                platform TEXT NOT NULL DEFAULT '',
+                cpu_cores INTEGER,
+                load_1m REAL,
+                ram_total_gib REAL,
+                ram_used_percent INTEGER,
+                disk_total_gib REAL,
+                disk_free_gib REAL,
+                gpu_name TEXT NOT NULL DEFAULT '',
+                gpu_driver TEXT NOT NULL DEFAULT '',
+                gpu_status TEXT NOT NULL DEFAULT 'unknown',
+                active_jobs INTEGER NOT NULL DEFAULT 0
             )"""
         )
+        balance_columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(balance_server)").fetchall()
+        }
+        for name, declaration in (
+            ("enrollment_token_hash", "TEXT NOT NULL DEFAULT ''"),
+            ("enrollment_expires_at", "TEXT NOT NULL DEFAULT ''"),
+            ("agent_token_hash", "TEXT NOT NULL DEFAULT ''"),
+            ("agent_enabled", "INTEGER NOT NULL DEFAULT 1"),
+            ("last_seen_at", "TEXT NOT NULL DEFAULT ''"),
+            ("hostname", "TEXT NOT NULL DEFAULT ''"),
+            ("platform", "TEXT NOT NULL DEFAULT ''"),
+            ("cpu_cores", "INTEGER"),
+            ("load_1m", "REAL"),
+            ("ram_total_gib", "REAL"),
+            ("ram_used_percent", "INTEGER"),
+            ("disk_total_gib", "REAL"),
+            ("disk_free_gib", "REAL"),
+            ("gpu_name", "TEXT NOT NULL DEFAULT ''"),
+            ("gpu_driver", "TEXT NOT NULL DEFAULT ''"),
+            ("gpu_status", "TEXT NOT NULL DEFAULT 'unknown'"),
+            ("active_jobs", "INTEGER NOT NULL DEFAULT 0"),
+        ):
+            if name not in balance_columns:
+                connection.execute(f"ALTER TABLE balance_server ADD COLUMN {name} {declaration}")
         connection.execute(
             """CREATE TABLE IF NOT EXISTS movie_category (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
