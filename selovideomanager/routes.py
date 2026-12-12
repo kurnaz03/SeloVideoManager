@@ -285,6 +285,8 @@ def dashboard():
         "disk_total_gib": media_info["total_gib"] if media_info["exists"] else None,
         "disk_free_gib": media_info["free_gib"] if media_info["exists"] else None,
         "disk_used_percent": media_info["used_percent"] if media_info["exists"] else None,
+        "network_rx_mbps": metrics["network_rx_mbps"],
+        "network_tx_mbps": metrics["network_tx_mbps"],
     }]
 
     return render_template(
