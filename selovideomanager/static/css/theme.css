@@ -959,3 +959,23 @@ a.button-link:not(.button-secondary):hover,
   .dashboard-kpi strong { font-size: 22px; }
   .dashboard-kpi .summary-meta { white-space: normal; }
 }
+
+
+/* Five compact dashboard summary cards */
+.dashboard-kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 9px; }
+.dashboard-kpi { min-height: 120px; padding: 13px 14px 12px; }
+.dashboard-kpi .summary-label { font-size: 10px; }
+.dashboard-kpi-icon { width: 34px; height: 34px; flex-basis: 34px; border-radius: 10px; }
+.dashboard-kpi-icon svg { width: 20px; height: 20px; }
+.dashboard-kpi strong { font-size: 24px; }
+.dashboard-kpi-online { --kpi-start: #7c76c6; --kpi-end: #9890d9; }
+@media (max-width: 1180px) {
+  .dashboard-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+  .dashboard-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+}
+@media (max-width: 380px) {
+  .dashboard-kpi { min-height: 112px; padding: 11px; }
+  .dashboard-kpi strong { font-size: 21px; }
+}
