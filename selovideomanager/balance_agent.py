@@ -852,17 +852,17 @@ def process_transcode(job):
                    "aspect": "fit", "deinterlace": 0, "subtitle_mode": "drop", "logo_path": ""}
     output_extension = Path(job.get("output_path") or "result.mp4").suffix or ".mp4"
     staged = job_dir / f"{job_id}.output{output_extension}"
-    if profile.get("logo_path"):
-        logo_suffix = Path(profile["logo_path"]).suffix.lower()
-        if logo_suffix not in {".png", ".jpg", ".jpeg", ".webp"}:
-            raise ValueError("Profil logo biçimi desteklenmiyor.")
-        profile["logo_path"] = str(_download_transcode_logo(job, job_dir / ("channel-logo" + logo_suffix)))
     process = None
     stop_event = threading.Event()
     monitor_state = {"cancelled": False}
     with ACTIVE["lock"]:
         ACTIVE["job_id"] = job_id
     try:
+        if profile.get("logo_path"):
+            logo_suffix = Path(profile["logo_path"]).suffix.lower()
+            if logo_suffix not in {".png", ".jpg", ".jpeg", ".webp"}:
+                raise ValueError("Profil logo biçimi desteklenmiyor.")
+            profile["logo_path"] = str(_download_transcode_logo(job, job_dir / ("channel-logo" + logo_suffix)))
         _download_transcode_input(job, source)
         process = subprocess.Popen(
             _transcode_command(source, staged, profile),
