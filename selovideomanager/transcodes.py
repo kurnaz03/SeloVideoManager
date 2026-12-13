@@ -220,8 +220,8 @@ def _store_profile_logo(upload):
     if len(data) > 5 * 1024 * 1024:
         raise ValueError("Logo dosyası en fazla 5 MiB olabilir.")
     valid = (
-        (suffix == ".png" and data.startswith(b"\\x89PNG\\r\\n\\x1a\\n"))
-        or (suffix in {".jpg", ".jpeg"} and data.startswith(b"\\xff\\xd8\\xff"))
+        (suffix == ".png" and data.startswith(bytes.fromhex("89504e470d0a1a0a")))
+        or (suffix in {".jpg", ".jpeg"} and data.startswith(bytes.fromhex("ffd8ff")))
         or (suffix == ".webp" and len(data) > 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP")
     )
     if not valid:
@@ -531,8 +531,10 @@ def _ffmpeg_command(source, output, profile):
     backend, encoder = _select_encoder(profile)
     width, height = int(profile["width"]), int(profile["height"])
     aspect = profile.get("aspect", "fit")
-    scale_mode = "increase" if aspect == "crop" else "decrease"
-    scale = f"scale=w='min({width},iw)':h='min({height},ih)':force_original_aspect_ratio={scale_mode}:force_divisible_by=2"
+    if aspect == "crop":
+        scale = f"scale={width}:{height}:force_original_aspect_ratio=increase:force_divisible_by=2"
+    else:
+        scale = f"scale=w='min({width},iw)':h='min({height},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
     filters = []
     if profile.get("deinterlace"):
         filters.append("yadif=mode=send_frame")
