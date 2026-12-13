@@ -594,19 +594,22 @@ def _ffmpeg_command(source, output, profile):
         else:
             command += ["-b:v", "0"]
     elif backend == "intel":
-        command += ["-preset", {"fast": "faster", "balanced": "medium", "quality": "slower"}[speed],
-                    "-global_quality", str(quality)]
+        command += ["-preset", {"fast": "faster", "balanced": "medium", "quality": "slower"}[speed]]
         if int(profile.get("video_kbps", 0)):
             command += ["-b:v", f"{int(profile['video_kbps'])}k"]
+        else:
+            command += ["-global_quality", str(quality)]
     elif backend == "amd":
-        command += ["-qp", str(quality)]
         if int(profile.get("video_kbps", 0)):
             command += ["-b:v", f"{int(profile['video_kbps'])}k"]
+        else:
+            command += ["-qp", str(quality)]
     else:
-        command += ["-preset", {"fast": "veryfast", "balanced": "medium", "quality": "slow"}[speed],
-                    "-crf", str(quality)]
+        command += ["-preset", {"fast": "veryfast", "balanced": "medium", "quality": "slow"}[speed]]
         if int(profile.get("video_kbps", 0)):
             command += ["-b:v", f"{int(profile['video_kbps'])}k"]
+        else:
+            command += ["-crf", str(quality)]
 
     audio_codec = profile.get("audio_codec", "aac")
     if audio_codec == "copy":
