@@ -3,6 +3,7 @@ import os
 import sqlite3
 import shutil
 import subprocess
+import secrets
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -21,6 +22,20 @@ PROFILES = {
     "720p-balanced": {"label": "720p Dengeli · yaklaşık 3 GB / 2 saat", "height": 720, "video_kbps": 3000, "audio_kbps": 128},
     "480p-balanced": {"label": "480p Dengeli · yaklaşık 1.5 GB / 2 saat", "height": 480, "video_kbps": 1450, "audio_kbps": 96},
 }
+PROFILE_CHOICES = {
+    "height": {360, 480, 576, 720, 1080, 1440, 2160},
+    "width": {640, 854, 1024, 1280, 1920, 2560, 3840},
+    "video_codec": {"h264", "h265", "av1"},
+    "acceleration": {"auto", "cpu", "nvidia", "intel", "amd"},
+    "speed": {"fast", "balanced", "quality"},
+    "audio_codec": {"aac", "ac3", "mp3", "opus", "copy"},
+    "container": {"mp4", "mkv"},
+    "fps": {"source", "24", "25", "30", "50", "60"},
+    "aspect": {"fit", "crop"},
+    "subtitle_mode": {"drop", "copy"},
+    "logo_position": {"top_left", "top_right", "bottom_left", "bottom_right", "center"},
+}
+
 _worker_lock = threading.Lock()
 _worker_running = False
 
@@ -55,6 +70,169 @@ def init_db(app):
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_transcode_queue ON transcode_job(status, worker_server_id, id)"
         )
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS transcode_profile (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                settings_json TEXT NOT NULL DEFAULT '{}',
+                logo_path TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )"""
+        )
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS vod_channel_category (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                is_hidden INTEGER NOT NULL DEFAULT 1,
+                transcode_profile_id INTEGER UNIQUE REFERENCES transcode_profile(id) ON DELETE SET NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )"""
+        )
+        job_columns = {row[1] for row in connection.execute("PRAGMA table_info(transcode_job)").fetchall()}
+        if "profile_json" not in job_columns:
+            connection.execute("ALTER TABLE transcode_job ADD COLUMN profile_json TEXT NOT NULL DEFAULT '{}'")
+
+
+
+def _default_profile(preset):
+    base = PROFILES[preset]
+    return {
+        "name": base["label"],
+        "width": 1920,
+        "height": base["height"],
+        "video_codec": "h264",
+        "acceleration": "auto",
+        "quality": 23 if base["height"] >= 1080 else 24,
+        "video_kbps": base["video_kbps"],
+        "speed": "balanced",
+        "audio_codec": "aac",
+        "audio_kbps": base["audio_kbps"],
+        "container": "mp4",
+        "fps": "source",
+        "aspect": "fit",
+        "deinterlace": 0,
+        "subtitle_mode": "drop",
+        "logo_position": "top_left",
+        "logo_width": 18,
+        "logo_opacity": 85,
+        "logo_margin": 24,
+        "logo_path": "",
+    }
+
+
+def _profile_from_row(row):
+    profile = json.loads(row["settings_json"] or "{}")
+    profile["name"] = row["name"]
+    profile["logo_path"] = row["logo_path"] or ""
+    return profile
+
+
+def _snapshot_for_preset(db, preset):
+    if preset in PROFILES:
+        return _default_profile(preset)
+    if not preset.startswith("profile:"):
+        raise ValueError("Dönüştürme profili geçersiz.")
+    try:
+        profile_id = int(preset.split(":", 1)[1])
+    except ValueError:
+        raise ValueError("Dönüştürme profili geçersiz.")
+    row = db.execute(
+        "SELECT id, name, settings_json, logo_path FROM transcode_profile WHERE id=?",
+        (profile_id,),
+    ).fetchone()
+    if not row:
+        raise ValueError("Seçilen transcode profili bulunamadı.")
+    return _profile_from_row(row)
+
+
+def _job_profile(row):
+    try:
+        saved = json.loads(row["profile_json"] or "{}")
+    except (TypeError, ValueError):
+        saved = {}
+    if saved:
+        return saved
+    preset = row["preset"]
+    if preset in PROFILES:
+        return _default_profile(preset)
+    return {"name": preset, "width": 1920, "height": 1080, "video_codec": "h264",
+            "acceleration": "auto", "quality": 23, "video_kbps": 0, "speed": "balanced",
+            "audio_codec": "aac", "audio_kbps": 160, "container": "mp4", "fps": "source",
+            "aspect": "fit", "deinterlace": 0, "subtitle_mode": "drop", "logo_path": ""}
+
+
+def _validate_profile(form):
+    def choice(key, default):
+        value = form.get(key, default)
+        if value not in PROFILE_CHOICES[key]:
+            raise ValueError("Profil seçeneklerinden biri geçersiz.")
+        return value
+
+    name = form.get("name", "").strip()
+    if not name or len(name) > 80:
+        raise ValueError("Profil adı 1–80 karakter arasında olmalı.")
+    try:
+        width = int(choice("width", "1920"))
+        height = int(choice("height", "1080"))
+        quality = int(form.get("quality", "23"))
+        video_kbps = int(form.get("video_kbps", "0") or 0)
+        audio_kbps = int(form.get("audio_kbps", "160"))
+        logo_width = int(form.get("logo_width", "18"))
+        logo_opacity = int(form.get("logo_opacity", "85"))
+        logo_margin = int(form.get("logo_margin", "24"))
+    except (TypeError, ValueError):
+        raise ValueError("Sayısal profil ayarlarından biri geçersiz.")
+    if width not in PROFILE_CHOICES["width"] or height not in PROFILE_CHOICES["height"]:
+        raise ValueError("Çözünürlük listeden seçilmeli.")
+    if not 0 <= quality <= 51 or not 0 <= video_kbps <= 100000:
+        raise ValueError("Video kalite değeri 0–51, bitrate değeri 0–100000 kbps olmalı.")
+    if audio_kbps not in {64, 96, 128, 160, 192, 224, 256, 320, 384, 512}:
+        raise ValueError("Ses bitrate değeri geçersiz.")
+    if not 5 <= logo_width <= 50 or not 10 <= logo_opacity <= 100 or not 0 <= logo_margin <= 300:
+        raise ValueError("Logo boyutu, saydamlığı veya kenar boşluğu sınır dışında.")
+    values = {
+        "width": width, "height": height, "video_codec": choice("video_codec", "h264"),
+        "acceleration": choice("acceleration", "auto"), "quality": quality,
+        "video_kbps": video_kbps, "speed": choice("speed", "balanced"),
+        "audio_codec": choice("audio_codec", "aac"), "audio_kbps": audio_kbps,
+        "container": choice("container", "mp4"), "fps": choice("fps", "source"),
+        "aspect": choice("aspect", "fit"), "deinterlace": 1 if form.get("deinterlace") == "yes" else 0,
+        "subtitle_mode": choice("subtitle_mode", "drop"),
+        "logo_position": choice("logo_position", "top_left"),
+        "logo_width": logo_width, "logo_opacity": logo_opacity, "logo_margin": logo_margin,
+    }
+    if values["subtitle_mode"] == "copy" and values["container"] != "mkv":
+        raise ValueError("Altyazıyı kopyalamak için MKV kapsayıcısını seçin.")
+    if values["audio_codec"] == "opus" and values["container"] != "mkv":
+        raise ValueError("Opus ses için MKV kapsayıcısını seçin.")
+    return name, values
+
+
+def _store_profile_logo(upload):
+    if not upload or not upload.filename:
+        return ""
+    filename = secure_filename(upload.filename)
+    suffix = Path(filename).suffix.lower()
+    if suffix not in {".png", ".jpg", ".jpeg", ".webp"}:
+        raise ValueError("Logo PNG, JPG veya WebP biçiminde olmalı.")
+    data = upload.stream.read(5 * 1024 * 1024 + 1)
+    if len(data) > 5 * 1024 * 1024:
+        raise ValueError("Logo dosyası en fazla 5 MiB olabilir.")
+    valid = (
+        (suffix == ".png" and data.startswith(b"\\x89PNG\\r\\n\\x1a\\n"))
+        or (suffix in {".jpg", ".jpeg"} and data.startswith(b"\\xff\\xd8\\xff"))
+        or (suffix == ".webp" and len(data) > 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP")
+    )
+    if not valid:
+        raise ValueError("Logo dosyasının içeriği uzantısıyla eşleşmiyor.")
+    root, _ = _media_paths("_transcode_logos/logo.png")
+    directory = root / "_transcode_logos"
+    directory.mkdir(parents=True, exist_ok=True)
+    stored_name = secrets.token_hex(16) + suffix
+    target = directory / stored_name
+    target.write_bytes(data)
+    return (Path("_transcode_logos") / stored_name).as_posix()
 
 
 def _now():
@@ -99,8 +277,195 @@ def _choose_server(db):
 
 def _job_dict(row):
     result = dict(row)
-    result["profile_label"] = PROFILES.get(result.get("preset"), {}).get("label", result.get("preset", ""))
+    try:
+        snapshot = json.loads(result.get("profile_json") or "{}")
+    except (TypeError, ValueError):
+        snapshot = {}
+    result["profile_label"] = snapshot.get("name") or PROFILES.get(result.get("preset"), {}).get("label", result.get("preset", ""))
     return result
+
+
+@bp.get("/profiles")
+@login_required
+def profile_list():
+    rows = get_db().execute(
+        """SELECT p.id, p.name, p.settings_json, p.logo_path, p.created_at,
+                  c.id AS category_id, c.is_hidden
+           FROM transcode_profile p
+           LEFT JOIN vod_channel_category c ON c.transcode_profile_id=p.id
+           ORDER BY p.name COLLATE NOCASE"""
+    ).fetchall()
+    profiles = []
+    for row in rows:
+        item = dict(row)
+        try:
+            item["settings"] = json.loads(item["settings_json"] or "{}")
+        except (TypeError, ValueError):
+            item["settings"] = {}
+        profiles.append(item)
+    return render_template("transcode_profiles.html", profiles=profiles)
+
+
+@bp.get("/profiles/new")
+@login_required
+def profile_new():
+    return render_template("transcode_profile_form.html", profile=None)
+
+
+@bp.get("/profiles/<int:profile_id>/edit")
+@login_required
+def profile_edit(profile_id):
+    row = get_db().execute(
+        "SELECT * FROM transcode_profile WHERE id=?", (profile_id,)
+    ).fetchone()
+    if not row:
+        flash("Transcode profili bulunamadı.", "error")
+        return redirect(url_for("transcodes.profile_list"))
+    profile = dict(row)
+    profile["settings"] = json.loads(profile["settings_json"] or "{}")
+    return render_template("transcode_profile_form.html", profile=profile)
+
+
+@bp.post("/profiles/save")
+@login_required
+def profile_save():
+    db = get_db()
+    raw_id = request.form.get("profile_id", "").strip()
+    try:
+        profile_id = int(raw_id) if raw_id else None
+        name, settings = _validate_profile(request.form)
+    except (TypeError, ValueError) as error:
+        flash(str(error) or "Profil bilgileri geçersiz.", "error")
+        return redirect(url_for("transcodes.profile_edit", profile_id=raw_id) if raw_id.isdigit() else url_for("transcodes.profile_new"))
+    duplicate = db.execute(
+        "SELECT id FROM transcode_profile WHERE name=? COLLATE NOCASE AND id IS NOT ?",
+        (name, profile_id),
+    ).fetchone()
+    if duplicate:
+        flash("Bu profil adı zaten kullanılıyor.", "error")
+        return redirect(url_for("transcodes.profile_edit", profile_id=profile_id) if profile_id else url_for("transcodes.profile_new"))
+    current = db.execute("SELECT id, name, logo_path FROM transcode_profile WHERE id=?", (profile_id,)).fetchone() if profile_id else None
+    if profile_id and not current:
+        flash("Düzenlenecek profil bulunamadı.", "error")
+        return redirect(url_for("transcodes.profile_list"))
+    upload = request.files.get("logo")
+    try:
+        logo_path = _store_profile_logo(upload) if upload and upload.filename else (current["logo_path"] if current else "")
+    except ValueError as error:
+        flash(str(error), "error")
+        return redirect(url_for("transcodes.profile_edit", profile_id=profile_id) if profile_id else url_for("transcodes.profile_new"))
+    if request.form.get("remove_logo") == "yes":
+        logo_path = ""
+    if profile_id:
+        old_name = current["name"]
+        db.execute(
+            """UPDATE transcode_profile SET name=?, settings_json=?, logo_path=?,
+               updated_at=CURRENT_TIMESTAMP WHERE id=?""",
+            (name, json.dumps(settings, ensure_ascii=False), logo_path, profile_id),
+        )
+        category = db.execute(
+            "SELECT id FROM vod_channel_category WHERE transcode_profile_id=?", (profile_id,)
+        ).fetchone()
+        if category:
+            conflict = db.execute(
+                "SELECT id FROM vod_channel_category WHERE name=? COLLATE NOCASE AND id!=?",
+                (name, category["id"]),
+            ).fetchone()
+            if conflict:
+                db.rollback()
+                flash("Aynı adda başka gizli Vod Channels kategorisi bulundu.", "error")
+                return redirect(url_for("transcodes.profile_edit", profile_id=profile_id))
+            db.execute("UPDATE vod_channel_category SET name=?, is_hidden=1 WHERE id=?", (name, category["id"]))
+        else:
+            db.execute(
+                "INSERT OR IGNORE INTO vod_channel_category(name,is_hidden,transcode_profile_id) VALUES(?,1,?)",
+                (name, profile_id),
+            )
+        db.commit()
+        flash("Transcode profili ve gizli kategorisi güncellendi.", "success")
+    else:
+        conflict = db.execute("SELECT id FROM vod_channel_category WHERE name=? COLLATE NOCASE", (name,)).fetchone()
+        if conflict:
+            flash("Bu adda bir Vod Channels kategorisi zaten mevcut.", "error")
+            return redirect(url_for("transcodes.profile_new"))
+        cursor = db.execute(
+            "INSERT INTO transcode_profile(name,settings_json,logo_path) VALUES(?,?,?)",
+            (name, json.dumps(settings, ensure_ascii=False), logo_path),
+        )
+        db.execute(
+            "INSERT INTO vod_channel_category(name,is_hidden,transcode_profile_id) VALUES(?,1,?)",
+            (name, cursor.lastrowid),
+        )
+        db.commit()
+        flash("Profil oluşturuldu; aynı adda gizli Vod Channels kategorisi hazırlandı.", "success")
+    return redirect(url_for("transcodes.profile_list"))
+
+
+@bp.post("/profiles/<int:profile_id>/delete")
+@login_required
+def profile_delete(profile_id):
+    db = get_db()
+    row = db.execute("SELECT id, name FROM transcode_profile WHERE id=?", (profile_id,)).fetchone()
+    if not row:
+        flash("Silinecek profil bulunamadı.", "error")
+        return redirect(url_for("transcodes.profile_list"))
+    active = db.execute(
+        """SELECT COUNT(*) FROM transcode_job WHERE preset=? AND status IN ('queued','processing','paused')""",
+        (f"profile:{profile_id}",),
+    ).fetchone()[0]
+    if active:
+        flash("Bu profile bağlı transcode işi sürüyor. İşler bitince profili silebilirsin.", "error")
+        return redirect(url_for("transcodes.profile_list"))
+    db.execute(
+        "UPDATE vod_channel_category SET transcode_profile_id=NULL, is_hidden=1 WHERE transcode_profile_id=?",
+        (profile_id,),
+    )
+    db.execute("DELETE FROM transcode_profile WHERE id=?", (profile_id,))
+    db.commit()
+    flash("Profil silindi; gizli kategori gelecekteki Vod Channels bağlantısı için korundu.", "success")
+    return redirect(url_for("transcodes.profile_list"))
+
+
+@bp.get("/profiles/<int:profile_id>/logo")
+@login_required
+def profile_logo(profile_id):
+    row = get_db().execute("SELECT logo_path FROM transcode_profile WHERE id=?", (profile_id,)).fetchone()
+    if not row or not row["logo_path"]:
+        return jsonify(error="Profil logosu bulunamadı."), 404
+    root, path = _media_paths(row["logo_path"])
+    if not path.is_file():
+        return jsonify(error="Profil logosu bulunamadı."), 404
+    return send_file(path, conditional=True)
+
+
+@bp.get("/api/agent/transcodes/<int:job_id>/logo")
+@csrf.exempt
+def agent_transcode_logo(job_id):
+    from .balance import _agent_from_request
+    server = _agent_from_request()
+    if not server:
+        return jsonify(error="Ajan anahtarı geçersiz."), 401
+    row = get_db().execute(
+        """SELECT profile_json FROM transcode_job
+           WHERE id=? AND worker_server_id=? AND status='processing'""",
+        (job_id, server["id"]),
+    ).fetchone()
+    if not row:
+        return jsonify(error="Logo bu ajana ait etkin işe bağlı değil."), 404
+    try:
+        profile = json.loads(row["profile_json"] or "{}")
+    except (TypeError, ValueError):
+        profile = {}
+    relative = profile.get("logo_path") if isinstance(profile, dict) else ""
+    if not relative:
+        return jsonify(error="Bu profil için logo tanımlı değil."), 404
+    try:
+        _root, path = _media_paths(relative)
+    except ValueError:
+        return jsonify(error="Logo yolu geçersiz."), 400
+    if not path.is_file() or path.stat().st_size > 5 * 1024 * 1024:
+        return jsonify(error="Profil logosu bulunamadı veya boyutu geçersiz."), 404
+    return send_file(path, conditional=True, as_attachment=False)
 
 
 def _load_jobs(db, limit=40):
