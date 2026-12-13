@@ -93,6 +93,35 @@ def init_db(app):
         if "profile_json" not in job_columns:
             connection.execute("ALTER TABLE transcode_job ADD COLUMN profile_json TEXT NOT NULL DEFAULT '{}'")
 
+        # İlk kurulumda kullanılabilir bir örnek profil ve Vod Channels kategorisi hazırla.
+        sample_name = "Örnek 1080p H.264"
+        sample = connection.execute(
+            "SELECT id FROM transcode_profile WHERE name=? COLLATE NOCASE", (sample_name,)
+        ).fetchone()
+        if sample:
+            sample_id = sample[0]
+        else:
+            sample_settings = _default_profile("1080p-balanced")
+            sample_settings["name"] = sample_name
+            cursor = connection.execute(
+                "INSERT INTO transcode_profile(name,settings_json) VALUES(?,?)",
+                (sample_name, json.dumps(sample_settings, ensure_ascii=False)),
+            )
+            sample_id = cursor.lastrowid
+        category = connection.execute(
+            "SELECT id, transcode_profile_id FROM vod_channel_category WHERE name=? COLLATE NOCASE",
+            (sample_name,),
+        ).fetchone()
+        if not category:
+            connection.execute(
+                "INSERT INTO vod_channel_category(name,is_hidden,transcode_profile_id) VALUES(?,1,?)",
+                (sample_name, sample_id),
+            )
+        elif category[1] is None:
+            connection.execute(
+                "UPDATE vod_channel_category SET is_hidden=1, transcode_profile_id=? WHERE id=?",
+                (sample_id, category[0]),
+            )
 
 
 def _default_profile(preset):
