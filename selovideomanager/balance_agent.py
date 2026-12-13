@@ -681,8 +681,10 @@ def _transcode_command(source, output, profile):
     backend, encoder = _select_transcode_encoder(profile)
     width, height = int(profile.get("width", 1920)), int(profile.get("height", 1080))
     aspect = profile.get("aspect", "fit")
-    scale_mode = "increase" if aspect == "crop" else "decrease"
-    scale = f"scale=w='min({width},iw)':h='min({height},ih)':force_original_aspect_ratio={scale_mode}:force_divisible_by=2"
+    if aspect == "crop":
+        scale = f"scale={width}:{height}:force_original_aspect_ratio=increase:force_divisible_by=2"
+    else:
+        scale = f"scale=w='min({width},iw)':h='min({height},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
     filters = []
     if profile.get("deinterlace"):
         filters.append("yadif=mode=send_frame")
