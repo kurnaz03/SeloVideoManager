@@ -173,8 +173,8 @@ def _validate_profile(form):
     if not name or len(name) > 80:
         raise ValueError("Profil adı 1–80 karakter arasında olmalı.")
     try:
-        width = int(choice("width", "1920"))
-        height = int(choice("height", "1080"))
+        width = int(form.get("width", "1920"))
+        height = int(form.get("height", "1080"))
         quality = int(form.get("quality", "23"))
         video_kbps = int(form.get("video_kbps", "0") or 0)
         audio_kbps = int(form.get("audio_kbps", "160"))
@@ -482,47 +482,142 @@ def _load_jobs(db, limit=40):
     ]
 
 
-def _ffmpeg_encoder():
-    if shutil.which("nvidia-smi") and shutil.which("ffmpeg"):
-        try:
-            subprocess.run(
-                ["nvidia-smi", "-L"], stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, timeout=5, check=True,
-            )
-            encoders = subprocess.run(
-                ["ffmpeg", "-hide_banner", "-encoders"], capture_output=True,
-                text=True, timeout=10, check=True,
-            ).stdout
-            if "h264_nvenc" in encoders:
-                return "h264_nvenc"
-        except (OSError, subprocess.SubprocessError):
-            pass
-    return "libx264"
+def _available_encoders():
+    if not shutil.which("ffmpeg"):
+        raise RuntimeError("FFmpeg kurulu değil.")
+    result = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-encoders"], capture_output=True,
+        text=True, timeout=15, check=True,
+    )
+    return result.stdout
 
 
-def _ffmpeg_command(source, output, preset):
-    profile = PROFILES[preset]
-    encoder = _ffmpeg_encoder()
-    height = profile["height"]
-    scale = f"scale=w='min(1920,iw)':h='min({height},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
-    command = [
-        "ffmpeg", "-hide_banner", "-nostdin", "-y", "-loglevel", "error",
-        "-i", str(source), "-map", "0:v:0", "-map", "0:a?",
-        "-vf", scale, "-c:v", encoder,
-    ]
-    if encoder == "h264_nvenc":
-        command += ["-preset", "p5", "-rc", "vbr", "-b:v", f"{profile['video_kbps']}k",
-                    "-maxrate", f"{int(profile['video_kbps'] * 1.15)}k",
-                    "-bufsize", f"{profile['video_kbps'] * 2}k"]
+def _select_encoder(profile):
+    codec = profile.get("video_codec", "h264")
+    acceleration = profile.get("acceleration", "auto")
+    mapping = {
+        "h264": {"cpu": "libx264", "nvidia": "h264_nvenc", "intel": "h264_qsv", "amd": "h264_vaapi"},
+        "h265": {"cpu": "libx265", "nvidia": "hevc_nvenc", "intel": "hevc_qsv", "amd": "hevc_vaapi"},
+        "av1": {"cpu": "libsvtav1", "nvidia": "av1_nvenc", "intel": "av1_qsv", "amd": "av1_vaapi"},
+    }
+    encoders = _available_encoders()
+    choices = mapping.get(codec)
+    if not choices:
+        raise ValueError("Video codec seçeneği geçersiz.")
+    order = ["nvidia", "intel", "amd", "cpu"] if acceleration == "auto" else [acceleration]
+    for backend in order:
+        encoder = choices.get(backend)
+        if not encoder or encoder not in encoders:
+            continue
+        if backend == "nvidia":
+            try:
+                subprocess.run(["nvidia-smi", "-L"], stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=5, check=True)
+            except (OSError, subprocess.SubprocessError):
+                continue
+        if backend in {"intel", "amd"} and not Path("/dev/dri/renderD128").exists():
+            continue
+        return backend, encoder
+    if acceleration == "auto":
+        raise RuntimeError("FFmpeg bu video codec için uyumlu CPU veya GPU kodlayıcısı sunmuyor.")
+    raise RuntimeError(f"Seçilen {acceleration} kodlayıcısı bu sunucuda hazır değil. Otomatik veya CPU seçin.")
+
+
+def _ffmpeg_command(source, output, profile):
+    backend, encoder = _select_encoder(profile)
+    width, height = int(profile["width"]), int(profile["height"])
+    aspect = profile.get("aspect", "fit")
+    scale_mode = "increase" if aspect == "crop" else "decrease"
+    scale = f"scale=w='min({width},iw)':h='min({height},ih)':force_original_aspect_ratio={scale_mode}:force_divisible_by=2"
+    filters = []
+    if profile.get("deinterlace"):
+        filters.append("yadif=mode=send_frame")
+    if profile.get("fps") not in {None, "", "source"}:
+        filters.append(f"fps={int(profile['fps'])}")
+    filters.append(scale)
+    if aspect == "crop":
+        filters.append(f"crop={width}:{height}")
+    if backend in {"intel", "amd"}:
+        filters.append("format=nv12")
+        if backend == "amd":
+            filters.append("hwupload")
     else:
-        command += ["-preset", "veryfast", "-b:v", f"{profile['video_kbps']}k",
-                    "-maxrate", f"{int(profile['video_kbps'] * 1.15)}k",
-                    "-bufsize", f"{profile['video_kbps'] * 2}k"]
-    command += [
-        "-c:a", "aac", "-b:a", f"{profile['audio_kbps']}k",
-        "-sn", "-movflags", "+faststart", "-progress", "pipe:1", "-nostats",
-        "-f", "mp4", str(output),
-    ]
+        filters.append("format=yuv420p")
+
+    logo = str(profile.get("logo_path") or "")
+    command = ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-i", str(source)]
+    if logo:
+        logo_path = Path(logo)
+        if not logo_path.is_file():
+            raise FileNotFoundError("Profildeki kanal logosu bu transcode işi için bulunamadı.")
+        command += ["-i", str(logo_path)]
+        position = profile.get("logo_position", "top_left")
+        margin = int(profile.get("logo_margin", 24))
+        x = {"top_left": str(margin), "bottom_left": str(margin), "top_right": "W-w-" + str(margin),
+             "bottom_right": "W-w-" + str(margin), "center": "(W-w)/2"}.get(position, str(margin))
+        y = {"top_left": str(margin), "top_right": str(margin), "bottom_left": "H-h-" + str(margin),
+             "bottom_right": "H-h-" + str(margin), "center": "(H-h)/2"}.get(position, str(margin))
+        ratio = max(5, min(50, int(profile.get("logo_width", 18)))) / 100
+        opacity = max(10, min(100, int(profile.get("logo_opacity", 85)))) / 100
+        base_filter = ",".join(filters)
+        filter_complex = (
+            f"[0:v]{base_filter}[base];"
+            f"[1:v]format=rgba,colorchannelmixer=aa={opacity:.2f}[logo0];"
+            f"[logo0][base]scale2ref=w=main_w*{ratio:.2f}:h=-1[logo][base2];"
+            f"[base2][logo]overlay=x={x}:y={y}:shortest=1"
+        )
+        if backend == "amd":
+            filter_complex += ",format=nv12,hwupload"
+        else:
+            filter_complex += ",format=nv12" if backend == "intel" else ",format=yuv420p"
+        filter_complex += "[vout]"
+        command += ["-filter_complex", filter_complex, "-map", "[vout]", "-map", "0:a?"]
+    else:
+        command += ["-map", "0:v:0", "-map", "0:a?", "-vf", ",".join(filters)]
+
+    if backend == "intel":
+        command += ["-init_hw_device", "qsv=hw:/dev/dri/renderD128", "-filter_hw_device", "hw"]
+    elif backend == "amd":
+        command += ["-vaapi_device", "/dev/dri/renderD128"]
+    command += ["-c:v", encoder]
+    speed = profile.get("speed", "balanced")
+    quality = max(0, min(51, int(profile.get("quality", 23))))
+    preset = {"fast": "fast", "balanced": "medium", "quality": "slow"}[speed]
+    if backend == "nvidia":
+        hw_preset = {"fast": "p2", "balanced": "p4", "quality": "p7"}[speed]
+        command += ["-preset", hw_preset, "-rc", "vbr", "-cq", str(quality)]
+        if int(profile.get("video_kbps", 0)):
+            command += ["-b:v", f"{int(profile['video_kbps'])}k"]
+        else:
+            command += ["-b:v", "0"]
+    elif backend == "intel":
+        command += ["-preset", {"fast": "faster", "balanced": "medium", "quality": "slower"}[speed],
+                    "-global_quality", str(quality)]
+        if int(profile.get("video_kbps", 0)):
+            command += ["-b:v", f"{int(profile['video_kbps'])}k"]
+    elif backend == "amd":
+        command += ["-qp", str(quality)]
+        if int(profile.get("video_kbps", 0)):
+            command += ["-b:v", f"{int(profile['video_kbps'])}k"]
+    else:
+        command += ["-preset", {"fast": "veryfast", "balanced": "medium", "quality": "slow"}[speed],
+                    "-crf", str(quality)]
+        if int(profile.get("video_kbps", 0)):
+            command += ["-b:v", f"{int(profile['video_kbps'])}k"]
+
+    audio_codec = profile.get("audio_codec", "aac")
+    if audio_codec == "copy":
+        command += ["-c:a", "copy"]
+    else:
+        command += ["-c:a", audio_codec, "-b:a", f"{int(profile.get('audio_kbps', 160))}k"]
+    if profile.get("subtitle_mode") == "copy":
+        command += ["-map", "0:s?", "-c:s", "copy"]
+    else:
+        command += ["-sn"]
+    if profile.get("container") == "mp4":
+        command += ["-movflags", "+faststart"]
+    command += ["-progress", "pipe:1", "-nostats", "-stats_period", "1",
+                "-f", profile.get("container", "mp4"), str(output)]
     return command
 
 
