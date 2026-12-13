@@ -508,15 +508,22 @@ def _load_jobs(db, limit=40):
     return [
         _job_dict(row)
         for row in db.execute(
-            """SELECT t.*, m.title AS media_title, s.name AS worker_name
+            """SELECT t.*, m.title AS source_title,
+                      CASE WHEN ep.id IS NULL THEN m.title
+                           ELSE COALESCE(ts.name, 'Dizi') || ' · S' || printf('%02d', ss.season_number)
+                                || 'E' || printf('%02d', ep.episode_number) || ' · ' || COALESCE(ep.name, m.title)
+                      END AS media_title,
+                      s.name AS worker_name
                FROM transcode_job t
                LEFT JOIN movie m ON m.id=t.movie_id
+               LEFT JOIN series_episode ep ON ep.relative_path=t.source_path
+               LEFT JOIN tv_series ts ON ts.id=ep.series_id
+               LEFT JOIN series_season ss ON ss.id=ep.season_id
                LEFT JOIN balance_server s ON s.id=t.worker_server_id
                ORDER BY t.id DESC LIMIT ?""",
             (limit,),
         ).fetchall()
     ]
-
 
 def _available_encoders():
     if not shutil.which("ffmpeg"):
@@ -1013,15 +1020,15 @@ def cancel_job(job_id):
     row = db.execute("SELECT status FROM transcode_job WHERE id=?", (job_id,)).fetchone()
     if not row:
         flash("Dönüştürme işi bulunamadı.", "error")
-    elif row["status"] == "queued":
+    elif row["status"] in {"draft", "queued"}:
         db.execute(
             """UPDATE transcode_job SET status='cancelled', cancel_requested=1,
                error='Kullanıcı tarafından iptal edildi.', updated_at=CURRENT_TIMESTAMP
-               WHERE id=? AND status='queued'""",
+               WHERE id=? AND status IN ('draft','queued')""",
             (job_id,),
         )
         db.commit()
-        flash("Dönüştürme işi iptal edildi.", "info")
+        flash("İş kuyruktan kaldırıldı.", "info")
     elif row["status"] == "processing":
         db.execute(
             "UPDATE transcode_job SET cancel_requested=1, updated_at=CURRENT_TIMESTAMP WHERE id=?",
@@ -1031,7 +1038,6 @@ def cancel_job(job_id):
         flash("İptal isteği gönderildi.", "info")
     return redirect(url_for("transcodes.index"))
 
-
 @bp.get("/api/agent/transcodes/claim")
 @csrf.exempt
 def agent_claim():
@@ -1040,18 +1046,24 @@ def agent_claim():
     if not server:
         return jsonify(error="Ajan anahtarı geçersiz."), 401
     db = get_db()
+    db.execute("BEGIN IMMEDIATE")
     row = db.execute(
         """SELECT * FROM transcode_job
            WHERE status='queued' AND worker_server_id=?
+             AND id=(SELECT MIN(id) FROM transcode_job WHERE status='queued')
+             AND NOT EXISTS (SELECT 1 FROM transcode_job WHERE status='processing')
            ORDER BY id LIMIT 1""",
         (server["id"],),
     ).fetchone()
     if not row:
+        db.commit()
         return jsonify(job=None)
     changed = db.execute(
         """UPDATE transcode_job SET status='processing', attempts=attempts+1,
            started_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP
-           WHERE id=? AND status='queued' AND worker_server_id=?""",
+           WHERE id=? AND status='queued' AND worker_server_id=?
+             AND NOT EXISTS (SELECT 1 FROM transcode_job WHERE status='processing')
+             AND id=(SELECT MIN(id) FROM transcode_job WHERE status='queued')""",
         (row["id"], server["id"]),
     ).rowcount
     db.commit()
@@ -1060,7 +1072,6 @@ def agent_claim():
     result = dict(row)
     result["status"] = "processing"
     return jsonify(job=result)
-
 
 @bp.get("/api/agent/transcodes/<int:job_id>/input")
 @csrf.exempt
@@ -1309,27 +1320,46 @@ def _worker_loop(app):
     global _worker_running
     try:
         while True:
+            claimed = None
+            wait_for_next = False
             with app.app_context():
                 db = get_db()
-                row = db.execute(
-                    """SELECT * FROM transcode_job WHERE status='queued'
-                       AND worker_server_id IS NULL ORDER BY id LIMIT 1"""
+                active = db.execute(
+                    "SELECT 1 FROM transcode_job WHERE status='processing' LIMIT 1"
                 ).fetchone()
-                if not row:
-                    return
-                changed = db.execute(
-                    """UPDATE transcode_job SET status='processing', attempts=attempts+1,
-                       started_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP
-                       WHERE id=? AND status='queued' AND worker_server_id IS NULL""",
-                    (row["id"],),
-                ).rowcount
-                db.commit()
-                if not changed:
-                    continue
-                _local_process(app, row)
+                if active:
+                    wait_for_next = True
+                else:
+                    row = db.execute(
+                        "SELECT * FROM transcode_job WHERE status='queued' ORDER BY id LIMIT 1"
+                    ).fetchone()
+                    if not row:
+                        return
+                    if row["worker_server_id"] is not None:
+                        wait_for_next = True
+                    else:
+                        changed = db.execute(
+                            """UPDATE transcode_job SET status='processing', attempts=attempts+1,
+                               started_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP
+                               WHERE id=? AND status='queued' AND worker_server_id IS NULL
+                                 AND NOT EXISTS (SELECT 1 FROM transcode_job WHERE status='processing')
+                                 AND id=(SELECT MIN(id) FROM transcode_job WHERE status='queued')""",
+                            (row["id"],),
+                        ).rowcount
+                        db.commit()
+                        if changed:
+                            claimed = row
+                        else:
+                            wait_for_next = True
+            if claimed:
+                _local_process(app, claimed)
+            elif wait_for_next:
+                time.sleep(1)
     finally:
         with _worker_lock:
             _worker_running = False
+
+
 
 
 def ensure_worker(app):
