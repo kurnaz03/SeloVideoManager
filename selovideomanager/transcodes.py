@@ -670,17 +670,19 @@ def _finalize_output(app, job_id, staged_output, worker_server_id=None):
             try:
                 db.execute(
                     """UPDATE movie SET relative_path=?, file_size=?, file_mtime_ns=?,
-                       duration_seconds=?, width=?, height=?, container='mp4',
+                       duration_seconds=?, width=?, height=?, container=?,
                        present=1, metadata_error='', scanned_at=CURRENT_TIMESTAMP
                        WHERE id=?""",
                     (relative, stat.st_size, stat.st_mtime_ns,
-                     technical["duration_seconds"], technical["width"], technical["height"], job["movie_id"]),
+                     technical["duration_seconds"], technical["width"], technical["height"],
+                     target.suffix.lstrip(".").lower(), job["movie_id"]),
                 )
                 db.execute(
                     """UPDATE series_episode SET relative_path=?, file_size=?,
-                       duration_seconds=?, width=?, container='mp4'
+                       duration_seconds=?, width=?, container=?
                        WHERE relative_path=?""",
-                    (relative, stat.st_size, technical["duration_seconds"], technical["width"], job["source_path"]),
+                    (relative, stat.st_size, technical["duration_seconds"], technical["width"],
+                     target.suffix.lstrip(".").lower(), job["source_path"]),
                 )
                 db.execute(
                     """UPDATE transcode_job SET status='completed', progress=100,
@@ -715,7 +717,10 @@ def index():
            WHERE m.present=1 ORDER BY COALESCE(ts.name, m.title) COLLATE NOCASE LIMIT 1500"""
     ).fetchall()
     jobs = _load_jobs(db)
-    return render_template("transcodes.html", media=media, jobs=jobs, profiles=PROFILES)
+    profiles = dict(PROFILES)
+    for row in db.execute("SELECT id, name FROM transcode_profile ORDER BY name COLLATE NOCASE").fetchall():
+        profiles[f"profile:{row['id']}"] = {"label": row["name"]}
+    return render_template("transcodes.html", media=media, jobs=jobs, profiles=profiles)
 
 
 @bp.post("/jobs")
@@ -728,8 +733,10 @@ def create_job():
         flash("Dönüştürülecek video seçin.", "error")
         return redirect(url_for("transcodes.index"))
     preset = request.form.get("preset", "")
-    if preset not in PROFILES:
-        flash("Dönüştürme profili geçersiz.", "error")
+    try:
+        profile = _snapshot_for_preset(db, preset)
+    except ValueError as error:
+        flash(str(error), "error")
         return redirect(url_for("transcodes.index"))
     movie = db.execute(
         "SELECT id, title, relative_path, duration_seconds FROM movie WHERE id=? AND present=1",
@@ -752,12 +759,15 @@ def create_job():
     server_id = _choose_server(db)
     cursor = db.execute(
         """INSERT INTO transcode_job
-           (movie_id, source_path, preset, status, duration_seconds, worker_server_id)
-           VALUES (?, ?, ?, 'queued', ?, ?)""",
-        (movie["id"], movie["relative_path"], preset, movie["duration_seconds"], server_id),
+           (movie_id, source_path, preset, status, duration_seconds, worker_server_id, profile_json)
+           VALUES (?, ?, ?, 'queued', ?, ?, ?)""",
+        (movie["id"], movie["relative_path"], preset, movie["duration_seconds"], server_id,
+         json.dumps(profile, ensure_ascii=False)),
     )
     job_id = cursor.lastrowid
-    output_name = f"{job_id}_{secure_filename(Path(movie['relative_path']).stem)}_{preset}.mp4"
+    extension = profile.get("container", "mp4")
+    preset_slug = preset.replace(":", "-")
+    output_name = f"{job_id}_{secure_filename(Path(movie['relative_path']).stem)}_{preset_slug}.{extension}"
     output_path = (Path("_transcoded") / output_name).as_posix()
     db.execute("UPDATE transcode_job SET output_path=? WHERE id=?", (output_path, job_id))
     db.commit()
@@ -1015,11 +1025,14 @@ def _local_process(app, row):
     root, source = _media_paths(row["source_path"])
     output = root / row["output_path"]
     output.parent.mkdir(parents=True, exist_ok=True)
-    staged = output.parent / f".selo-transcode-{job_id}.work.mp4"
+    staged = output.parent / f".selo-transcode-{job_id}.work{output.suffix}"
     process = None
     try:
+        profile = _job_profile(row)
+        if profile.get("logo_path"):
+            profile["logo_path"] = str((root / profile["logo_path"]).resolve())
         process = subprocess.Popen(
-            _ffmpeg_command(source, staged, row["preset"]),
+            _ffmpeg_command(source, staged, profile),
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, bufsize=1,
         )
