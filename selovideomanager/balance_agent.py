@@ -735,19 +735,22 @@ def _transcode_command(source, output, profile):
                     "-rc", "vbr", "-cq", str(quality)]
         command += ["-b:v", f"{int(profile.get('video_kbps') or 0)}k" if int(profile.get("video_kbps") or 0) else "0"]
     elif backend == "intel":
-        command += ["-preset", {"fast": "faster", "balanced": "medium", "quality": "slower"}.get(speed, "medium"),
-                    "-global_quality", str(quality)]
+        command += ["-preset", {"fast": "faster", "balanced": "medium", "quality": "slower"}.get(speed, "medium")]
         if int(profile.get("video_kbps") or 0):
             command += ["-b:v", f"{int(profile['video_kbps'])}k"]
+        else:
+            command += ["-global_quality", str(quality)]
     elif backend == "amd":
-        command += ["-qp", str(quality)]
         if int(profile.get("video_kbps") or 0):
             command += ["-b:v", f"{int(profile['video_kbps'])}k"]
+        else:
+            command += ["-qp", str(quality)]
     else:
-        command += ["-preset", {"fast": "veryfast", "balanced": "medium", "quality": "slow"}.get(speed, "medium"),
-                    "-crf", str(quality)]
+        command += ["-preset", {"fast": "veryfast", "balanced": "medium", "quality": "slow"}.get(speed, "medium")]
         if int(profile.get("video_kbps") or 0):
             command += ["-b:v", f"{int(profile['video_kbps'])}k"]
+        else:
+            command += ["-crf", str(quality)]
 
     audio_codec = profile.get("audio_codec", "aac")
     if audio_codec == "copy":
