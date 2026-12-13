@@ -756,20 +756,194 @@ def _finalize_output(app, job_id, staged_output, worker_server_id=None):
 @login_required
 def index():
     db = get_db()
-    media = db.execute(
-        """SELECT m.id, m.title, m.relative_path, m.width, m.height, m.duration_seconds,
-                  ts.name AS series_name, ss.season_number, ep.episode_number
-           FROM movie m
-           LEFT JOIN series_episode ep ON ep.relative_path=m.relative_path
-           LEFT JOIN tv_series ts ON ts.id=ep.series_id
-           LEFT JOIN series_season ss ON ss.id=ep.season_id
-           WHERE m.present=1 ORDER BY COALESCE(ts.name, m.title) COLLATE NOCASE LIMIT 1500"""
-    ).fetchall()
-    jobs = _load_jobs(db)
+    movie_categories = db.execute("SELECT id, name FROM movie_category ORDER BY name COLLATE NOCASE").fetchall()
+    series_categories = db.execute("SELECT id, name FROM series_category ORDER BY name COLLATE NOCASE").fetchall()
     profiles = dict(PROFILES)
     for row in db.execute("SELECT id, name FROM transcode_profile ORDER BY name COLLATE NOCASE").fetchall():
         profiles[f"profile:{row['id']}"] = {"label": row["name"]}
-    return render_template("transcodes.html", media=media, jobs=jobs, profiles=profiles)
+    all_jobs = _load_jobs(db, limit=500)
+    draft_queue = [item for item in all_jobs if item["status"] == "draft"]
+    jobs = [item for item in all_jobs if item["status"] != "draft"][:40]
+    return render_template(
+        "transcodes.html", movie_categories=movie_categories, series_categories=series_categories,
+        profiles=profiles, draft_queue=draft_queue, jobs=jobs,
+    )
+
+
+@bp.get("/api/media-options")
+@login_required
+def media_options():
+    kind = request.args.get("kind", "")
+    try:
+        category_id = int(request.args.get("category_id", ""))
+    except (TypeError, ValueError):
+        return jsonify(error="Kategori seçin."), 400
+    db = get_db()
+    if kind == "movie":
+        rows = db.execute(
+            """SELECT m.id, m.title, m.width, m.height, m.duration_seconds
+               FROM movie m
+               WHERE m.present=1 AND m.category_id=?
+                 AND NOT EXISTS (SELECT 1 FROM series_episode ep WHERE ep.relative_path=m.relative_path)
+               ORDER BY m.title COLLATE NOCASE LIMIT 2000""", (category_id,)
+        ).fetchall()
+        items = [dict(row) for row in rows]
+    elif kind == "series":
+        rows = db.execute(
+            """SELECT m.id, m.title, m.width, m.height,
+                      COALESCE(m.duration_seconds, ep.duration_seconds) AS duration_seconds,
+                      ts.name AS series_name, ss.season_number, ep.episode_number, ep.name AS episode_name
+               FROM movie m
+               JOIN series_episode ep ON ep.relative_path=m.relative_path
+               JOIN tv_series ts ON ts.id=ep.series_id
+               JOIN series_season ss ON ss.id=ep.season_id
+               WHERE m.present=1 AND ts.category_id=?
+               ORDER BY ts.name COLLATE NOCASE, ss.season_number, ep.episode_number LIMIT 3000""", (category_id,)
+        ).fetchall()
+        items = []
+        for row in rows:
+            item = dict(row)
+            item["label"] = f"{item['series_name']} · S{int(item['season_number'] or 0):02d}E{int(item['episode_number'] or 0):02d} · {item['episode_name'] or item['title']}"
+            items.append(item)
+    else:
+        return jsonify(error="İçerik türü geçersiz."), 400
+    return jsonify(items=items)
+
+
+@bp.post("/jobs/draft")
+@login_required
+def create_draft():
+    db = get_db()
+    try:
+        movie_id = int(request.form.get("movie_id", ""))
+        category_id = int(request.form.get("category_id", ""))
+    except (TypeError, ValueError):
+        return jsonify(ok=False, error="Kategori ve video seçin."), 400
+    kind = request.form.get("kind", "")
+    preset = request.form.get("preset", "")
+    position = request.form.get("logo_position", "top_left")
+    if position not in PROFILE_CHOICES["logo_position"]:
+        return jsonify(ok=False, error="Logo konumu geçersiz."), 400
+    try:
+        profile = _snapshot_for_preset(db, preset)
+    except ValueError as error:
+        return jsonify(ok=False, error=str(error)), 400
+    if kind == "movie":
+        media = db.execute(
+            """SELECT m.id, m.title, m.relative_path, m.duration_seconds
+               FROM movie m WHERE m.id=? AND m.category_id=? AND m.present=1
+                 AND NOT EXISTS (SELECT 1 FROM series_episode ep WHERE ep.relative_path=m.relative_path)""",
+            (movie_id, category_id),
+        ).fetchone()
+        display_title = media["title"] if media else ""
+    elif kind == "series":
+        media = db.execute(
+            """SELECT m.id, m.title, m.relative_path,
+                      COALESCE(m.duration_seconds, ep.duration_seconds) AS duration_seconds,
+                      ts.name AS series_name, ss.season_number, ep.episode_number, ep.name AS episode_name
+               FROM movie m JOIN series_episode ep ON ep.relative_path=m.relative_path
+               JOIN tv_series ts ON ts.id=ep.series_id JOIN series_season ss ON ss.id=ep.season_id
+               WHERE m.id=? AND ts.category_id=? AND m.present=1""", (movie_id, category_id),
+        ).fetchone()
+        display_title = (f"{media['series_name']} · S{int(media['season_number'] or 0):02d}E{int(media['episode_number'] or 0):02d} · {media['episode_name'] or media['title']}" if media else "")
+    else:
+        return jsonify(ok=False, error="İçerik türü geçersiz."), 400
+    if not media:
+        return jsonify(ok=False, error="Seçilen video bu kategoride bulunamadı."), 404
+    duplicate = db.execute(
+        "SELECT id FROM transcode_job WHERE movie_id=? AND status IN ('draft','queued','processing')",
+        (movie_id,),
+    ).fetchone()
+    if duplicate:
+        return jsonify(ok=False, error="Bu video zaten taslakta veya transcode kuyruğunda."), 409
+    try:
+        root, source = _media_paths(media["relative_path"])
+        if not source.is_file() or source.suffix.lower() not in VIDEO_EXTENSIONS:
+            raise ValueError("Kaynak video açılamıyor veya biçimi desteklenmiyor.")
+        if shutil.disk_usage(root).free < 1024 * 1024 * 1024:
+            raise ValueError("Çıktı için ana sunucuda en az 1 GiB boş alan gerekli.")
+    except (OSError, ValueError) as error:
+        return jsonify(ok=False, error=str(error)), 400
+    profile["logo_position"] = position
+    min_agent_version = 3 if profile.get("profile_id") else 2
+    server_id = _choose_server(db, profile.get("acceleration", "auto"), min_agent_version)
+    if profile.get("acceleration") in {"nvidia", "intel", "amd"} and not server_id:
+        return jsonify(ok=False, error="Bu profil için uyumlu çevrimiçi GPU sunucusu bulunamadı."), 400
+    profile["content_kind"] = kind
+    profile["category_id"] = category_id
+    cursor = db.execute(
+        """INSERT INTO transcode_job
+           (movie_id, source_path, preset, status, duration_seconds, worker_server_id, profile_json)
+           VALUES (?, ?, ?, 'draft', ?, ?, ?)""",
+        (media["id"], media["relative_path"], preset, media["duration_seconds"], server_id,
+         json.dumps(profile, ensure_ascii=False)),
+    )
+    job_id = cursor.lastrowid
+    extension = profile.get("container", "mp4")
+    output_name = f"{job_id}_{secure_filename(Path(media['relative_path']).stem)}_{preset.replace(':', '-')}.{extension}"
+    db.execute("UPDATE transcode_job SET output_path=? WHERE id=?", ((Path("_transcoded") / output_name).as_posix(), job_id))
+    db.commit()
+    return jsonify(ok=True, draft={
+        "id": job_id, "movie_id": media["id"], "title": display_title,
+        "profile": profile.get("name") or PROFILES.get(preset, {}).get("label", preset),
+        "preview_url": url_for("transcodes.media_preview", movie_id=media["id"]),
+        "position": position, "server": "Denge sunucusu" if server_id else "Ana sunucu",
+    })
+
+
+@bp.post("/jobs/drafts/<int:job_id>/remove")
+@login_required
+def remove_draft(job_id):
+    db = get_db()
+    changed = db.execute(
+        """UPDATE transcode_job SET status='cancelled', cancel_requested=1,
+           error='Taslak kuyruktan kaldırıldı.', updated_at=CURRENT_TIMESTAMP
+           WHERE id=? AND status='draft'""", (job_id,),
+    ).rowcount
+    db.commit()
+    if not changed:
+        return jsonify(ok=False, error="Taslak bulunamadı veya artık değiştirilemiyor."), 404
+    return jsonify(ok=True)
+
+
+@bp.post("/jobs/approve")
+@login_required
+def approve_queue():
+    db = get_db()
+    drafts = db.execute("SELECT id, preset, profile_json FROM transcode_job WHERE status='draft' ORDER BY id").fetchall()
+    if not drafts:
+        return jsonify(ok=False, error="Onaylanacak taslak bulunamadı."), 400
+    assignments = []
+    for row in drafts:
+        try:
+            profile = json.loads(row["profile_json"] or "{}")
+        except (TypeError, ValueError):
+            profile = {}
+        min_agent_version = 3 if profile.get("profile_id") else 2
+        server_id = _choose_server(db, profile.get("acceleration", "auto"), min_agent_version)
+        if profile.get("acceleration") in {"nvidia", "intel", "amd"} and not server_id:
+            return jsonify(ok=False, error=f"{profile.get('name', row['preset'])} profili için uyumlu çevrimiçi GPU sunucusu bulunamadı."), 400
+        assignments.append((server_id, row["id"]))
+    for server_id, job_id in assignments:
+        db.execute("UPDATE transcode_job SET status='queued', worker_server_id=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='draft'", (server_id, job_id))
+    db.commit()
+    ensure_worker(current_app._get_current_object())
+    return jsonify(ok=True, count=len(assignments))
+
+
+@bp.get("/preview/<int:movie_id>")
+@login_required
+def media_preview(movie_id):
+    row = get_db().execute("SELECT relative_path FROM movie WHERE id=? AND present=1", (movie_id,)).fetchone()
+    if not row:
+        return jsonify(error="Önizlenecek video bulunamadı."), 404
+    try:
+        _root, source = _media_paths(row["relative_path"])
+        if not source.is_file() or source.suffix.lower() not in VIDEO_EXTENSIONS:
+            return jsonify(error="Video dosyası açılamıyor."), 404
+        return send_file(source, conditional=True, as_attachment=False)
+    except (OSError, ValueError) as error:
+        return jsonify(error=str(error)), 400
 
 
 @bp.post("/jobs")
