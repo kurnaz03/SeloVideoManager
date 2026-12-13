@@ -246,8 +246,8 @@ def server_save():
         ).fetchone()
         if not row:
             flash("Düzenlenecek sunucu bulunamadı.", "error")
-        elif row["install_status"] in {"queued", "connecting", "installing", "updating", "restarting", "shutting_down"}:
-            flash("Kurulum, güncelleme veya güç işlemi sürerken sunucu bilgileri değiştirilemez.", "error")
+        elif row["install_status"] in {"queued", "connecting", "installing", "updating", "restarting"}:
+            flash("Kurulum, güncelleme veya yeniden başlatma sürerken sunucu bilgileri değiştirilemez.", "error")
         elif db.execute(
             "SELECT id FROM balance_server WHERE name = ? COLLATE NOCASE AND id != ?",
             (name, server_id),
@@ -553,8 +553,8 @@ def server_delete(server_id):
     row = db.execute(
         "SELECT id, install_status FROM balance_server WHERE id = ?", (server_id,)
     ).fetchone()
-    if row and row["install_status"] in {"queued", "connecting", "installing", "updating", "restarting", "shutting_down"}:
-        flash("Bu sunucuya kurulum devam ediyor. Kurulum bitince tekrar deneyin.", "error")
+    if row and row["install_status"] in {"queued", "connecting", "installing", "updating", "restarting"}:
+        flash("Bu sunucuda kurulum veya yeniden başlatma sürüyor. İşlem bitince tekrar deneyin.", "error")
         return redirect(url_for("main.servers", _anchor="balance-servers"))
     active = db.execute(
         """SELECT COUNT(*) FROM download_job
