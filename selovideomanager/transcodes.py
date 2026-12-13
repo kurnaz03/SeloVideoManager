@@ -247,7 +247,7 @@ def _media_paths(relative_path):
     return root, source
 
 
-def _choose_server(db):
+def _choose_server(db, acceleration='auto'):
     cutoff = (datetime.now(timezone.utc) - timedelta(seconds=45)).strftime("%Y-%m-%d %H:%M:%S")
     rows = db.execute(
         """SELECT s.id, s.gpu_status, s.gpu_name, s.active_jobs,
@@ -261,6 +261,10 @@ def _choose_server(db):
              AND s.last_seen_at>=?""",
         (cutoff,),
     ).fetchall()
+    if acceleration in {"nvidia", "intel", "amd"}:
+        vendor = {"nvidia": "nvidia", "intel": "intel", "amd": "amd"}[acceleration]
+        rows = [row for row in rows
+                if row["gpu_status"] == "ready" and vendor in str(row["gpu_name"] or "").lower()]
     if not rows:
         return None
     ranked = sorted(
@@ -539,13 +543,16 @@ def _ffmpeg_command(source, output, profile):
         filters.append(f"crop={width}:{height}")
     if backend in {"intel", "amd"}:
         filters.append("format=nv12")
-        if backend == "amd":
-            filters.append("hwupload")
     else:
         filters.append("format=yuv420p")
 
     logo = str(profile.get("logo_path") or "")
-    command = ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-i", str(source)]
+    command = ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-loglevel", "error"]
+    if backend == "intel":
+        command += ["-init_hw_device", "qsv=hw:/dev/dri/renderD128", "-filter_hw_device", "hw"]
+    elif backend == "amd":
+        command += ["-vaapi_device", "/dev/dri/renderD128"]
+    command += ["-i", str(source)]
     if logo:
         logo_path = Path(logo)
         if not logo_path.is_file():
@@ -575,10 +582,6 @@ def _ffmpeg_command(source, output, profile):
     else:
         command += ["-map", "0:v:0", "-map", "0:a?", "-vf", ",".join(filters)]
 
-    if backend == "intel":
-        command += ["-init_hw_device", "qsv=hw:/dev/dri/renderD128", "-filter_hw_device", "hw"]
-    elif backend == "amd":
-        command += ["-vaapi_device", "/dev/dri/renderD128"]
     command += ["-c:v", encoder]
     speed = profile.get("speed", "balanced")
     quality = max(0, min(51, int(profile.get("quality", 23))))
@@ -756,7 +759,10 @@ def create_job():
         flash(str(error), "error")
         return redirect(url_for("transcodes.index"))
 
-    server_id = _choose_server(db)
+    server_id = _choose_server(db, profile.get("acceleration", "auto"))
+    if profile.get("acceleration") in {"nvidia", "intel", "amd"} and not server_id:
+        flash("Seçilen GPU türüne uygun çevrimiçi denge sunucusu bulunamadı.", "error")
+        return redirect(url_for("transcodes.index"))
     cursor = db.execute(
         """INSERT INTO transcode_job
            (movie_id, source_path, preset, status, duration_seconds, worker_server_id, profile_json)
