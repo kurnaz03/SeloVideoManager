@@ -606,51 +606,162 @@ def _download_transcode_input(job, destination):
         raise
 
 
-def _transcode_command(source, output, preset):
-    profiles = {
-        "1080p-balanced": (1080, 5300, 160),
-        "720p-balanced": (720, 3000, 128),
-        "480p-balanced": (480, 1450, 96),
+def _download_transcode_logo(job, destination):
+    job_id = int(job["id"])
+    panel_url, token = load_config()
+    request = Request(
+        f"{panel_url}/transcodes/api/agent/transcodes/{job_id}/logo",
+        headers={"Authorization": f"Bearer {token}", "User-Agent": "SeloVideoManager-BalanceAgent/1"},
+    )
+    temporary = destination.with_name("." + destination.name + ".part")
+    try:
+        with urlopen(request, timeout=30) as response, temporary.open("wb") as output:
+            total_header = response.headers.get("Content-Length")
+            total = int(total_header) if total_header else 0
+            if total > 5 * 1024 * 1024:
+                raise ValueError("Kanal logosu 5 MiB sınırını aştı.")
+            downloaded = 0
+            while True:
+                chunk = response.read(64 * 1024)
+                if not chunk:
+                    break
+                downloaded += len(chunk)
+                if downloaded > 5 * 1024 * 1024:
+                    raise ValueError("Kanal logosu 5 MiB sınırını aştı.")
+                output.write(chunk)
+        if downloaded <= 0 or (total and downloaded != total):
+            raise RuntimeError("Profil logosu panelden eksik indirildi.")
+        temporary.replace(destination)
+        return destination
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def _available_ffmpeg_encoders():
+    result = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-encoders"], capture_output=True,
+        text=True, timeout=15, check=True,
+    )
+    return result.stdout
+
+
+def _select_transcode_encoder(profile):
+    codec = profile.get("video_codec", "h264")
+    acceleration = profile.get("acceleration", "auto")
+    mapping = {
+        "h264": {"cpu": "libx264", "nvidia": "h264_nvenc", "intel": "h264_qsv", "amd": "h264_vaapi"},
+        "h265": {"cpu": "libx265", "nvidia": "hevc_nvenc", "intel": "hevc_qsv", "amd": "hevc_vaapi"},
+        "av1": {"cpu": "libsvtav1", "nvidia": "av1_nvenc", "intel": "av1_qsv", "amd": "av1_vaapi"},
     }
-    if preset not in profiles:
-        raise ValueError("Dönüştürme profili geçersiz.")
-    height, video_kbps, audio_kbps = profiles[preset]
-    encoder = "libx264"
-    if shutil.which("nvidia-smi") and shutil.which("ffmpeg"):
-        try:
-            encoders = subprocess.run(
-                ["ffmpeg", "-hide_banner", "-encoders"], capture_output=True,
-                text=True, timeout=10, check=True,
-            ).stdout
-            if "h264_nvenc" in encoders:
-                subprocess.run(
-                    ["nvidia-smi", "-L"], capture_output=True, text=True,
-                    timeout=5, check=True,
-                )
-                encoder = "h264_nvenc"
-        except (OSError, subprocess.SubprocessError):
-            pass
-    scale = f"scale=w='min(1920,iw)':h='min({height},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
-    command = [
-        "ffmpeg", "-hide_banner", "-nostdin", "-y", "-loglevel", "error",
-        "-i", str(source), "-map", "0:v:0", "-map", "0:a?",
-        "-vf", scale, "-c:v", encoder,
-    ]
-    if encoder == "h264_nvenc":
-        command += [
-            "-preset", "p5", "-rc", "vbr", "-b:v", f"{video_kbps}k",
-            "-maxrate", f"{int(video_kbps * 1.15)}k", "-bufsize", f"{video_kbps * 2}k",
-        ]
+    encoders = _available_ffmpeg_encoders()
+    choices = mapping.get(codec)
+    if not choices:
+        raise ValueError("Video codec profilde geçersiz.")
+    order = ["nvidia", "intel", "amd", "cpu"] if acceleration == "auto" else [acceleration]
+    for backend in order:
+        encoder = choices.get(backend)
+        if not encoder or encoder not in encoders:
+            continue
+        if backend == "nvidia":
+            try:
+                subprocess.run(["nvidia-smi", "-L"], stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=5, check=True)
+            except (OSError, subprocess.SubprocessError):
+                continue
+        if backend in {"intel", "amd"} and not Path("/dev/dri/renderD128").exists():
+            continue
+        return backend, encoder
+    if acceleration == "auto":
+        raise RuntimeError("FFmpeg uygun CPU veya GPU kodlayıcısı bulamadı.")
+    raise RuntimeError(f"Seçilen {acceleration} kodlayıcısı sunucuda hazır değil. Otomatik veya CPU seçin.")
+
+
+def _transcode_command(source, output, profile):
+    backend, encoder = _select_transcode_encoder(profile)
+    width, height = int(profile.get("width", 1920)), int(profile.get("height", 1080))
+    aspect = profile.get("aspect", "fit")
+    scale_mode = "increase" if aspect == "crop" else "decrease"
+    scale = f"scale=w='min({width},iw)':h='min({height},ih)':force_original_aspect_ratio={scale_mode}:force_divisible_by=2"
+    filters = []
+    if profile.get("deinterlace"):
+        filters.append("yadif=mode=send_frame")
+    if profile.get("fps") not in {None, "", "source"}:
+        filters.append(f"fps={int(profile['fps'])}")
+    filters.append(scale)
+    if aspect == "crop":
+        filters.append(f"crop={width}:{height}")
+    if backend in {"intel", "amd"}:
+        filters.append("format=nv12")
     else:
-        command += [
-            "-preset", "veryfast", "-b:v", f"{video_kbps}k",
-            "-maxrate", f"{int(video_kbps * 1.15)}k", "-bufsize", f"{video_kbps * 2}k",
-        ]
-    command += [
-        "-c:a", "aac", "-b:a", f"{audio_kbps}k", "-sn",
-        "-movflags", "+faststart", "-progress", "pipe:1", "-nostats",
-        "-stats_period", "1", "-f", "mp4", str(output),
-    ]
+        filters.append("format=yuv420p")
+
+    logo = str(profile.get("logo_path") or "")
+    command = ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-loglevel", "error"]
+    if backend == "intel":
+        command += ["-init_hw_device", "qsv=hw:/dev/dri/renderD128", "-filter_hw_device", "hw"]
+    elif backend == "amd":
+        command += ["-vaapi_device", "/dev/dri/renderD128"]
+    command += ["-i", str(source)]
+    if logo:
+        logo_path = Path(logo)
+        if not logo_path.is_file():
+            raise FileNotFoundError("Profil logosu denge sunucusuna alınamadı.")
+        command += ["-i", str(logo_path)]
+        position = profile.get("logo_position", "top_left")
+        margin = int(profile.get("logo_margin", 24))
+        x = {"top_left": str(margin), "bottom_left": str(margin), "top_right": "W-w-" + str(margin),
+             "bottom_right": "W-w-" + str(margin), "center": "(W-w)/2"}.get(position, str(margin))
+        y = {"top_left": str(margin), "top_right": str(margin), "bottom_left": "H-h-" + str(margin),
+             "bottom_right": "H-h-" + str(margin), "center": "(H-h)/2"}.get(position, str(margin))
+        ratio = max(5, min(50, int(profile.get("logo_width", 18)))) / 100
+        opacity = max(10, min(100, int(profile.get("logo_opacity", 85)))) / 100
+        graph = (
+            f"[0:v]{','.join(filters)}[base];"
+            f"[1:v]format=rgba,colorchannelmixer=aa={opacity:.2f}[logo0];"
+            f"[logo0][base]scale2ref=w=main_w*{ratio:.2f}:h=-1[logo][base2];"
+            f"[base2][logo]overlay=x={x}:y={y}:shortest=1"
+        )
+        graph += ",format=nv12,hwupload" if backend == "amd" else ",format=nv12" if backend == "intel" else ",format=yuv420p"
+        command += ["-filter_complex", graph + "[vout]", "-map", "[vout]", "-map", "0:a?"]
+    else:
+        command += ["-map", "0:v:0", "-map", "0:a?", "-vf", ",".join(filters)]
+
+    command += ["-c:v", encoder]
+    speed = profile.get("speed", "balanced")
+    quality = max(0, min(51, int(profile.get("quality", 23))))
+    if backend == "nvidia":
+        command += ["-preset", {"fast": "p2", "balanced": "p4", "quality": "p7"}.get(speed, "p4"),
+                    "-rc", "vbr", "-cq", str(quality)]
+        command += ["-b:v", f"{int(profile.get('video_kbps') or 0)}k" if int(profile.get("video_kbps") or 0) else "0"]
+    elif backend == "intel":
+        command += ["-preset", {"fast": "faster", "balanced": "medium", "quality": "slower"}.get(speed, "medium"),
+                    "-global_quality", str(quality)]
+        if int(profile.get("video_kbps") or 0):
+            command += ["-b:v", f"{int(profile['video_kbps'])}k"]
+    elif backend == "amd":
+        command += ["-qp", str(quality)]
+        if int(profile.get("video_kbps") or 0):
+            command += ["-b:v", f"{int(profile['video_kbps'])}k"]
+    else:
+        command += ["-preset", {"fast": "veryfast", "balanced": "medium", "quality": "slow"}.get(speed, "medium"),
+                    "-crf", str(quality)]
+        if int(profile.get("video_kbps") or 0):
+            command += ["-b:v", f"{int(profile['video_kbps'])}k"]
+
+    audio_codec = profile.get("audio_codec", "aac")
+    if audio_codec == "copy":
+        command += ["-c:a", "copy"]
+    else:
+        command += ["-c:a", audio_codec, "-b:a", f"{int(profile.get('audio_kbps', 160))}k"]
+    if profile.get("subtitle_mode") == "copy":
+        command += ["-map", "0:s?", "-c:s", "copy"]
+    else:
+        command += ["-sn"]
+    if profile.get("container", "mp4") == "mp4":
+        command += ["-movflags", "+faststart"]
+    command += ["-progress", "pipe:1", "-nostats", "-stats_period", "1",
+                "-f", profile.get("container", "mp4"), str(output)]
     return command
 
 
@@ -728,7 +839,24 @@ def process_transcode(job):
     job_dir.mkdir(parents=True, exist_ok=True)
     source_name = _safe_component(Path(job.get("source_path") or "source.mp4").name)
     source = job_dir / source_name
-    staged = job_dir / f"{job_id}.output.mp4"
+    try:
+        profile = json.loads(job.get("profile_json") or "{}")
+    except (TypeError, ValueError):
+        profile = {}
+    if not profile:
+        defaults = {"1080p-balanced": (1080, 5300, 160), "720p-balanced": (720, 3000, 128), "480p-balanced": (480, 1450, 96)}
+        height, video_kbps, audio_kbps = defaults.get(job.get("preset"), defaults["1080p-balanced"])
+        profile = {"name": job.get("preset", ""), "width": 1920, "height": height, "video_codec": "h264",
+                   "acceleration": "auto", "quality": 23, "video_kbps": video_kbps, "speed": "balanced",
+                   "audio_codec": "aac", "audio_kbps": audio_kbps, "container": "mp4", "fps": "source",
+                   "aspect": "fit", "deinterlace": 0, "subtitle_mode": "drop", "logo_path": ""}
+    output_extension = Path(job.get("output_path") or "result.mp4").suffix or ".mp4"
+    staged = job_dir / f"{job_id}.output{output_extension}"
+    if profile.get("logo_path"):
+        logo_suffix = Path(profile["logo_path"]).suffix.lower()
+        if logo_suffix not in {".png", ".jpg", ".jpeg", ".webp"}:
+            raise ValueError("Profil logo biçimi desteklenmiyor.")
+        profile["logo_path"] = str(_download_transcode_logo(job, job_dir / ("channel-logo" + logo_suffix)))
     process = None
     stop_event = threading.Event()
     monitor_state = {"cancelled": False}
@@ -737,7 +865,7 @@ def process_transcode(job):
     try:
         _download_transcode_input(job, source)
         process = subprocess.Popen(
-            _transcode_command(source, staged, job["preset"]),
+            _transcode_command(source, staged, profile),
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace", bufsize=1,
             start_new_session=True,
