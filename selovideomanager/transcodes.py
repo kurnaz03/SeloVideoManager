@@ -143,7 +143,9 @@ def _snapshot_for_preset(db, preset):
     ).fetchone()
     if not row:
         raise ValueError("Seçilen transcode profili bulunamadı.")
-    return _profile_from_row(row)
+    profile = _profile_from_row(row)
+    profile["profile_id"] = profile_id
+    return profile
 
 
 def _job_profile(row):
@@ -247,10 +249,10 @@ def _media_paths(relative_path):
     return root, source
 
 
-def _choose_server(db, acceleration='auto'):
+def _choose_server(db, acceleration='auto', min_agent_version=2):
     cutoff = (datetime.now(timezone.utc) - timedelta(seconds=45)).strftime("%Y-%m-%d %H:%M:%S")
     rows = db.execute(
-        """SELECT s.id, s.gpu_status, s.gpu_name, s.active_jobs,
+        """SELECT s.id, s.last_version, s.gpu_status, s.gpu_name, s.active_jobs,
                   (SELECT COUNT(*) FROM download_job d
                    WHERE d.worker_server_id=s.id AND d.status IN ('queued','downloading','paused')) +
                   (SELECT COUNT(*) FROM transcode_job t
@@ -261,6 +263,7 @@ def _choose_server(db, acceleration='auto'):
              AND s.last_seen_at>=?""",
         (cutoff,),
     ).fetchall()
+    rows = [row for row in rows if int(row["last_version"] or 0) >= min_agent_version]
     if acceleration in {"nvidia", "intel", "amd"}:
         vendor = {"nvidia": "nvidia", "intel": "intel", "amd": "amd"}[acceleration]
         rows = [row for row in rows
@@ -773,9 +776,10 @@ def create_job():
         flash(str(error), "error")
         return redirect(url_for("transcodes.index"))
 
-    server_id = _choose_server(db, profile.get("acceleration", "auto"))
+    min_agent_version = 3 if profile.get("profile_id") else 2
+    server_id = _choose_server(db, profile.get("acceleration", "auto"), min_agent_version)
     if profile.get("acceleration") in {"nvidia", "intel", "amd"} and not server_id:
-        flash("Seçilen GPU türüne uygun çevrimiçi denge sunucusu bulunamadı.", "error")
+        flash("Bu profil için uyumlu GPU'ya ve güncel denge ajanına sahip çevrimiçi sunucu bulunamadı.", "error")
         return redirect(url_for("transcodes.index"))
     cursor = db.execute(
         """INSERT INTO transcode_job
