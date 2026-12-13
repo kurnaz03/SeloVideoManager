@@ -511,12 +511,21 @@ def _select_encoder(profile):
     order = ["nvidia", "intel", "amd", "cpu"] if acceleration == "auto" else [acceleration]
     for backend in order:
         encoder = choices.get(backend)
+        if backend == "cpu" and codec == "av1":
+            encoder = next((name for name in ("libsvtav1", "libaom-av1") if name in encoders), None)
         if not encoder or encoder not in encoders:
             continue
         if backend == "nvidia":
             try:
                 subprocess.run(["nvidia-smi", "-L"], stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL, timeout=5, check=True)
+                if codec == "av1":
+                    names = subprocess.run(
+                        ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
+                        capture_output=True, text=True, timeout=5, check=True,
+                    ).stdout.lower()
+                    if not any(token in names for token in ("rtx 40", "rtx 50", "l40", "l4", "rtx pro 6000")):
+                        continue
             except (OSError, subprocess.SubprocessError):
                 continue
         if backend in {"intel", "amd"} and not Path("/dev/dri/renderD128").exists():
