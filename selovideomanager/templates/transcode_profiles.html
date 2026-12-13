@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Transcode profilleri · SeloVideoManager{% endblock %}
+{% block content %}
+<header class="page-intro"><div><h1>Transcode profilleri</h1><p>Profil ayarları ve aynı isimle otomatik açılan gizli Vod Channels kategorileri.</p></div><div><a class="button button-secondary" href="{{ url_for('transcodes.index') }}">Dönüştürmeye dön</a> <a class="button button-primary" href="{{ url_for('transcodes.profile_new') }}">Profil oluştur</a></div></header>
+<style>
+.profile-list{display:grid;gap:.9rem}.profile-row{display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;flex-wrap:wrap;padding:1rem;border:1px solid var(--border,#d9e1ea);border-radius:14px;background:var(--surface,#fff)}.profile-row h2{margin:0;font-size:1.05rem}.profile-meta{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.5rem;color:var(--muted,#667085);font-size:.85rem}.profile-pill{padding:.2rem .55rem;border-radius:999px;background:#eff8f5;color:#187a4b;font-weight:650}.profile-actions{display:flex;align-items:center;gap:.5rem}.profile-actions form{margin:0}.profile-empty{padding:1.4rem;border:1px dashed #cbd7e1;border-radius:14px;text-align:center;color:#63788a}
+</style>
+<section class="card">
+{% if profiles %}<div class="profile-list">{% for profile in profiles %}
+<article class="profile-row">
+  <div><h2>{{ profile.name }}</h2><div class="profile-meta"><span>{{ profile.settings.get('width',1920) }}×{{ profile.settings.get('height',1080) }}</span><span>{{ profile.settings.get('video_codec','h264')|upper }}</span><span>{{ {'auto':'Otomatik GPU','cpu':'CPU','nvidia':'NVIDIA NVENC','intel':'Intel QSV','amd':'AMD VAAPI'}.get(profile.settings.get('acceleration','auto')) }}</span><span>{{ profile.settings.get('container','mp4')|upper }}</span><span>Logo: {{ 'Var' if profile.logo_path else 'Yok' }}</span><span class="profile-pill">Gizli kategori: {{ profile.name }}</span></div></div>
+  <div class="profile-actions"><a class="button button-secondary" href="{{ url_for('transcodes.profile_edit',profile_id=profile.id) }}">Düzenle</a><form method="post" action="{{ url_for('transcodes.profile_delete',profile_id=profile.id) }}" onsubmit="return confirm('Profil silinsin mi? Gizli kategori gelecekteki Vod Channels için korunur.')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-danger" type="submit">Sil</button></form></div>
+</article>{% endfor %}</div>{% else %}<div class="profile-empty">Henüz transcode profili yok. Bir profil oluşturduğunda aynı adlı gizli kategori de otomatik hazırlanır.</div>{% endif %}
+</section>
+{% endblock %}
