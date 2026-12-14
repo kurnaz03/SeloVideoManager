@@ -20,35 +20,97 @@
 </section>
 {% endif %}
 {% if profile %}
-<form class="card vod-form" method="post">
+<form class="card vod-form" method="post" id="vod-channel-form">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="profile_id" value="{{ profile.id }}">
-  <div class="form-grid">
-    <label>Kanal adı<input type="text" name="name" maxlength="100" required value="{{ channel.name if channel else '' }}" placeholder="Ör. CineTime 1 HD"></label>
-    {% if mode == 'edit' %}<div><label>Transcode profili</label><p class="locked-profile">{{ profile.name }} · profil düzenlenemez</p></div>{% endif %}
+  <label class="channel-name">Kanal adı<input type="text" name="name" maxlength="100" required value="{{ channel.name if channel else '' }}" placeholder="Ör. CineTime 1 HD"></label>
+  <div class="vod-builder" id="vod-video-builder">
+    <section class="vod-panel">
+      <div class="vod-panel-heading"><div><h2>Videolar</h2><p>{{ profile.name }} profilinde dönüştürülen videolar</p></div><span class="vod-count">{{ videos|length }}</span></div>
+      <div class="vod-video-list" id="vod-source-list">
+        {% for video in videos %}
+        <div class="vod-video-row" data-id="{{ video.id }}">
+          <div class="vod-video-title"><strong>{{ video.title }}</strong><small>{{ video.width or '—' }} × {{ video.height or '—' }} · {{ video.container|upper }} · {{ ((video.duration_seconds or 0)|int // 60) }} dk · {{ (video.file_size or 0)|filesizeformat }}</small></div>
+          <div class="vod-video-actions">
+            <button type="button" class="button button-secondary" data-action="add">Ekle →</button>
+            <div class="playlist-controls" hidden><button type="button" class="button button-secondary" data-action="up" aria-label="Yukarı taşı">↑</button><button type="button" class="button button-secondary" data-action="down" aria-label="Aşağı taşı">↓</button><button type="button" class="button button-secondary" data-action="remove">Çıkar</button></div>
+          </div>
+        </div>
+        {% else %}
+        <div class="empty-state"><strong>Bu profilde video yok</strong><p>Önce bu profil ile en az bir videoyu dönüştürün.</p></div>
+        {% endfor %}
+      </div>
+    </section>
+    <section class="vod-panel">
+      <div class="vod-panel-heading"><div><h2>Playlist</h2><p>Yayın sırası · 7/24 döngü</p></div><span class="vod-count" id="playlist-count">0</span></div>
+      <div class="vod-video-list playlist-list" id="vod-playlist-list">
+        <div class="empty-state" id="playlist-empty"><strong>Playlist boş</strong><p>Soldan video ekleyerek yayın listesini oluştur.</p></div>
+      </div>
+      <div class="playlist-hint">Yukarı ve aşağı oklarıyla yayın sırasını belirleyebilirsin.</div>
+    </section>
   </div>
-  <div class="section-heading video-heading"><div><h2>Yayın listesi</h2><p>İşaretli videolar seçtiğiniz sırayla döngüye alınır.</p></div><div><button type="button" class="button button-secondary" id="select-all-videos">Tümünü seç</button> <button type="button" class="button button-secondary" id="clear-videos">Temizle</button></div></div>
-  {% if videos %}
-  <div class="vod-video-list">
-    {% for video in videos %}
-    <label class="vod-video-row">
-      <input type="checkbox" name="video_ids" value="{{ video.id }}" {% if video.id in selected_ids or (mode == 'new' and not selected_ids) %}checked{% endif %}>
-      <span class="vod-video-title"><strong>{{ video.title }}</strong><small>{{ video.width or '—' }} × {{ video.height or '—' }} · {{ video.container|upper }} · {{ ((video.duration_seconds or 0)|int // 60) }} dk</small></span>
-      <span class="vod-video-size">{{ (video.file_size or 0)|filesizeformat }}</span>
-    </label>
-    {% endfor %}
-  </div>
-  {% else %}
-  <div class="empty-state"><strong>Bu profilde yayınlanabilir video yok</strong><p>Önce bu transcode profiliyle en az bir videoyu dönüştürün.</p><a class="button button-secondary" href="{{ url_for('transcodes.profile_list') }}">Transcode profillerine git</a></div>
-  {% endif %}
-  <div class="form-actions"><a class="button button-secondary" href="{{ url_for('vod_channels.index') }}">İptal</a><button class="button button-primary" type="submit" {% if not videos %}disabled{% endif %}>{{ 'Kanalı oluştur' if mode == 'new' else 'Kanalı kaydet' }}</button></div>
+  <div class="form-actions"><a class="button button-secondary" href="{{ url_for('vod_channels.index') }}">İptal</a><button class="button button-primary" type="submit" id="save-channel" {% if not videos %}disabled{% endif %}>{{ 'Kanalı oluştur' if mode == 'new' else 'Kanalı kaydet' }}</button></div>
 </form>
 {% endif %}
 <style>
-.profile-picker,.vod-form{margin-bottom:16px}.profile-picker label,.form-grid label{display:grid;gap:7px;font-weight:650}.profile-picker-row{display:flex;gap:9px;margin-top:8px;max-width:680px}.profile-picker-row select{flex:1}.form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-bottom:25px}.locked-profile{margin:.5rem 0;color:var(--muted,#667085)}.video-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.video-heading h2{margin:0}.video-heading p{margin:4px 0 0;color:var(--muted,#667085)}.vod-video-list{display:grid;gap:8px}.vod-video-row{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--border,#d9e1ea);border-radius:12px;cursor:pointer}.vod-video-row input{width:18px;height:18px;flex:none}.vod-video-title{display:grid;gap:3px;flex:1;min-width:0}.vod-video-title strong{overflow-wrap:anywhere}.vod-video-title small,.vod-video-size{color:var(--muted,#667085);font-size:.83rem}.form-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}.form-actions .button:disabled{opacity:.5}.empty-state{text-align:center;padding:25px 10px}.empty-state p{color:var(--muted,#667085)}@media(max-width:600px){.profile-picker-row{flex-direction:column}.vod-video-size{display:none}}
+.profile-picker,.vod-form{margin-bottom:16px}.profile-picker label,.channel-name{display:grid;gap:7px;font-weight:650}.profile-picker-row{display:flex;gap:9px;margin-top:8px;max-width:680px}.profile-picker-row select{flex:1}.channel-name{max-width:680px;margin-bottom:20px}.vod-builder{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}.vod-panel{min-width:0;border:1px solid var(--border,#d9e1ea);border-radius:14px;padding:14px;background:var(--surface,#fff)}.vod-panel-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}.vod-panel-heading h2{margin:0;font-size:1.04rem}.vod-panel-heading p{margin:4px 0 0;color:var(--muted,#667085);font-size:.84rem}.vod-count{min-width:28px;height:28px;padding:0 7px;display:grid;place-items:center;border-radius:999px;background:#e8f7f0;color:#15804a;font-weight:750}.vod-video-list{display:grid;gap:8px;max-height:520px;overflow:auto;align-content:start}.vod-video-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px;border:1px solid var(--border,#d9e1ea);border-radius:11px;background:var(--surface,#fff)}.vod-video-title{display:grid;gap:4px;min-width:0}.vod-video-title strong{overflow-wrap:anywhere}.vod-video-title small{color:var(--muted,#667085);font-size:.79rem}.vod-video-actions,.playlist-controls{display:flex;align-items:center;gap:5px;flex:none}.playlist-controls[hidden]{display:none}.playlist-list:empty{min-height:120px}.playlist-hint{margin-top:11px;color:var(--muted,#667085);font-size:.8rem}.empty-state{text-align:center;padding:25px 10px;color:var(--muted,#667085)}.empty-state strong{color:var(--text,#101828)}.empty-state p{margin:.4rem 0 0}.form-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}.form-actions .button:disabled{opacity:.5}@media(max-width:850px){.vod-builder{grid-template-columns:1fr}}@media(max-width:540px){.profile-picker-row{flex-direction:column}.vod-video-row{align-items:flex-start;flex-direction:column}.vod-video-actions{width:100%;justify-content:flex-end}}
 </style>
 <script>
-document.getElementById("select-all-videos")?.addEventListener("click",()=>document.querySelectorAll('input[name="video_ids"]').forEach(item=>item.checked=true));
-document.getElementById("clear-videos")?.addEventListener("click",()=>document.querySelectorAll('input[name="video_ids"]').forEach(item=>item.checked=false));
+(() => {
+  const builder = document.getElementById("vod-video-builder");
+  if (!builder) return;
+  const source = document.getElementById("vod-source-list");
+  const playlist = document.getElementById("vod-playlist-list");
+  const empty = document.getElementById("playlist-empty");
+  const count = document.getElementById("playlist-count");
+  const save = document.getElementById("save-channel");
+  const initialPlaylist = {{ playlist_ids|tojson }};
+  function sync() {
+    const rows = [...playlist.querySelectorAll(".vod-video-row")];
+    count.textContent = String(rows.length);
+    empty.hidden = rows.length > 0;
+    rows.forEach((row, index) => {
+      row.querySelector('[data-action="up"]').disabled = index === 0;
+      row.querySelector('[data-action="down"]').disabled = index === rows.length - 1;
+    });
+    if (save) save.disabled = rows.length === 0;
+  }
+  function add(row) {
+    if (row.parentElement === playlist) return;
+    row.querySelector('[data-action="add"]').hidden = true;
+    row.querySelector(".playlist-controls").hidden = false;
+    const input = document.createElement("input");
+    input.type = "hidden";
+    input.name = "video_ids";
+    input.value = row.dataset.id;
+    row.appendChild(input);
+    playlist.appendChild(row);
+    sync();
+  }
+  function remove(row) {
+    row.querySelector('input[name="video_ids"]')?.remove();
+    row.querySelector('[data-action="add"]').hidden = false;
+    row.querySelector(".playlist-controls").hidden = true;
+    source.appendChild(row);
+    sync();
+  }
+  builder.addEventListener("click", event => {
+    const button = event.target.closest("button[data-action]");
+    if (!button) return;
+    const row = button.closest(".vod-video-row");
+    if (!row) return;
+    const action = button.dataset.action;
+    if (action === "add") add(row);
+    if (action === "remove") remove(row);
+    if (action === "up" && row.previousElementSibling?.classList.contains("vod-video-row")) playlist.insertBefore(row,row.previousElementSibling);
+    if (action === "down" && row.nextElementSibling?.classList.contains("vod-video-row")) playlist.insertBefore(row.nextElementSibling,row);
+    sync();
+  });
+  for (const id of initialPlaylist) {
+    const row = source.querySelector('[data-id="' + String(id) + '"]');
+    if (row) add(row);
+  }
+  sync();
+})();
 </script>
 {% endblock %}
