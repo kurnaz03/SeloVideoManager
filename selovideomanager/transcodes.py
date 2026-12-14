@@ -978,8 +978,11 @@ def create_draft():
     profile["overlay_title_enabled"] = title_enabled
     profile["overlay_title_text"] = display_title if title_enabled else ""
     profile["overlay_title_position"] = title_position
+    requested_server = request.form.get("server_choice", "").strip()
+    if not requested_server or requested_server == "auto":
+        return jsonify(ok=False, error="Lütfen dönüştürme sunucusunu manuel seçin."), 400
     try:
-        server_choice, server_id = _select_server(db, request.form.get("server_choice", "auto"), profile)
+        server_choice, server_id = _select_server(db, requested_server, profile)
     except ValueError as error:
         return jsonify(ok=False, error=str(error)), 400
     profile["server_choice"] = server_choice
