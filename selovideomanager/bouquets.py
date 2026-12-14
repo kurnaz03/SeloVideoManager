@@ -238,6 +238,7 @@ def edit(bouquet_id):
             raise ValueError("Açıklama en fazla 500 karakter olabilir.")
         movie_ids = _validate_categories(db, "movie_category_ids", "movie_category")
         series_ids = _validate_categories(db, "series_category_ids", "series_category")
+        live_ids = _validate_categories(db, "live_category_ids", "live_channel_category")
         changed = db.execute(
             "UPDATE bouquet SET name = ?, description = ? WHERE id = ?",
             (name, description, bouquet_id),
