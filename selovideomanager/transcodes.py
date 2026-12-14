@@ -811,7 +811,7 @@ def index():
     jobs = [item for item in all_jobs if item["status"] != "draft"][:40]
     return render_template(
         "transcodes.html", movie_categories=movie_categories, series_categories=series_categories,
-        profiles=profiles, draft_queue=draft_queue, jobs=jobs,
+        profiles=profiles, draft_queue=draft_queue, jobs=jobs, overlay_positions=OVERLAY_POSITIONS,
     )
 
 
