@@ -143,7 +143,9 @@
             <td>{{ server.last_seen_at or 'Henüz alınmadı' }}</td>
             <td>
               <div class="balance-actions">
-                {% if server.install_status == 'updating' %}
+                {% if server.install_status == 'updating' and not server.install_log %}
+                  <form method="post" action="{{ url_for('balance.server_agent_update', server_id=server.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="balance-action" type="submit">Ajan güncellemesini yeniden dene</button></form>
+                {% elif server.install_status == 'updating' %}
                   <form method="post" action="{{ url_for('balance.server_check', server_id=server.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="balance-action" type="submit">Durumu yenile</button></form>
                 {% elif not server.agent_token_hash and server.install_status == 'failed' and server.ssh_host %}
                   <form method="post" action="{{ url_for('balance.server_retry', server_id=server.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label class="field">SSH parolasını tekrar gir<input name="ssh_password" type="password" autocomplete="new-password" required></label><button class="balance-submit" type="submit">Kurulumu yeniden dene</button></form>
