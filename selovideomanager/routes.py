@@ -508,7 +508,7 @@ def _latest_release():
 
 def _release_history(limit=20):
     request = Request(
-        f"https://api.github.com/repos/{OWNER_REPO}/releases?per_page={int(limit)}",
+        f"{GITHUB_LATEST_RELEASE.removesuffix('/latest')}?per_page={int(limit)}",
         headers={"Accept": "application/vnd.github+json", "User-Agent": "SeloVideoManager-Updater"},
     )
     try:
