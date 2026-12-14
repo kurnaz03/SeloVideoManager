@@ -43,6 +43,8 @@ OVERLAY_POSITIONS = {
 
 _worker_lock = threading.Lock()
 _worker_running = False
+_active_local_processes = {}
+_active_local_processes_lock = threading.Lock()
 
 
 def init_db(app):
@@ -1392,6 +1394,8 @@ def _local_process(app, row):
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, bufsize=1,
         )
+        with _active_local_processes_lock:
+            _active_local_processes[job_id] = process
         progress_value = None
         last_update = 0.0
         for line in iter(process.stdout.readline, ""):
@@ -1406,8 +1410,9 @@ def _local_process(app, row):
             control = db.execute(
                 "SELECT cancel_requested FROM transcode_job WHERE id=?", (job_id,)
             ).fetchone()
-            if control and control["cancel_requested"]:
-                process.terminate()
+            if not control or control["cancel_requested"]:
+                if process.poll() is None:
+                    process.terminate()
                 process.wait(timeout=10)
                 db.execute(
                     """UPDATE transcode_job SET status='cancelled', error='Kullanıcı tarafından iptal edildi.',
@@ -1433,6 +1438,8 @@ def _local_process(app, row):
         )
         db.commit()
     finally:
+        with _active_local_processes_lock:
+            _active_local_processes.pop(job_id, None)
         Path(str(staged) + ".title.txt").unlink(missing_ok=True)
 
 
@@ -1494,7 +1501,7 @@ def ensure_worker(app):
 @login_required
 def jobs_status():
     rows = get_db().execute(
-        """SELECT id, status, progress, error, error_report, updated_at
+        """SELECT id, status, progress, error, error_report, updated_at, cancel_requested
            FROM transcode_job WHERE status!='draft' ORDER BY id DESC LIMIT 100"""
     ).fetchall()
     return jsonify(jobs=[dict(row) for row in rows])
@@ -1547,13 +1554,34 @@ def stop_job(job_id):
 @login_required
 def delete_job(job_id):
     db = get_db()
-    changed = db.execute(
-        "DELETE FROM transcode_job WHERE id=? AND status IN ('completed','failed','cancelled')", (job_id,)
-    ).rowcount
+    row = db.execute(
+        "SELECT status, cancel_requested, worker_server_id FROM transcode_job WHERE id=?", (job_id,)
+    ).fetchone()
+    if not row:
+        return jsonify(ok=False, error="Dönüştürme işi bulunamadı."), 404
+    terminal = row["status"] in {"completed", "failed", "cancelled"}
+    force_local_cancel = (
+        row["status"] == "processing" and row["cancel_requested"] and row["worker_server_id"] is None
+    )
+    if force_local_cancel:
+        with _active_local_processes_lock:
+            process = _active_local_processes.get(job_id)
+        if process and process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+        db.execute(
+            "UPDATE transcode_job SET status='cancelled', error='Kullanıcı tarafından zorla temizlendi.', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='processing' AND cancel_requested=1",
+            (job_id,),
+        )
+    if not terminal and not force_local_cancel:
+        return jsonify(ok=False, error="Aktif işi önce durdurun. Yalnızca durdurma isteği alınmış ana sunucu işi zorla temizlenebilir."), 409
+    changed = db.execute("DELETE FROM transcode_job WHERE id=?", (job_id,)).rowcount
     db.commit()
-    if not changed:
-        return jsonify(ok=False, error="Yalnızca bitmiş, hatalı veya durdurulmuş iş kayıtları silinebilir."), 409
-    return jsonify(ok=True)
+    return jsonify(ok=True) if changed else (jsonify(ok=False, error="İş kaydı temizlenemedi."), 409)
 
 
 @bp.post("/jobs/history/clear")
