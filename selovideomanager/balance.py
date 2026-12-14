@@ -152,6 +152,102 @@ def _provision_agent(app, server_id, host, port, username, password, enrollment_
             password = ""
             enrollment_token = ""
 
+def _update_agent_remote(app, server_id, password):
+    client = None
+    sftp = None
+    remote_script = None
+    with app.app_context():
+        db = get_db()
+        server = db.execute(
+            "SELECT name, ssh_host, ssh_port, ssh_username, ssh_fingerprint FROM balance_server WHERE id=?",
+            (server_id,),
+        ).fetchone()
+        if not server:
+            password = ""
+            return
+        try:
+            import paramiko
+
+            _install_log(db, server_id, "Ajan güncellemesi için SSH bağlantısı kuruluyor.", "connecting", "")
+            client = paramiko.SSHClient()
+            client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+            client.connect(
+                hostname=server["ssh_host"],
+                port=server["ssh_port"],
+                username=server["ssh_username"],
+                password=password,
+                timeout=20,
+                banner_timeout=20,
+                auth_timeout=20,
+                allow_agent=False,
+                look_for_keys=False,
+            )
+            remote_key = client.get_transport().get_remote_server_key()
+            fingerprint = "SHA256:" + base64.b64encode(
+                hashlib.sha256(remote_key.asbytes()).digest()
+            ).decode("ascii").rstrip("=")
+            if not server["ssh_fingerprint"] or server["ssh_fingerprint"] != fingerprint:
+                raise RuntimeError("SSH sunucu parmak izi uyuşmuyor; ajan güncellemesi güvenlik nedeniyle durduruldu.")
+
+            local_script = Path(__file__).resolve().parent / "deploy" / "update_balance_agent.sh"
+            script_text = local_script.read_text(encoding="utf-8")
+            remote_script = f"/tmp/selovideomanager-agent-update-{server_id}-{secrets.token_hex(6)}.sh"
+            sftp = client.open_sftp()
+            with sftp.file(remote_script, "w") as remote_file:
+                remote_file.write(script_text)
+            sftp.chmod(remote_script, 0o700)
+
+            release_tag = "v" + str(app.config.get("APP_VERSION", "1.0.0"))
+            username = server["ssh_username"]
+            command = (
+                ("bash " if username == "root" else "sudo -S -p '' bash ")
+                + shlex.quote(remote_script)
+                + " "
+                + shlex.quote(release_tag)
+            )
+            _install_log(db, server_id, f"Resmî {release_tag} ajan güncellemesi başlatılıyor.", "updating")
+            stdin, stdout, stderr = client.exec_command(command, get_pty=username != "root")
+            if username != "root":
+                stdin.write(password + "\n")
+                stdin.flush()
+            stdin.channel.shutdown_write()
+
+            log_buffer = []
+            for line in iter(stdout.readline, ""):
+                clean = line.rstrip().replace(password, "[gizli]")
+                if clean:
+                    log_buffer.append(clean)
+                if len(log_buffer) >= 20:
+                    _install_log(db, server_id, "\n".join(log_buffer), "updating")
+                    log_buffer.clear()
+            if log_buffer:
+                _install_log(db, server_id, "\n".join(log_buffer), "updating")
+            exit_code = stdout.channel.recv_exit_status()
+            if exit_code:
+                detail = stderr.read().decode("utf-8", "replace").replace(password, "[gizli]").strip()
+                raise RuntimeError(detail[:900] or f"Uzak ajan güncellemesi başarısız oldu (çıkış kodu {exit_code}).")
+
+            _install_log(
+                db, server_id,
+                f"{release_tag} ajan dosyası kuruldu; yeni çevrimiçi sinyal bekleniyor.",
+                "waiting_agent", "",
+            )
+        except Exception as error:
+            message = str(error).replace(password, "[gizli]")[:1000]
+            current_app.logger.exception("Balance server agent update failed for server %s.", server_id)
+            _install_log(db, server_id, "Ajan güncellemesi tamamlanamadı: " + message, "failed", message)
+        finally:
+            if sftp is not None and remote_script:
+                try:
+                    sftp.remove(remote_script)
+                except OSError:
+                    pass
+                sftp.close()
+            if client is not None:
+                client.close()
+            password = ""
+
+
 def _token_hash(value):
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
@@ -352,7 +448,7 @@ def server_agent_update(server_id):
     db = get_db()
     row = db.execute(
         """SELECT id, name, ssh_host, ssh_port, ssh_username, ssh_fingerprint,
-                  agent_token_hash, install_status, active_jobs
+                  agent_token_hash, install_status, install_log, active_jobs
            FROM balance_server WHERE id=?""",
         (server_id,),
     ).fetchone()
@@ -366,8 +462,11 @@ def server_agent_update(server_id):
         flash("Sunucuda aktif iş var. İş tamamlandıktan sonra ajanı güncelleyin.", "error")
         return redirect(url_for("main.servers", _anchor="balance-servers"))
     if row["install_status"] in {"queued", "connecting", "installing", "updating"}:
-        flash("Sunucu kurulumu veya ajan güncellemesi zaten sürüyor.", "info")
-        return redirect(url_for("main.servers", _anchor="balance-servers"))
+        # A previous release could leave an empty-log update stuck before its worker started.
+        orphaned_update = row["install_status"] == "updating" and not str(row["install_log"] or "").strip()
+        if not orphaned_update:
+            flash("Sunucu kurulumu veya ajan güncellemesi zaten sürüyor.", "info")
+            return redirect(url_for("main.servers", _anchor="balance-servers"))
 
     password = request.form.get("ssh_password", "")
     if not password:
@@ -383,7 +482,7 @@ def server_agent_update(server_id):
 
     db.execute(
         """UPDATE balance_server SET install_status='updating',
-           install_log='', last_error='' WHERE id=?""",
+           install_log='Ajan güncellemesi panelden başlatıldı.', last_error='' WHERE id=?""",
         (server_id,),
     )
     db.commit()
