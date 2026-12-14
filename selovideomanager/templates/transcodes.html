@@ -421,7 +421,7 @@
     draftList.append(card);
     refreshQueueState();
   }
-  profileSelect.addEventListener("change", () => {
+  profileSelect.addEventListener("change", async () => {
     const currentSelection = {
       kind: kindSelect.value,
       category: categorySelect.value,
@@ -430,8 +430,12 @@
     syncServerOptions();
     kindSelect.value = currentSelection.kind;
     categorySelect.value = currentSelection.category;
-    mediaSelect.value = currentSelection.media;
-    refreshBuilderState();
+    if (currentSelection.kind && currentSelection.category) {
+      await loadMediaOptions(currentSelection.media);
+    } else {
+      mediaSelect.value = currentSelection.media;
+      refreshBuilderState();
+    }
   });
   serverSelect.addEventListener("change", refreshBuilderState);
   syncServerOptions();
@@ -453,7 +457,7 @@
       categorySelect.add(new Option(category.name, category.id));
     }
   });
-  categorySelect.addEventListener("change", async () => {
+  const loadMediaOptions = async (preferredMedia = "") => {
     mediaSelect.disabled = true;
     addButton.disabled = true;
     mediaSelect.innerHTML = '<option value="">İçerikler yükleniyor…</option>';
@@ -465,6 +469,7 @@
       const url = new URL(mediaUrl, window.location.origin);
       url.searchParams.set("kind", kindSelect.value);
       url.searchParams.set("category_id", categorySelect.value);
+      url.searchParams.set("preset", profileSelect.value);
       const response = await fetch(url);
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "İçerikler alınamadı.");
@@ -475,14 +480,25 @@
         if (item.width && item.height) label += " · " + item.width + "×" + item.height;
         mediaSelect.add(new Option(label, item.id));
       }
+      const stillAvailable = data.items.some(item => String(item.id) === String(preferredMedia));
+      mediaSelect.value = stillAvailable ? String(preferredMedia) : "";
       mediaSelect.disabled = false;
-      if (!data.items.length) mediaSelect.innerHTML = '<option value="">Bu kategoride transcode edilecek içerik yok</option>';
+      if (!data.items.length) {
+        const message = data.profile_hidden_count
+          ? "Bu profilde zaten dönüştürülmüş videolar var"
+          : "Bu kategoride transcode edilecek içerik yok";
+        mediaSelect.innerHTML = "";
+        mediaSelect.add(new Option(message, ""));
+      }
+      refreshBuilderState();
     } catch (error) {
       mediaSelect.innerHTML = '<option value="">İçerik listesi yüklenemedi</option>';
       errorBox.hidden = false;
       errorBox.textContent = error.message;
+      refreshBuilderState();
     }
-  });
+  };
+  categorySelect.addEventListener("change", () => loadMediaOptions());
   mediaSelect.addEventListener("change", () => {
     refreshBuilderState();
     errorBox.hidden = true;
