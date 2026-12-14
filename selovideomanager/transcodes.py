@@ -935,7 +935,7 @@ def create_draft():
         "id": job_id, "movie_id": media["id"], "title": display_title,
         "profile": profile.get("name") or PROFILES.get(preset, {}).get("label", preset),
         "preview_url": url_for("transcodes.media_preview", movie_id=media["id"]),
-        "overlay_title": title_enabled, "overlay_position": title_position,
+        "overlay_title_enabled": title_enabled, "overlay_position": title_position,
         "server": "Denge sunucusu" if server_id else "Ana sunucu",
     })
 
