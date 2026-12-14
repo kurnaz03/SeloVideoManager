@@ -15,7 +15,23 @@
 .transcode-status[data-status="completed"]{border-color:#b9e8d0;background:#effaf4;color:#138452}.transcode-status[data-status="failed"]{border-color:#f4c7c7;background:#fff3f2;color:#b42318}.transcode-status[data-status="cancelled"]{border-color:#e4e9ef;background:#f8fafc;color:#667085}
 .transcode-progress{display:grid;grid-template-columns:1fr auto;gap:.3rem .6rem;align-items:center}.transcode-progress progress{grid-column:1/-1;width:100%;height:.65rem;accent-color:#13aab8}
 .transcode-progress small,.transcode-backup{color:var(--muted,#667085);font-size:.8rem}.transcode-backup{overflow-wrap:anywhere}
-.transcode-preview{width:min(100%,360px);aspect-ratio:16/9;background:#101828;border-radius:10px;display:block}.queue-empty{padding:1rem;border:1px dashed var(--border,#d9e1ea);border-radius:12px;color:var(--muted,#667085);text-align:center}
+.transcode-preview-wrap{position:relative;width:min(100%,360px);aspect-ratio:16/9;overflow:hidden;border-radius:10px;background:#101828;container-type:inline-size}
+.transcode-preview{width:100%;height:100%;aspect-ratio:16/9;object-fit:contain;background:#101828;border-radius:10px;display:block}
+.preview-logo,.preview-title{position:absolute;z-index:2;pointer-events:none}
+.preview-logo{object-fit:contain;max-height:58%}
+.preview-logo.logo-top_left{top:var(--preview-margin);left:var(--preview-margin)}
+.preview-logo.logo-top_right{top:var(--preview-margin);right:var(--preview-margin)}
+.preview-logo.logo-bottom_left{bottom:var(--preview-margin);left:var(--preview-margin)}
+.preview-logo.logo-bottom_right{bottom:var(--preview-margin);right:var(--preview-margin)}
+.preview-logo.logo-center{top:50%;left:50%;transform:translate(-50%,-50%)}
+.preview-title{max-width:84%;padding:.28em .45em;border-radius:5px;background:rgba(0,0,0,.65);color:#fff;font-size:clamp(10px,4cqw,15px);font-weight:650;line-height:1.25;overflow-wrap:anywhere;text-align:center}
+.preview-title.pos-top_left{top:2.2%;left:2.2%}.preview-title.pos-top_center{top:2.2%;left:50%;transform:translateX(-50%)}
+.preview-title.pos-top_right{top:2.2%;right:2.2%}.preview-title.pos-middle_left{top:50%;left:2.2%;transform:translateY(-50%)}
+.preview-title.pos-center{top:50%;left:50%;transform:translate(-50%,-50%)}
+.preview-title.pos-middle_right{top:50%;right:2.2%;transform:translateY(-50%)}
+.preview-title.pos-bottom_left{bottom:2.2%;left:2.2%}.preview-title.pos-bottom_center{bottom:2.2%;left:50%;transform:translateX(-50%)}
+.preview-title.pos-bottom_right{bottom:2.2%;right:2.2%}
+.queue-empty{padding:1rem;border:1px dashed var(--border,#d9e1ea);border-radius:12px;color:var(--muted,#667085);text-align:center}
 .queue-count{display:inline-flex;align-items:center;justify-content:center;min-width:1.55rem;height:1.55rem;padding:0 .35rem;border-radius:99px;background:#eaf8fa;color:#087e8b;font-weight:700;margin-left:.35rem}
 .queue-actions{display:flex;gap:.5rem;flex-wrap:wrap}.history-section{margin-top:1rem}
 @media(max-width:850px){.transcode-layout{grid-template-columns:1fr}}
@@ -55,8 +71,16 @@
       {% for item in draft_queue %}
       <article class="transcode-row" data-draft-id="{{ item.id }}">
         <div class="transcode-row-top"><div><div class="transcode-row-title">{{ item.media_title }}</div><div class="transcode-row-meta">{{ item.profile_label }} · {{ item.worker_name or 'Sunucu onayda seçilecek' }} · {% if item.profile_settings.get('overlay_title_enabled') %}Başlık: {{ overlay_positions.get(item.profile_settings.get('overlay_title_position'), 'Sağ alt') }}{% else %}Başlık yazısı kapalı{% endif %}</div></div><span class="transcode-status" data-status="draft">Onay bekliyor</span></div>
-        <video class="transcode-preview" controls preload="metadata" src="{{ url_for('transcodes.media_preview', movie_id=item.movie_id) }}"></video>
-        <small class="muted">Önizleme en fazla 10 saniye oynatılır.</small>
+        <div class="transcode-preview-wrap">
+          <video class="transcode-preview" controls preload="metadata" src="{{ url_for('transcodes.media_preview', movie_id=item.movie_id) }}"></video>
+          {% if item.profile_settings.get('logo_path') and item.profile_settings.get('profile_id') %}
+          <img class="preview-logo logo-{{ item.profile_settings.get('logo_position', 'top_left') }}" src="{{ url_for('transcodes.profile_logo', profile_id=item.profile_settings.get('profile_id')) }}" alt="" style="--preview-margin:{{ ((item.profile_settings.get('logo_margin',24) / item.profile_settings.get('width',1920)) * 100)|round(2) }}%;width:{{ item.profile_settings.get('logo_width',18) }}%;opacity:{{ item.profile_settings.get('logo_opacity',85) / 100 }}">
+          {% endif %}
+          {% if item.profile_settings.get('overlay_title_enabled') and item.profile_settings.get('overlay_title_text') %}
+          <span class="preview-title pos-{{ item.profile_settings.get('overlay_title_position','bottom_right') }}">{{ item.profile_settings.get('overlay_title_text') }}</span>
+          {% endif %}
+        </div>
+        <small class="muted">10 saniyelik önizlemede profil logosu ve başlık gösterilir; işlem onaylanınca videoya da uygulanır.</small>
         <div class="queue-actions"><button class="button button-secondary remove-draft" type="button" data-id="{{ item.id }}">Kuyruktan çıkar</button></div>
       </article>
       {% endfor %}
@@ -140,15 +164,35 @@
     status.dataset.status = "draft";
     status.textContent = "Onay bekliyor";
     top.append(text, status);
+    const preview = document.createElement("div");
+    preview.className = "transcode-preview-wrap";
     const video = document.createElement("video");
     video.className = "transcode-preview";
     video.controls = true;
     video.preload = "metadata";
     video.src = draft.preview_url;
     bindTenSecondPreview(video);
+    preview.append(video);
+    if (draft.logo_url) {
+      const logo = document.createElement("img");
+      logo.className = "preview-logo logo-" + (draft.logo_position || "top_left");
+      logo.src = draft.logo_url;
+      logo.alt = "";
+      const outputWidth = Math.max(1, Number(draft.output_width) || 1920);
+      logo.style.setProperty("--preview-margin", ((Number(draft.logo_margin) || 0) / outputWidth * 100) + "%");
+      logo.style.width = (Number(draft.logo_width) || 18) + "%";
+      logo.style.opacity = String((Number(draft.logo_opacity) || 85) / 100);
+      preview.append(logo);
+    }
+    if (draft.overlay_title_enabled && draft.overlay_title_text) {
+      const titleOverlay = document.createElement("span");
+      titleOverlay.className = "preview-title pos-" + (draft.overlay_position || "bottom_right");
+      titleOverlay.textContent = draft.overlay_title_text;
+      preview.append(titleOverlay);
+    }
     const note = document.createElement("small");
     note.className = "muted";
-    note.textContent = "Önizleme en fazla 10 saniye oynatılır.";
+    note.textContent = "10 saniyelik önizlemede profil logosu ve başlık gösterilir; işlem onaylanınca videoya da uygulanır.";
     const actions = document.createElement("div");
     actions.className = "queue-actions";
     const remove = document.createElement("button");
@@ -157,7 +201,7 @@
     remove.dataset.id = String(draft.id);
     remove.textContent = "Kuyruktan çıkar";
     actions.append(remove);
-    card.append(top, video, note, actions);
+    card.append(top, preview, note, actions);
     draftList.append(card);
     refreshQueueState();
   }
