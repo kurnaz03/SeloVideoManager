@@ -379,5 +379,24 @@
   refreshQueueState();
 })();
 </script>
-{% if jobs|selectattr('status','in',['queued','processing'])|list %}<meta http-equiv="refresh" content="12">{% endif %}
+{% if jobs|selectattr('status','in',['queued','processing'])|list %}
+<script>
+(() => {
+  const builder = document.getElementById("transcode-builder");
+  let formInteracted = false;
+  const pauseRefresh = () => { formInteracted = true; };
+  if (builder) {
+    builder.addEventListener("focusin", pauseRefresh, {once:true});
+    builder.addEventListener("input", pauseRefresh, {once:true});
+    builder.addEventListener("change", pauseRefresh, {once:true});
+  }
+  window.setInterval(() => {
+    const formFocused = builder && builder.contains(document.activeElement);
+    if (!formInteracted && !formFocused && document.visibilityState === "visible") {
+      window.location.reload();
+    }
+  }, 12000);
+})();
+</script>
+{% endif %}
 {% endblock %}
