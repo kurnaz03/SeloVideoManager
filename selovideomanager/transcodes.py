@@ -801,8 +801,17 @@ def _finalize_output(app, job_id, staged_output, worker_server_id=None):
 @login_required
 def index():
     db = get_db()
-    movie_categories = [dict(row) for row in db.execute("SELECT id, name FROM movie_category ORDER BY name COLLATE NOCASE").fetchall()]
-    series_categories = [dict(row) for row in db.execute("SELECT id, name FROM series_category ORDER BY name COLLATE NOCASE").fetchall()]
+    movie_categories = [dict(row) for row in db.execute(
+        """SELECT DISTINCT c.id, c.name FROM movie_category c
+           JOIN movie m ON m.category_id=c.id AND m.present=1
+           WHERE NOT EXISTS (SELECT 1 FROM series_episode ep WHERE ep.relative_path=m.relative_path)
+           ORDER BY c.name COLLATE NOCASE"""
+    ).fetchall()]
+    series_categories = [dict(row) for row in db.execute(
+        """SELECT c.id, c.name FROM series_category c
+           WHERE EXISTS (SELECT 1 FROM tv_series s WHERE s.category_id=c.id)
+           ORDER BY c.name COLLATE NOCASE"""
+    ).fetchall()]
     profiles = dict(PROFILES)
     for row in db.execute("SELECT id, name FROM transcode_profile ORDER BY name COLLATE NOCASE").fetchall():
         profiles[f"profile:{row['id']}"] = {"label": row["name"]}
@@ -936,6 +945,11 @@ def create_draft():
         "profile": profile.get("name") or PROFILES.get(preset, {}).get("label", preset),
         "preview_url": url_for("transcodes.media_preview", movie_id=media["id"]),
         "overlay_title_enabled": title_enabled, "overlay_position": title_position,
+        "overlay_title_text": display_title if title_enabled else "",
+        "logo_url": url_for("transcodes.profile_logo", profile_id=profile["profile_id"]) if profile.get("profile_id") and profile.get("logo_path") else "",
+        "logo_position": profile.get("logo_position", "top_left"),
+        "logo_width": profile.get("logo_width", 18), "logo_opacity": profile.get("logo_opacity", 85),
+        "logo_margin": profile.get("logo_margin", 24), "output_width": profile.get("width", 1920),
         "server": "Denge sunucusu" if server_id else "Ana sunucu",
     })
 
