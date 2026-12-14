@@ -167,7 +167,10 @@
       }
     }
     const selected = serverSelect.selectedOptions[0];
-    if (selected && selected.hidden) serverSelect.value = "";
+    if (selected && selected.hidden) {
+      const autoOption = [...serverSelect.options].find((option) => option.dataset.auto);
+      serverSelect.value = autoOption && !autoOption.hidden ? autoOption.value : "";
+    }
     if (gpuRequired && compatibleBalanceOptions.length === 0) {
       serverHint.textContent = acceleration.toUpperCase() + " profili için çevrimiçi ve uyumlu bir GPU sunucusu bulunamadı.";
     } else if (gpuRequired) {
@@ -255,7 +258,18 @@
     draftList.append(card);
     refreshQueueState();
   }
-  profileSelect.addEventListener("change", syncServerOptions);
+  profileSelect.addEventListener("change", () => {
+    const currentSelection = {
+      kind: kindSelect.value,
+      category: categorySelect.value,
+      media: mediaSelect.value,
+    };
+    syncServerOptions();
+    kindSelect.value = currentSelection.kind;
+    categorySelect.value = currentSelection.category;
+    mediaSelect.value = currentSelection.media;
+    refreshBuilderState();
+  });
   serverSelect.addEventListener("change", refreshBuilderState);
   syncServerOptions();
 
