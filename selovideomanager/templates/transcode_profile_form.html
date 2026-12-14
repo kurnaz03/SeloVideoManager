@@ -3,7 +3,7 @@
 {% block content %}
 <header class="page-intro"><div><h1>{% if profile %}Transcode profilini düzenle{% else %}Transcode profili oluştur{% endif %}</h1><p>Profil kaydedilince aynı isimle gizli Vod Channels kategorisi de hazırlanır. Sonradan profil ve kategori birlikte kullanılabilir.</p></div><a class="button button-secondary" href="{{ url_for('transcodes.profile_list') }}">Profillere dön</a></header>
 <style>
-.profile-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}.profile-form .wide{grid-column:1/-1}.profile-form label{display:grid;gap:.35rem;font-weight:650}.profile-form input,.profile-form select{width:100%;box-sizing:border-box}.profile-help{padding:.75rem 1rem;border-radius:12px;background:#f1f8fb;color:#375563;font-size:.88rem}.profile-logo-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.8rem}.logo-preview{max-width:180px;max-height:100px;object-fit:contain;background:#111;border-radius:8px;padding:8px}@media(max-width:720px){.profile-form,.profile-logo-grid{grid-template-columns:1fr}.profile-form .wide{grid-column:auto}}
+.profile-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}.profile-form .wide{grid-column:1/-1}.profile-form label{display:grid;gap:.35rem;font-weight:650}.profile-form input,.profile-form select{width:100%;box-sizing:border-box}.profile-help{padding:.75rem 1rem;border-radius:12px;background:#f1f8fb;color:#375563;font-size:.88rem}.profile-logo-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.8rem}.title-style{border:1px solid #d5e0e7;border-radius:12px;padding:1rem;margin:0}.title-style legend{font-weight:750;padding:0 .4rem}.title-style .check-row{display:flex;align-items:center;gap:.55rem}.title-style .check-row input{width:auto}.logo-preview{max-width:180px;max-height:100px;object-fit:contain;background:#111;border-radius:8px;padding:8px}@media(max-width:720px){.profile-form,.profile-logo-grid{grid-template-columns:1fr}.profile-form .wide{grid-column:auto}}
 </style>
 <section class="card">
 <form method="post" action="{{ url_for('transcodes.profile_save') }}" enctype="multipart/form-data" class="profile-form">
@@ -70,6 +70,17 @@
     <label>Logo saydamlığı (%) <input name="logo_opacity" type="number" min="10" max="100" value="{{ cfg.get('logo_opacity',85) }}" required></label>
     <label>Kenar boşluğu (px) <input name="logo_margin" type="number" min="0" max="300" value="{{ cfg.get('logo_margin',24) }}" required></label>
   </div>
+  <fieldset class="title-style wide">
+    <legend>Ekran yazısı görünümü</legend>
+    <div class="profile-logo-grid">
+      <label>Yazı boyutu (px) <input name="overlay_title_font_size" type="number" min="16" max="96" value="{{ cfg.get('overlay_title_font_size',36) }}" required></label>
+      <label>Yazı rengi <input name="overlay_title_color" type="color" value="{{ cfg.get('overlay_title_color','#ffffff') }}" required></label>
+      <label class="check-row"><input type="checkbox" name="overlay_title_background_enabled" value="yes" {% if cfg.get('overlay_title_background_enabled',1) %}checked{% endif %}> Yazı arka planı açık</label>
+      <label>Arka plan rengi <input name="overlay_title_background_color" type="color" value="{{ cfg.get('overlay_title_background_color','#000000') }}" required></label>
+      <label>Arka plan saydamlığı (%) <input name="overlay_title_background_opacity" type="number" min="0" max="100" value="{{ cfg.get('overlay_title_background_opacity',65) }}" required></label>
+    </div>
+    <p class="profile-help">Bu görünüm, dönüştürme sayfasındaki film/dizi başlığına ve video çıktısına uygulanır. Arka planı kapatırsan yalnızca yazı görünür.</p>
+  </fieldset>
   <div class="profile-help wide">GPU seçildiğinde uygun sunucu aranır. Otomatik seçim NVIDIA NVENC, Intel Quick Sync veya AMD VAAPI bulamazsa yazılım kodlayıcıya döner. Belirli bir GPU seçersen uygun çevrimiçi denge sunucusu gerekir.</div>
   <div class="wide"><button class="button button-primary" type="submit">{% if profile %}Profili kaydet{% else %}Profili oluştur{% endif %}</button></div>
 </form>
