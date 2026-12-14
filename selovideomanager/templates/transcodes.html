@@ -150,24 +150,25 @@
     const acceleration = profileOption?.dataset.acceleration || "auto";
     const minAgentVersion = Number(profileOption?.dataset.minAgentVersion || 2);
     const gpuRequired = ["nvidia", "intel", "amd"].includes(acceleration);
-    let compatibleGpuCount = 0;
+    const compatibleBalanceOptions = [...serverSelect.options].filter((option) => {
+      if (!option.dataset.balance) return false;
+      const versionOk = Number(option.dataset.agentVersion || 0) >= minAgentVersion;
+      const gpuVendor = option.dataset.gpuVendor || "cpu";
+      return versionOk && (!gpuRequired || gpuVendor === acceleration);
+    });
     for (const option of serverSelect.options) {
       if (!option.value) continue;
       if (option.dataset.auto) {
-        option.hidden = gpuRequired && compatibleGpuCount === 0;
+        option.hidden = gpuRequired && compatibleBalanceOptions.length === 0;
       } else if (option.dataset.main) {
         option.hidden = gpuRequired;
       } else if (option.dataset.balance) {
-        const versionOk = Number(option.dataset.agentVersion || 0) >= minAgentVersion;
-        const gpuVendor = option.dataset.gpuVendor || "cpu";
-        const gpuOk = !gpuRequired || gpuVendor === acceleration;
-        option.hidden = !versionOk || !gpuOk;
-        if (!option.hidden && gpuRequired) compatibleGpuCount++;
+        option.hidden = !compatibleBalanceOptions.includes(option);
       }
     }
     const selected = serverSelect.selectedOptions[0];
     if (selected && selected.hidden) serverSelect.value = "";
-    if (gpuRequired && compatibleGpuCount === 0) {
+    if (gpuRequired && compatibleBalanceOptions.length === 0) {
       serverHint.textContent = acceleration.toUpperCase() + " profili için çevrimiçi ve uyumlu bir GPU sunucusu bulunamadı.";
     } else if (gpuRequired) {
       serverHint.textContent = "Yalnızca seçilen GPU hızlandırmasını destekleyen çevrimiçi sunucular listeleniyor.";
