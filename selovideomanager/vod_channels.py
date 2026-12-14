@@ -252,21 +252,22 @@ def create():
         profile_id = None
     profile = db.execute("SELECT id, name FROM transcode_profile WHERE id=?", (profile_id,)).fetchone() if profile_id else None
     videos = _selected_profile_videos(db, profile_id) if profile else []
+    playlist_ids = []
     if request.method == "POST":
         name = request.form.get("name", "").strip()[:100]
-        selected_ids = []
+        submitted_ids = []
         for raw_id in request.form.getlist("video_ids"):
             try:
-                selected_ids.append(int(raw_id))
+                submitted_ids.append(int(raw_id))
             except ValueError:
                 continue
         available_ids = {row["id"] for row in videos}
-        selected_ids = list(dict.fromkeys(movie_id for movie_id in selected_ids if movie_id in available_ids))
+        playlist_ids = list(dict.fromkeys(movie_id for movie_id in submitted_ids if movie_id in available_ids))
         if not profile:
             flash("Önce transcode profili seçin.", "error")
         elif not name:
             flash("Kanal adı zorunludur.", "error")
-        elif not selected_ids:
+        elif not playlist_ids:
             flash("Kanala en az bir profil videosu ekleyin.", "error")
         else:
             try:
@@ -277,7 +278,7 @@ def create():
                 channel_id = cursor.lastrowid
                 db.executemany(
                     "INSERT INTO vod_live_channel_item(channel_id, movie_id, position) VALUES(?,?,?)",
-                    [(channel_id, movie_id, pos) for pos, movie_id in enumerate(selected_ids)],
+                    [(channel_id, movie_id, pos) for pos, movie_id in enumerate(playlist_ids)],
                 )
                 db.commit()
                 flash("7/24 kanalı oluşturuldu. Yayını başlatmak için kanal kartındaki Başlat düğmesine basın.", "success")
@@ -287,7 +288,7 @@ def create():
                 flash(f"Kanal oluşturulamadı: {exc}", "error")
     return render_template(
         "vod_channel_form.html", mode="new", channel=None, profiles=profiles,
-        profile=profile, videos=videos, selected_ids=set(request.form.getlist("video_ids")),
+        profile=profile, videos=videos, playlist_ids=playlist_ids,
     )
 
 
@@ -304,26 +305,25 @@ def edit(channel_id):
         abort(404)
     profile = db.execute("SELECT id, name FROM transcode_profile WHERE id=?", (channel["profile_id"],)).fetchone()
     videos = _selected_profile_videos(db, channel["profile_id"])
-    current = {row["movie_id"] for row in db.execute(
-        "SELECT movie_id FROM vod_live_channel_item WHERE channel_id=?", (channel_id,)
-    )}
-    selected_ids = current
+    playlist_ids = [row["movie_id"] for row in db.execute(
+        "SELECT movie_id FROM vod_live_channel_item WHERE channel_id=? ORDER BY position, id",
+        (channel_id,),
+    )]
     if request.method == "POST":
         name = request.form.get("name", "").strip()[:100]
         available_ids = {row["id"] for row in videos}
-        selected_ids = set()
+        submitted_ids = []
         for raw_id in request.form.getlist("video_ids"):
             try:
                 movie_id = int(raw_id)
             except ValueError:
                 continue
             if movie_id in available_ids:
-                selected_ids.add(movie_id)
-        ordered_ids = [int(value) for value in request.form.getlist("video_ids") if value.isdigit() and int(value) in selected_ids]
-        ordered_ids = list(dict.fromkeys(ordered_ids))
+                submitted_ids.append(movie_id)
+        playlist_ids = list(dict.fromkeys(submitted_ids))
         if not name:
             flash("Kanal adı zorunludur.", "error")
-        elif not ordered_ids:
+        elif not playlist_ids:
             flash("Kanala en az bir profil videosu ekleyin.", "error")
         else:
             try:
@@ -334,7 +334,7 @@ def edit(channel_id):
                 db.execute("DELETE FROM vod_live_channel_item WHERE channel_id=?", (channel_id,))
                 db.executemany(
                     "INSERT INTO vod_live_channel_item(channel_id, movie_id, position) VALUES(?,?,?)",
-                    [(channel_id, movie_id, pos) for pos, movie_id in enumerate(ordered_ids)],
+                    [(channel_id, movie_id, pos) for pos, movie_id in enumerate(playlist_ids)],
                 )
                 db.commit()
                 _stop_process(channel_id)
@@ -345,7 +345,7 @@ def edit(channel_id):
                 flash(f"Kanal kaydedilemedi: {exc}", "error")
     return render_template(
         "vod_channel_form.html", mode="edit", channel=dict(channel),
-        profiles=_profile_map(db), profile=profile, videos=videos, selected_ids=selected_ids,
+        profiles=_profile_map(db), profile=profile, videos=videos, playlist_ids=playlist_ids,
     )
 
 
