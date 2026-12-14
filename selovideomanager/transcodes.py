@@ -1490,4 +1490,77 @@ def ensure_worker(app):
         _worker_running = True
         threading.Thread(target=_worker_loop, args=(app,), daemon=True, name="selo-transcode-worker").start()
 
+@bp.get("/api/jobs/status")
+@login_required
+def jobs_status():
+    rows = get_db().execute(
+        """SELECT id, status, progress, error, error_report, updated_at
+           FROM transcode_job WHERE status!='draft' ORDER BY id DESC LIMIT 100"""
+    ).fetchall()
+    return jsonify(jobs=[dict(row) for row in rows])
+
+
+@bp.post("/jobs/<int:job_id>/start")
+@login_required
+def start_job(job_id):
+    db = get_db()
+    row = db.execute("SELECT status, worker_server_id FROM transcode_job WHERE id=?", (job_id,)).fetchone()
+    if not row:
+        return jsonify(ok=False, error="Dönüştürme işi bulunamadı."), 404
+    if row["status"] == "draft":
+        db.execute(
+            """UPDATE transcode_job SET status='queued', cancel_requested=0,
+               pause_requested=0, error='', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='draft'""",
+            (job_id,),
+        )
+        db.commit()
+    elif row["status"] != "queued":
+        return jsonify(ok=False, error="Yalnızca bekleyen işler başlatılabilir."), 409
+    if row["worker_server_id"] is None:
+        ensure_worker(current_app._get_current_object())
+    return jsonify(ok=True)
+
+
+@bp.post("/jobs/<int:job_id>/stop")
+@login_required
+def stop_job(job_id):
+    db = get_db()
+    row = db.execute("SELECT status FROM transcode_job WHERE id=?", (job_id,)).fetchone()
+    if not row:
+        return jsonify(ok=False, error="Dönüştürme işi bulunamadı."), 404
+    if row["status"] in {"draft", "queued"}:
+        db.execute(
+            """UPDATE transcode_job SET status='cancelled', cancel_requested=1,
+               error='Kullanıcı tarafından durduruldu.', updated_at=CURRENT_TIMESTAMP
+               WHERE id=? AND status IN ('draft','queued')""",
+            (job_id,),
+        )
+    elif row["status"] == "processing":
+        db.execute("UPDATE transcode_job SET cancel_requested=1, updated_at=CURRENT_TIMESTAMP WHERE id=?", (job_id,))
+    else:
+        return jsonify(ok=False, error="Bu iş zaten çalışmıyor."), 409
+    db.commit()
+    return jsonify(ok=True)
+
+
+@bp.post("/jobs/<int:job_id>/delete")
+@login_required
+def delete_job(job_id):
+    db = get_db()
+    changed = db.execute(
+        "DELETE FROM transcode_job WHERE id=? AND status IN ('completed','failed','cancelled')", (job_id,)
+    ).rowcount
+    db.commit()
+    if not changed:
+        return jsonify(ok=False, error="Yalnızca bitmiş, hatalı veya durdurulmuş iş kayıtları silinebilir."), 409
+    return jsonify(ok=True)
+
+
+@bp.post("/jobs/history/clear")
+@login_required
+def clear_job_history():
+    db = get_db()
+    changed = db.execute("DELETE FROM transcode_job WHERE status IN ('completed','failed','cancelled')").rowcount
+    db.commit()
+    return jsonify(ok=True, count=changed)
 
