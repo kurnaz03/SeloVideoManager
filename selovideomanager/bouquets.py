@@ -63,6 +63,11 @@ def init_db(app):
                 category_id INTEGER NOT NULL REFERENCES series_category(id) ON DELETE CASCADE,
                 PRIMARY KEY (bouquet_id, category_id)
             );
+            CREATE TABLE IF NOT EXISTS bouquet_live_category (
+                bouquet_id INTEGER NOT NULL REFERENCES bouquet(id) ON DELETE CASCADE,
+                category_id INTEGER NOT NULL REFERENCES live_channel_category(id) ON DELETE CASCADE,
+                PRIMARY KEY (bouquet_id, category_id)
+            );
             CREATE TABLE IF NOT EXISTS media_user (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL,
@@ -100,9 +105,10 @@ def _validate_categories(db, field, table):
     return values
 
 
-def _save_categories(db, bouquet_id, movie_ids, series_ids):
+def _save_categories(db, bouquet_id, movie_ids, series_ids, live_ids):
     db.execute("DELETE FROM bouquet_movie_category WHERE bouquet_id = ?", (bouquet_id,))
     db.execute("DELETE FROM bouquet_series_category WHERE bouquet_id = ?", (bouquet_id,))
+    db.execute("DELETE FROM bouquet_live_category WHERE bouquet_id = ?", (bouquet_id,))
     db.executemany(
         "INSERT INTO bouquet_movie_category (bouquet_id, category_id) VALUES (?, ?)",
         [(bouquet_id, value) for value in movie_ids],
@@ -110,6 +116,10 @@ def _save_categories(db, bouquet_id, movie_ids, series_ids):
     db.executemany(
         "INSERT INTO bouquet_series_category (bouquet_id, category_id) VALUES (?, ?)",
         [(bouquet_id, value) for value in series_ids],
+    )
+    db.executemany(
+        "INSERT INTO bouquet_live_category (bouquet_id, category_id) VALUES (?, ?)",
+        [(bouquet_id, value) for value in live_ids],
     )
 
 
@@ -123,14 +133,20 @@ def index():
     series_categories = db.execute(
         "SELECT id, name FROM series_category ORDER BY name COLLATE NOCASE"
     ).fetchall()
+    live_categories = db.execute(
+        "SELECT id, name FROM live_channel_category ORDER BY name COLLATE NOCASE"
+    ).fetchall()
     bouquets = db.execute(
         """SELECT b.*,
                   (SELECT COUNT(*) FROM bouquet_movie_category x WHERE x.bouquet_id = b.id) AS movie_count,
                   (SELECT COUNT(*) FROM bouquet_series_category x WHERE x.bouquet_id = b.id) AS series_count,
+                  (SELECT COUNT(*) FROM bouquet_live_category x WHERE x.bouquet_id = b.id) AS live_count,
                   (SELECT GROUP_CONCAT(c.name, ', ') FROM bouquet_movie_category x
                    JOIN movie_category c ON c.id = x.category_id WHERE x.bouquet_id = b.id) AS movie_names,
                   (SELECT GROUP_CONCAT(c.name, ', ') FROM bouquet_series_category x
-                   JOIN series_category c ON c.id = x.category_id WHERE x.bouquet_id = b.id) AS series_names
+                   JOIN series_category c ON c.id = x.category_id WHERE x.bouquet_id = b.id) AS series_names,
+                  (SELECT GROUP_CONCAT(c.name, ', ') FROM bouquet_live_category x
+                   JOIN live_channel_category c ON c.id = x.category_id WHERE x.bouquet_id = b.id) AS live_names
            FROM bouquet b ORDER BY b.name COLLATE NOCASE"""
     ).fetchall()
     selected = {}
@@ -144,6 +160,11 @@ def index():
             "series_ids": {
                 row["category_id"] for row in db.execute(
                     "SELECT category_id FROM bouquet_series_category WHERE bouquet_id = ?", (item["id"],)
+                ).fetchall()
+            },
+            "live_ids": {
+                row["category_id"] for row in db.execute(
+                    "SELECT category_id FROM bouquet_live_category WHERE bouquet_id = ?", (item["id"],)
                 ).fetchall()
             },
         }
@@ -169,7 +190,8 @@ def index():
     }
     return render_template(
         "bouquets.html", movie_categories=movie_categories,
-        series_categories=series_categories, bouquets=bouquets,
+        series_categories=series_categories, live_categories=live_categories,
+        bouquets=bouquets,
         selected=selected, users=users, user_selected=user_selected, packages=packages,
     )
 
@@ -187,10 +209,11 @@ def create():
             raise ValueError("Açıklama en fazla 500 karakter olabilir.")
         movie_ids = _validate_categories(db, "movie_category_ids", "movie_category")
         series_ids = _validate_categories(db, "series_category_ids", "series_category")
+        live_ids = _validate_categories(db, "live_category_ids", "live_channel_category")
         cursor = db.execute(
             "INSERT INTO bouquet (name, description) VALUES (?, ?)", (name, description)
         )
-        _save_categories(db, cursor.lastrowid, movie_ids, series_ids)
+        _save_categories(db, cursor.lastrowid, movie_ids, series_ids, live_ids)
         db.commit()
         flash(f"“{name}” bouquet'i oluşturuldu.", "success")
     except ValueError as error:
@@ -221,7 +244,7 @@ def edit(bouquet_id):
         ).rowcount
         if not changed:
             raise ValueError("Bouquet bulunamadı.")
-        _save_categories(db, bouquet_id, movie_ids, series_ids)
+        _save_categories(db, bouquet_id, movie_ids, series_ids, live_ids)
         db.commit()
         flash("Bouquet güncellendi.", "success")
     except ValueError as error:
