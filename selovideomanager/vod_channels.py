@@ -305,10 +305,11 @@ def delete_category(category_id):
     ).fetchone()
     if not category:
         flash("VOD Channels kategorisi bulunamadı.", "error")
+    elif category["name"].casefold() == "genel":
+        flash("Varsayılan Genel kategorisi silinemez.", "error")
     else:
         general = db.execute(
-            "SELECT id FROM live_channel_category WHERE name='Genel' AND id<>?",
-            (category_id,),
+            "SELECT id FROM live_channel_category WHERE name='Genel'"
         ).fetchone()
         if not general:
             db.execute("INSERT INTO live_channel_category(name) VALUES('Genel')")
