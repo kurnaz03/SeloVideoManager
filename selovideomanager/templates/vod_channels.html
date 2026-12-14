@@ -3,7 +3,10 @@
 {% block content %}
 <header class="page-intro">
   <div><h1>VOD Channels</h1><p>Transcode profilindeki videoları kesintisiz döngü halinde yayınlayan HLS kanalları oluşturun.</p></div>
-  <a class="button button-primary" href="{{ url_for('vod_channels.create') }}">Kanal oluştur</a>
+  <div class="top-actions">
+    <a class="button button-secondary" href="{{ url_for('vod_channels.categories') }}">Kategorileri yönet</a>
+    <a class="button button-primary" href="{{ url_for('vod_channels.create') }}">Kanal oluştur</a>
+  </div>
 </header>
 <section class="card">
   <div class="section-heading"><div><h2>Kanallar</h2><p>Bir kanalı başlatınca videolar listedeki sırayla 7/24 oynatılır.</p></div></div>
@@ -15,7 +18,7 @@
         <div class="vod-channel-icon" aria-hidden="true">▶</div>
         <div>
           <h3>{{ channel.name }}</h3>
-          <p>{{ channel.profile_name }} profili · {{ channel.video_count }} video</p>
+          <p>{{ channel.category_name or 'Kategorisiz' }} · {{ channel.profile_name }} profili · {{ channel.video_count }} video</p>
         </div>
       </div>
       <div class="vod-channel-state">
