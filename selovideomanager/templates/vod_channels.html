@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}VOD Channels · SeloVideoManager{% endblock %}
+{% block content %}
+<header class="page-intro">
+  <div><h1>VOD Channels</h1><p>Transcode profilindeki videoları kesintisiz döngü halinde yayınlayan HLS kanalları oluşturun.</p></div>
+  <a class="button button-primary" href="{{ url_for('vod_channels.create') }}">Kanal oluştur</a>
+</header>
+<section class="card">
+  <div class="section-heading"><div><h2>Kanallar</h2><p>Bir kanalı başlatınca videolar listedeki sırayla 7/24 oynatılır.</p></div></div>
+  {% if channels %}
+  <div class="vod-channel-list">
+    {% for channel in channels %}
+    <article class="vod-channel-card">
+      <div class="vod-channel-main">
+        <div class="vod-channel-icon" aria-hidden="true">▶</div>
+        <div>
+          <h3>{{ channel.name }}</h3>
+          <p>{{ channel.profile_name }} profili · {{ channel.video_count }} video</p>
+        </div>
+      </div>
+      <div class="vod-channel-state">
+        {% if channel.is_running %}
+          <span class="vod-state is-live"><i></i> Yayında</span>
+        {% elif channel.last_error %}
+          <span class="vod-state is-error"><i></i> Hata</span><small>{{ channel.last_error }}</small>
+        {% elif channel.is_enabled %}
+          <span class="vod-state is-starting"><i></i> Başlatılıyor</span>
+        {% else %}
+          <span class="vod-state is-off"><i></i> Durduruldu</span>
+        {% endif %}
+      </div>
+      <div class="vod-channel-url">
+        <label for="stream-{{ channel.id }}">HLS yayın adresi</label>
+        <div><input id="stream-{{ channel.id }}" readonly value="{{ channel.stream_url }}"><button class="button button-secondary" type="button" onclick="navigator.clipboard.writeText(document.getElementById('stream-{{ channel.id }}').value)">Kopyala</button></div>
+      </div>
+      <div class="vod-channel-actions">
+        <a class="button button-secondary" href="{{ url_for('vod_channels.edit', channel_id=channel.id) }}">Düzenle / Videolar</a>
+        {% if channel.is_enabled %}
+        <form method="post" action="{{ url_for('vod_channels.stop', channel_id=channel.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary" type="submit">Durdur</button></form>
+        {% else %}
+        <form method="post" action="{{ url_for('vod_channels.start', channel_id=channel.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-primary" type="submit">Başlat</button></form>
+        {% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty-state"><strong>Henüz VOD kanalı yok</strong><p>Bir transcode profilindeki videoları seçerek ilk 7/24 kanalını oluşturun.</p><a class="button button-primary" href="{{ url_for('vod_channels.create') }}">İlk kanalı oluştur</a></div>
+  {% endif %}
+</section>
+<style>
+.vod-channel-list{display:grid;gap:14px}.vod-channel-card{display:grid;grid-template-columns:minmax(220px,1fr) auto;gap:14px 22px;align-items:center;padding:18px;border:1px solid var(--border,#d9e1ea);border-radius:16px;background:var(--surface,#fff)}.vod-channel-main{display:flex;gap:13px;align-items:center}.vod-channel-icon{width:44px;height:44px;display:grid;place-items:center;border-radius:13px;background:#e8f7f0;color:#15804a;font-size:19px}.vod-channel-main h3{margin:0 0 4px}.vod-channel-main p,.vod-channel-state small{margin:0;color:var(--muted,#667085);font-size:.88rem}.vod-state{display:inline-flex;align-items:center;gap:8px;font-size:.88rem;font-weight:700;white-space:nowrap}.vod-state i{width:9px;height:9px;border-radius:50%;background:#98a2b3}.vod-state.is-live i{background:#12b76a;box-shadow:0 0 0 4px #12b76a22}.vod-state.is-error i{background:#f04438}.vod-state.is-starting i{background:#f79009}.vod-channel-url label{display:block;color:var(--muted,#667085);font-size:.78rem;margin-bottom:5px}.vod-channel-url>div{display:flex;gap:7px}.vod-channel-url input{width:min(650px,55vw);min-width:220px}.vod-channel-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}.vod-channel-actions form{margin:0}.empty-state{text-align:center;padding:40px 18px}.empty-state p{color:var(--muted,#667085)}@media(max-width:760px){.vod-channel-card{grid-template-columns:1fr}.vod-channel-actions{justify-content:flex-start}.vod-channel-url input{width:100%;min-width:0}.vod-channel-url>div{flex-wrap:wrap}}
+</style>
+{% endblock %}
