@@ -154,6 +154,11 @@ def _default_profile(preset):
         "logo_opacity": 85,
         "logo_margin": 24,
         "logo_path": "",
+        "overlay_title_font_size": 36,
+        "overlay_title_color": "#ffffff",
+        "overlay_title_background_enabled": 1,
+        "overlay_title_background_color": "#000000",
+        "overlay_title_background_opacity": 65,
     }
 
 
@@ -219,6 +224,8 @@ def _validate_profile(form):
         logo_width = int(form.get("logo_width", "18"))
         logo_opacity = int(form.get("logo_opacity", "85"))
         logo_margin = int(form.get("logo_margin", "24"))
+        title_font_size = int(form.get("overlay_title_font_size", "36"))
+        title_background_opacity = int(form.get("overlay_title_background_opacity", "65"))
     except (TypeError, ValueError):
         raise ValueError("Sayısal profil ayarlarından biri geçersiz.")
     if width not in PROFILE_CHOICES["width"] or height not in PROFILE_CHOICES["height"]:
@@ -229,6 +236,15 @@ def _validate_profile(form):
         raise ValueError("Ses bitrate değeri geçersiz.")
     if not 5 <= logo_width <= 50 or not 10 <= logo_opacity <= 100 or not 0 <= logo_margin <= 300:
         raise ValueError("Logo boyutu, saydamlığı veya kenar boşluğu sınır dışında.")
+    if not 16 <= title_font_size <= 96 or not 0 <= title_background_opacity <= 100:
+        raise ValueError("Yazı boyutu 16–96 px, arka plan saydamlığı 0–100 arasında olmalı.")
+    def color_value(key, default):
+        value = str(form.get(key, default) or default).strip().lower()
+        if len(value) != 7 or value[0] != "#" or any(char not in "0123456789abcdef" for char in value[1:]):
+            raise ValueError("Yazı ve arka plan rengi geçerli bir HEX renk olmalı.")
+        return value
+    title_color = color_value("overlay_title_color", "#ffffff")
+    title_background_color = color_value("overlay_title_background_color", "#000000")
     values = {
         "width": width, "height": height, "video_codec": choice("video_codec", "h264"),
         "acceleration": choice("acceleration", "auto"), "quality": quality,
@@ -239,6 +255,11 @@ def _validate_profile(form):
         "subtitle_mode": choice("subtitle_mode", "drop"),
         "logo_position": choice("logo_position", "top_left"),
         "logo_width": logo_width, "logo_opacity": logo_opacity, "logo_margin": logo_margin,
+        "overlay_title_font_size": title_font_size,
+        "overlay_title_color": title_color,
+        "overlay_title_background_enabled": 1 if form.get("overlay_title_background_enabled") == "yes" else 0,
+        "overlay_title_background_color": title_background_color,
+        "overlay_title_background_opacity": title_background_opacity,
     }
     if values["subtitle_mode"] == "copy" and values["container"] != "mkv":
         raise ValueError("Altyazıyı kopyalamak için MKV kapsayıcısını seçin.")
@@ -649,11 +670,18 @@ def _title_overlay_filter(profile, output):
         "bottom_right": ("w-text_w-24", "h-text_h-24"),
     }
     x, y = positions.get(profile.get("overlay_title_position"), positions["bottom_right"])
-    font_size = max(20, min(72, int(profile.get("overlay_title_font_size", 36))))
-    return (
-        f"drawtext=textfile='{path}':fontcolor=white:fontsize={font_size}:"
-        f"x={x}:y={y}:box=1:boxcolor=black@0.65:boxborderw=12"
-    )
+    font_size = max(16, min(96, int(profile.get("overlay_title_font_size", 36))))
+    def safe_color(value, fallback):
+        value = str(value or fallback).lower()
+        if len(value) == 7 and value.startswith("#") and all(char in "0123456789abcdef" for char in value[1:]):
+            return value
+        return fallback
+    font_color = safe_color(profile.get("overlay_title_color"), "#ffffff")
+    background_color = safe_color(profile.get("overlay_title_background_color"), "#000000")
+    background_enabled = bool(profile.get("overlay_title_background_enabled", 1))
+    background_opacity = max(0, min(100, int(profile.get("overlay_title_background_opacity", 65)))) / 100
+    box = (f"box=1:boxcolor={background_color}@{background_opacity:.2f}:boxborderw=12" if background_enabled else "box=0")
+    return f"drawtext=textfile='{path}':fontcolor={font_color}:fontsize={font_size}:x={x}:y={y}:{box}"
 
 
 def _ffmpeg_command(source, output, profile):
@@ -1012,6 +1040,11 @@ def create_draft():
         "logo_position": profile.get("logo_position", "top_left"),
         "logo_width": profile.get("logo_width", 18), "logo_opacity": profile.get("logo_opacity", 85),
         "logo_margin": profile.get("logo_margin", 24), "output_width": profile.get("width", 1920),
+        "title_font_size": profile.get("overlay_title_font_size", 36),
+        "title_color": profile.get("overlay_title_color", "#ffffff"),
+        "title_background_enabled": bool(profile.get("overlay_title_background_enabled", 1)),
+        "title_background_color": profile.get("overlay_title_background_color", "#000000"),
+        "title_background_opacity": profile.get("overlay_title_background_opacity", 65),
         "server_choice": server_choice,
         "server": ("Ana sunucu" if server_choice == "main" else
                    next((item["name"] for item in _compatible_servers(db, profile.get("acceleration", "auto"), 3 if profile.get("profile_id") else 2) if item["id"] == server_id), "Otomatik seçim") if server_id else "Ana sunucu"),
