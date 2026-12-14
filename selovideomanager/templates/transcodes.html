@@ -1,35 +1,272 @@
 {% extends "base.html" %}
 {% block title %}Dönüştürme · SeloVideoManager{% endblock %}
 {% block content %}
-<header class="page-intro"><div><h1>Video dönüştürme</h1><p>Film veya dizi bölümünü seç. Güncel ajanlı denge sunucusu varsa GPU hazır olana öncelik verilir; eski ajanlar işi ana sunucuya bırakır.</p></div><a class="button button-secondary" href="{{ url_for('transcodes.profile_list') }}">Transcode profilleri</a></header>
+<header class="page-intro">
+  <div><h1>Transcode önizleme ve kuyruğu</h1><p>Film veya dizi bölümünü kategoriye göre seç, ayarları kontrol et; sağdaki kuyruk onaylanınca işler sırayla başlar.</p></div>
+  <a class="button button-secondary" href="{{ url_for('transcodes.profile_list') }}">Transcode Profilleri</a>
+</header>
 <style>
-.transcode-layout{display:grid;grid-template-columns:minmax(280px,.8fr) minmax(0,1.3fr);gap:1.1rem;align-items:start}.transcode-layout>.card{min-width:0}.transcode-form{display:grid;gap:.75rem}.transcode-form label{font-weight:600}.transcode-form select{width:100%;box-sizing:border-box}.transcode-note{padding:.75rem .85rem;border:1px solid #d5e8ec;border-radius:12px;background:#f3fbfc;color:#36515b;font-size:.86rem}.transcode-list{display:grid;gap:.75rem}.transcode-row{display:grid;gap:.65rem;padding:.9rem 1rem;border:1px solid var(--border,#d9e1ea);border-radius:13px;background:var(--surface,#fff)}.transcode-row-top{display:flex;justify-content:space-between;align-items:flex-start;gap:.8rem}.transcode-row-title{font-weight:700;overflow-wrap:anywhere}.transcode-row-meta{margin-top:.2rem;color:var(--muted,#667085);font-size:.84rem}.transcode-status{display:inline-flex;white-space:nowrap;border:1px solid #cfe8ed;border-radius:999px;padding:.18rem .55rem;background:#effbfc;color:#087e8b;font-size:.76rem;font-weight:650}.transcode-status[data-status="completed"]{border-color:#b9e8d0;background:#effaf4;color:#138452}.transcode-status[data-status="failed"]{border-color:#f4c7c7;background:#fff3f2;color:#b42318}.transcode-status[data-status="cancelled"]{border-color:#e4e9ef;background:#f8fafc;color:#667085}.transcode-progress{display:grid;grid-template-columns:1fr auto;gap:.3rem .6rem;align-items:center}.transcode-progress progress{grid-column:1/-1;width:100%;height:.65rem;accent-color:#13aab8}.transcode-progress small,.transcode-backup{color:var(--muted,#667085);font-size:.8rem}.transcode-backup{overflow-wrap:anywhere}@media(max-width:850px){.transcode-layout{grid-template-columns:1fr}}
+.transcode-layout{display:grid;grid-template-columns:minmax(300px,.9fr) minmax(360px,1.1fr);gap:1rem;align-items:start}
+.transcode-card{min-width:0}.transcode-form{display:grid;gap:.8rem}.transcode-form label{font-weight:650}.transcode-form select{width:100%;box-sizing:border-box}
+.transcode-hint{padding:.75rem .85rem;border:1px solid #d5e8ec;border-radius:12px;background:#f3fbfc;color:#36515b;font-size:.86rem}
+.transcode-list{display:grid;gap:.8rem}.transcode-row{display:grid;gap:.65rem;padding:.9rem 1rem;border:1px solid var(--border,#d9e1ea);border-radius:13px;background:var(--surface,#fff)}
+.transcode-row-top{display:flex;justify-content:space-between;align-items:flex-start;gap:.8rem}.transcode-row-title{font-weight:700;overflow-wrap:anywhere}.transcode-row-meta{margin-top:.2rem;color:var(--muted,#667085);font-size:.84rem}
+.transcode-status{display:inline-flex;white-space:nowrap;border:1px solid #cfe8ed;border-radius:999px;padding:.18rem .55rem;background:#effbfc;color:#087e8b;font-size:.76rem;font-weight:650}
+.transcode-status[data-status="completed"]{border-color:#b9e8d0;background:#effaf4;color:#138452}.transcode-status[data-status="failed"]{border-color:#f4c7c7;background:#fff3f2;color:#b42318}.transcode-status[data-status="cancelled"]{border-color:#e4e9ef;background:#f8fafc;color:#667085}
+.transcode-progress{display:grid;grid-template-columns:1fr auto;gap:.3rem .6rem;align-items:center}.transcode-progress progress{grid-column:1/-1;width:100%;height:.65rem;accent-color:#13aab8}
+.transcode-progress small,.transcode-backup{color:var(--muted,#667085);font-size:.8rem}.transcode-backup{overflow-wrap:anywhere}
+.transcode-preview{width:min(100%,360px);aspect-ratio:16/9;background:#101828;border-radius:10px;display:block}.queue-empty{padding:1rem;border:1px dashed var(--border,#d9e1ea);border-radius:12px;color:var(--muted,#667085);text-align:center}
+.queue-count{display:inline-flex;align-items:center;justify-content:center;min-width:1.55rem;height:1.55rem;padding:0 .35rem;border-radius:99px;background:#eaf8fa;color:#087e8b;font-weight:700;margin-left:.35rem}
+.queue-actions{display:flex;gap:.5rem;flex-wrap:wrap}.history-section{margin-top:1rem}
+@media(max-width:850px){.transcode-layout{grid-template-columns:1fr}}
 </style>
+
 <div class="transcode-layout">
-<section class="card"><h2>Yeni dönüştürme işi</h2>
-<form class="transcode-form" method="post" action="{{ url_for('transcodes.create_job') }}">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-<label for="transcode-media">Film veya dizi bölümü</label>
-<select id="transcode-media" name="movie_id" required><option value="">Video seçin</option>
-{% for item in media %}
-{% set label = (item.series_name ~ ' · S' ~ '%02d'|format(item.season_number or 0) ~ 'E' ~ '%02d'|format(item.episode_number or 0)) if item.series_name else item.title %}
-<option value="{{ item.id }}">{{ label }}{% if item.width and item.height %} · {{ item.width }}×{{ item.height }}{% endif %}</option>
-{% endfor %}
-</select>
-<label for="transcode-preset">Dönüştürme profili</label>
-<select id="transcode-preset" name="preset" required>{% for key, profile in profiles.items() %}<option value="{{ key }}">{{ profile.label }}</option>{% endfor %}</select>
-<div class="transcode-note">İş başarıyla tamamlanınca kütüphane yeni MP4 dosyasına bağlanır. Orijinal video, ana medya klasöründeki _transcoded/originals klasöründe saklanır.</div>
-<button class="button button-primary" type="submit">Kuyruğa ekle</button>
-</form></section>
-<section class="card"><h2>Son işler</h2>
-{% if jobs %}<div class="transcode-list">{% for job in jobs %}
-<article class="transcode-row"><div class="transcode-row-top"><div><div class="transcode-row-title">{{ job.media_title or 'Kütüphane videosu' }}</div><div class="transcode-row-meta">{{ job.profile_label }} · {{ job.worker_name or 'Ana sunucu' }}</div></div>
-<span class="transcode-status" data-status="{{ job.status }}">{{ {'queued':'Kuyrukta','processing':'Dönüştürülüyor','completed':'Tamamlandı','failed':'Hata','cancelled':'İptal edildi'}.get(job.status, job.status) }}</span></div>
-{% if job.status in ['queued','processing'] %}<div class="transcode-progress"><progress max="100" value="{{ job.progress or 0 }}"></progress><small>İlerleme</small><small>%{{ '%.1f'|format(job.progress or 0) }}</small></div>{% endif %}
-{% if job.error %}<div class="notice error">{{ job.error }}</div>{% endif %}
-{% if job.status == 'completed' %}<div class="transcode-backup">Orijinal yedek: _transcoded/originals · Çıktı: {{ job.output_path }}{% if job.output_size %} · {{ (job.output_size / 1024 / 1024)|round(1) }} MiB{% endif %}</div>{% endif %}
-{% if job.status in ['queued','processing'] %}<form method="post" action="{{ url_for('transcodes.cancel_job', job_id=job.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary" type="submit">İptal et</button></form>{% endif %}
-</article>{% endfor %}</div>{% else %}<p class="muted">Henüz dönüştürme işi yok.</p>{% endif %}
-</section></div>
+  <section class="card transcode-card">
+    <h2>İçerik seç ve önizle</h2>
+    <form class="transcode-form" id="transcode-builder" method="post" action="{{ url_for('transcodes.create_draft') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label for="transcode-kind">İçerik türü</label>
+      <select id="transcode-kind" name="kind" required>
+        <option value="">Tür seçin</option><option value="movie">Film</option><option value="series">Dizi</option>
+      </select>
+      <label for="transcode-category">Kategori</label>
+      <select id="transcode-category" name="category_id" required disabled><option value="">Önce içerik türünü seçin</option></select>
+      <label for="transcode-media">Film veya bölüm</label>
+      <select id="transcode-media" name="movie_id" required disabled><option value="">Önce kategori seçin</option></select>
+      <label for="transcode-preset">Transcode profili</label>
+      <select id="transcode-preset" name="preset" required>
+        {% for key, profile in profiles.items() %}<option value="{{ key }}">{{ profile.label }}</option>{% endfor %}
+      </select>
+      <label for="logo-position">Kanal logosu konumu</label>
+      <select id="logo-position" name="logo_position">
+        <option value="top_left">Sol üst köşe</option><option value="top_right">Sağ üst köşe</option>
+        <option value="bottom_left">Sol alt köşe</option><option value="bottom_right" selected>Sağ alt köşe</option>
+        <option value="center">Orta</option>
+      </select>
+      <div class="transcode-hint">Seçtiğin konum, profilde logo varsa bu içeriğe uygulanır. Kuyruğa ekledikten sonra 10 saniyelik video önizlemesi açabilirsin.</div>
+      <button class="button button-primary" id="add-to-queue" type="submit" disabled>Kuyruğa ekle</button>
+      <div id="builder-error" class="notice error" hidden></div>
+    </form>
+  </section>
+
+  <section class="card transcode-card">
+    <h2>Onay bekleyen kuyruk <span class="queue-count" id="draft-count">{{ draft_queue|length }}</span></h2>
+    <div id="draft-list" class="transcode-list">
+      {% for item in draft_queue %}
+      <article class="transcode-row" data-draft-id="{{ item.id }}">
+        <div class="transcode-row-top"><div><div class="transcode-row-title">{{ item.media_title }}</div><div class="transcode-row-meta">{{ item.profile_label }} · {{ item.worker_name or 'Sunucu onayda seçilecek' }}</div></div><span class="transcode-status" data-status="draft">Onay bekliyor</span></div>
+        <video class="transcode-preview" controls preload="metadata" src="{{ url_for('transcodes.media_preview', movie_id=item.movie_id) }}"></video>
+        <small class="muted">Önizleme en fazla 10 saniye oynatılır.</small>
+        <div class="queue-actions"><button class="button button-secondary remove-draft" type="button" data-id="{{ item.id }}">Kuyruktan çıkar</button></div>
+      </article>
+      {% endfor %}
+    </div>
+    <div class="queue-empty" id="queue-empty" {% if draft_queue %}hidden{% endif %}>Henüz onay bekleyen içerik yok.</div>
+    <div class="queue-actions" style="margin-top:1rem">
+      <button class="button button-primary" id="approve-queue" type="button" {% if not draft_queue %}disabled{% endif %}>Kuyruğu onayla ve başlat</button>
+    </div>
+    <p class="muted" style="margin:.6rem 0 0">Onay sonrası aynı anda yalnızca bir video dönüştürülür; tamamlanınca sıradaki otomatik başlar.</p>
+    <div id="queue-message" role="status" style="margin-top:.6rem"></div>
+  </section>
+</div>
+
+<section class="card history-section">
+  <h2>Son işler</h2>
+  {% if jobs %}<div class="transcode-list">{% for job in jobs %}
+  <article class="transcode-row"><div class="transcode-row-top"><div><div class="transcode-row-title">{{ job.media_title or 'Kütüphane videosu' }}</div><div class="transcode-row-meta">{{ job.profile_label }} · {{ job.worker_name or 'Ana sunucu' }}</div></div>
+  <span class="transcode-status" data-status="{{ job.status }}">{{ {'queued':'Kuyrukta','processing':'Dönüştürülüyor','completed':'Tamamlandı','failed':'Hata','cancelled':'İptal edildi'}.get(job.status, job.status) }}</span></div>
+  {% if job.status in ['queued','processing'] %}<div class="transcode-progress"><progress max="100" value="{{ job.progress or 0 }}"></progress><small>İlerleme</small><small>%{{ '%.1f'|format(job.progress or 0) }}</small></div>{% endif %}
+  {% if job.error %}<div class="notice error">{{ job.error }}</div>{% endif %}
+  {% if job.status == 'completed' %}<div class="transcode-backup">Orijinal yedek: _transcoded/originals · Çıktı: {{ job.output_path }}{% if job.output_size %} · {{ (job.output_size / 1024 / 1024)|round(1) }} MiB{% endif %}</div>{% endif %}
+  {% if job.status in ['queued','processing'] %}<form method="post" action="{{ url_for('transcodes.cancel_job', job_id=job.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary" type="submit">İptal et</button></form>{% endif %}
+  </article>{% endfor %}</div>{% else %}<p class="muted">Henüz transcode işi yok.</p>{% endif %}
+</section>
+
+<script>
+(() => {
+  const builder = document.getElementById("transcode-builder");
+  const kindSelect = document.getElementById("transcode-kind");
+  const categorySelect = document.getElementById("transcode-category");
+  const mediaSelect = document.getElementById("transcode-media");
+  const addButton = document.getElementById("add-to-queue");
+  const errorBox = document.getElementById("builder-error");
+  const draftList = document.getElementById("draft-list");
+  const queueEmpty = document.getElementById("queue-empty");
+  const draftCount = document.getElementById("draft-count");
+  const approveButton = document.getElementById("approve-queue");
+  const queueMessage = document.getElementById("queue-message");
+  const csrfToken = builder.querySelector('[name="csrf_token"]').value;
+  const categories = {
+    movie: {{ movie_categories|tojson }},
+    series: {{ series_categories|tojson }}
+  };
+  const labels = {top_left:"Sol üst",top_right:"Sağ üst",bottom_left:"Sol alt",bottom_right:"Sağ alt",center:"Orta"};
+  const mediaUrl = "{{ url_for('transcodes.media_options') }}";
+
+  function refreshQueueState() {
+    const count = draftList.querySelectorAll("[data-draft-id]").length;
+    draftCount.textContent = String(count);
+    queueEmpty.hidden = count > 0;
+    approveButton.disabled = count === 0;
+  }
+  function bindTenSecondPreview(video) {
+    video.addEventListener("timeupdate", () => {
+      if (video.currentTime >= 10) {
+        video.pause();
+        video.currentTime = 10;
+      }
+    });
+    video.addEventListener("play", () => {
+      if (video.currentTime >= 10) video.currentTime = 0;
+    });
+  }
+  draftList.querySelectorAll("video.transcode-preview").forEach(bindTenSecondPreview);
+  function addDraftCard(draft) {
+    const card = document.createElement("article");
+    card.className = "transcode-row";
+    card.dataset.draftId = String(draft.id);
+    const top = document.createElement("div");
+    top.className = "transcode-row-top";
+    const text = document.createElement("div");
+    const title = document.createElement("div");
+    title.className = "transcode-row-title";
+    title.textContent = draft.title;
+    const meta = document.createElement("div");
+    meta.className = "transcode-row-meta";
+    meta.textContent = draft.profile + " · " + draft.server + " · Logo: " + (labels[draft.position] || draft.position);
+    text.append(title, meta);
+    const status = document.createElement("span");
+    status.className = "transcode-status";
+    status.dataset.status = "draft";
+    status.textContent = "Onay bekliyor";
+    top.append(text, status);
+    const video = document.createElement("video");
+    video.className = "transcode-preview";
+    video.controls = true;
+    video.preload = "metadata";
+    video.src = draft.preview_url;
+    bindTenSecondPreview(video);
+    const note = document.createElement("small");
+    note.className = "muted";
+    note.textContent = "Önizleme en fazla 10 saniye oynatılır.";
+    const actions = document.createElement("div");
+    actions.className = "queue-actions";
+    const remove = document.createElement("button");
+    remove.className = "button button-secondary remove-draft";
+    remove.type = "button";
+    remove.dataset.id = String(draft.id);
+    remove.textContent = "Kuyruktan çıkar";
+    actions.append(remove);
+    card.append(top, video, note, actions);
+    draftList.append(card);
+    refreshQueueState();
+  }
+  kindSelect.addEventListener("change", () => {
+    categorySelect.innerHTML = "";
+    mediaSelect.innerHTML = '<option value="">Önce kategori seçin</option>';
+    mediaSelect.disabled = true;
+    addButton.disabled = true;
+    const kind = kindSelect.value;
+    if (!kind) {
+      categorySelect.disabled = true;
+      categorySelect.innerHTML = '<option value="">Önce içerik türünü seçin</option>';
+      return;
+    }
+    categorySelect.disabled = false;
+    categorySelect.add(new Option("Kategori seçin", ""));
+    for (const category of categories[kind] || []) {
+      categorySelect.add(new Option(category.name, category.id));
+    }
+  });
+  categorySelect.addEventListener("change", async () => {
+    mediaSelect.disabled = true;
+    addButton.disabled = true;
+    mediaSelect.innerHTML = '<option value="">İçerikler yükleniyor…</option>';
+    if (!categorySelect.value) {
+      mediaSelect.innerHTML = '<option value="">Önce kategori seçin</option>';
+      return;
+    }
+    try {
+      const url = new URL(mediaUrl, window.location.origin);
+      url.searchParams.set("kind", kindSelect.value);
+      url.searchParams.set("category_id", categorySelect.value);
+      const response = await fetch(url);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "İçerikler alınamadı.");
+      mediaSelect.innerHTML = "";
+      mediaSelect.add(new Option("Video seçin", ""));
+      for (const item of data.items) {
+        let label = item.label || item.title;
+        if (item.width && item.height) label += " · " + item.width + "×" + item.height;
+        mediaSelect.add(new Option(label, item.id));
+      }
+      mediaSelect.disabled = false;
+      if (!data.items.length) mediaSelect.innerHTML = '<option value="">Bu kategoride transcode edilecek içerik yok</option>';
+    } catch (error) {
+      mediaSelect.innerHTML = '<option value="">İçerik listesi yüklenemedi</option>';
+      errorBox.hidden = false;
+      errorBox.textContent = error.message;
+    }
+  });
+  mediaSelect.addEventListener("change", () => {
+    addButton.disabled = !mediaSelect.value;
+    errorBox.hidden = true;
+  });
+  builder.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    addButton.disabled = true;
+    errorBox.hidden = true;
+    try {
+      const response = await fetch(builder.action, {method:"POST",headers:{"X-Requested-With":"XMLHttpRequest"},body:new FormData(builder)});
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.error || "Kuyruğa eklenemedi.");
+      addDraftCard(data.draft);
+      mediaSelect.value = "";
+      addButton.disabled = true;
+      queueMessage.textContent = "İçerik onay bekleyen kuyruğa eklendi.";
+    } catch (error) {
+      errorBox.hidden = false;
+      errorBox.textContent = error.message;
+      addButton.disabled = !mediaSelect.value;
+    }
+  });
+  draftList.addEventListener("click", async (event) => {
+    const button = event.target.closest(".remove-draft");
+    if (!button) return;
+    button.disabled = true;
+    try {
+      const body = new FormData();
+      body.append("csrf_token", csrfToken);
+      const response = await fetch("/transcodes/jobs/drafts/" + button.dataset.id + "/remove", {method:"POST",headers:{"X-Requested-With":"XMLHttpRequest"},body});
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.error || "Taslak kaldırılamadı.");
+      button.closest("[data-draft-id]").remove();
+      refreshQueueState();
+    } catch (error) {
+      button.disabled = false;
+      queueMessage.textContent = error.message;
+    }
+  });
+  approveButton.addEventListener("click", async () => {
+    if (!draftList.querySelector("[data-draft-id]")) return;
+    if (!window.confirm("Onay bekleyen tüm videolar sırayla başlatılsın mı?")) return;
+    approveButton.disabled = true;
+    const body = new FormData();
+    body.append("csrf_token", csrfToken);
+    try {
+      const response = await fetch("{{ url_for('transcodes.approve_queue') }}", {method:"POST",headers:{"X-Requested-With":"XMLHttpRequest"},body});
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.error || "Kuyruk başlatılamadı.");
+      queueMessage.textContent = data.count + " video sıraya alındı. Aynı anda tek video işlenecek.";
+      window.location.reload();
+    } catch (error) {
+      queueMessage.textContent = error.message;
+      approveButton.disabled = false;
+    }
+  });
+  refreshQueueState();
+})();
+</script>
 {% if jobs|selectattr('status','in',['queued','processing'])|list %}<meta http-equiv="refresh" content="12">{% endif %}
 {% endblock %}
