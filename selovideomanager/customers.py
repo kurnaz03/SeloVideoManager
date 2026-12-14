@@ -413,6 +413,15 @@ def _allowed_categories(user):
             (user["id"],),
         ).fetchall()
     }
+    live_ids = {
+        row["category_id"] for row in db.execute(
+            """SELECT DISTINCT lc.category_id
+               FROM media_user_bouquet ub
+               JOIN bouquet_live_category lc ON lc.bouquet_id = ub.bouquet_id
+               WHERE ub.user_id = ?""",
+            (user["id"],),
+        ).fetchall()
+    }
     if user["package_id"] is not None:
         movie_ids.update(
             row["category_id"] for row in db.execute(
@@ -432,8 +441,16 @@ def _allowed_categories(user):
                 (user["package_id"],),
             ).fetchall()
         )
-    return movie_ids, series_ids
-
+        live_ids.update(
+            row["category_id"] for row in db.execute(
+                """SELECT DISTINCT lc.category_id
+                   FROM service_package_bouquet pb
+                   JOIN bouquet_live_category lc ON lc.bouquet_id = pb.bouquet_id
+                   WHERE pb.package_id = ?""",
+                (user["package_id"],),
+            ).fetchall()
+        )
+    return movie_ids, series_ids, live_ids
 
 def _clean_tag(value):
     return " ".join(str(value or "").replace('"', "").replace(",", " ").split())
@@ -462,7 +479,7 @@ def _media_extension(relative_path):
 
 
 def _playlist_response(user, auth_mode, token=None, password=None):
-    movie_categories, series_categories = _allowed_categories(user)
+    movie_categories, series_categories, live_categories = _allowed_categories(user)
     db = get_db()
     entries = []
     if movie_categories:
@@ -479,7 +496,7 @@ def _playlist_response(user, auth_mode, token=None, password=None):
         )
     if series_categories:
         ids = sorted(series_categories)
-        marks = ",".join("?" for _ in ids)
+        marks = ",".join("?" for _ in series_categories)
         entries.extend(
             ("episode", row) for row in db.execute(
                 f"""SELECT ep.id, ep.name, ep.episode_number, ep.relative_path,
@@ -494,6 +511,19 @@ def _playlist_response(user, auth_mode, token=None, password=None):
                       AND trim(ep.relative_path) <> ''
                     ORDER BY c.name COLLATE NOCASE, s.name COLLATE NOCASE,
                              ss.season_number, ep.episode_number""",
+                ids,
+            ).fetchall()
+        )
+    if live_categories:
+        ids = sorted(live_categories)
+        marks = ",".join("?" for _ in ids)
+        entries.extend(
+            ("live", row) for row in db.execute(
+                f"""SELECT ch.id, ch.name, ch.access_token, c.name AS category_name
+                    FROM vod_live_channel ch
+                    JOIN live_channel_category c ON c.id = ch.live_category_id
+                    WHERE ch.is_enabled = 1 AND ch.live_category_id IN ({marks})
+                    ORDER BY c.name COLLATE NOCASE, ch.name COLLATE NOCASE""",
                 ids,
             ).fetchall()
         )
@@ -512,7 +542,7 @@ def _playlist_response(user, auth_mode, token=None, password=None):
                 media_url = url_for(
                     "customers.movie_stream", token=token, movie_id=item["id"], _external=True
                 )
-        else:
+        elif kind == "episode":
             if _available_media_file(item["relative_path"]) is None:
                 continue
             title = (
@@ -531,6 +561,12 @@ def _playlist_response(user, auth_mode, token=None, password=None):
                     "customers.episode_stream", token=token, episode_id=item["id"],
                     extension=extension, _external=True
                 )
+        else:
+            title = item["name"]
+            media_url = url_for(
+                "vod_channels.hls_file", access_token=item["access_token"],
+                filename="index.m3u8", _external=True,
+            )
         group = _clean_tag(item["category_name"])
         lines.append(f'#EXTINF:-1 group-title="{group}",{_clean_tag(title)}')
         lines.append(media_url)
@@ -542,7 +578,6 @@ def _playlist_response(user, auth_mode, token=None, password=None):
     )
     response.headers["Cache-Control"] = "private, no-store"
     return response
-
 
 @bp.get("/playlist/<token>.m3u")
 def playlist(token):
@@ -655,7 +690,7 @@ def _release_stream_slot(app, session_id):
 
 
 def _stream_file_for_authorized_user(user, media_type, media_id, extension=None):
-    movie_categories, series_categories = _allowed_categories(user)
+    movie_categories, series_categories, _live_categories = _allowed_categories(user)
     db = get_db()
     if media_type == "movie":
         if not movie_categories:
