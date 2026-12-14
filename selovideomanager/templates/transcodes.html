@@ -30,7 +30,7 @@
 .preview-logo.logo-bottom_left{bottom:var(--preview-margin);left:var(--preview-margin)}
 .preview-logo.logo-bottom_right{bottom:var(--preview-margin);right:var(--preview-margin)}
 .preview-logo.logo-center{top:50%;left:50%;transform:translate(-50%,-50%)}
-.preview-title{max-width:84%;padding:.28em .45em;border-radius:5px;background:rgba(0,0,0,.65);color:#fff;font-size:clamp(10px,4cqw,15px);font-weight:650;line-height:1.25;overflow-wrap:anywhere;text-align:center}
+.preview-title{max-width:84%;padding:.28em .45em;border-radius:5px;background:var(--title-bg,rgba(0,0,0,.65));color:var(--title-color,#fff);font-size:clamp(10px,var(--title-size,4cqw),48px);font-weight:650;line-height:1.25;overflow-wrap:anywhere;text-align:center}
 .preview-title.pos-top_left{top:2.2%;left:2.2%}.preview-title.pos-top_center{top:2.2%;left:50%;transform:translateX(-50%)}
 .preview-title.pos-top_right{top:2.2%;right:2.2%}.preview-title.pos-middle_left{top:50%;left:2.2%;transform:translateY(-50%)}
 .preview-title.pos-center{top:50%;left:50%;transform:translate(-50%,-50%)}
@@ -95,7 +95,7 @@
           <img class="preview-logo logo-{{ item.profile_settings.get('logo_position', 'top_left') }}" src="{{ url_for('transcodes.profile_logo', profile_id=item.profile_settings.get('profile_id')) }}" alt="" style="--preview-margin:{{ ((item.profile_settings.get('logo_margin',24) / item.profile_settings.get('width',1920)) * 100)|round(2) }}%;width:{{ item.profile_settings.get('logo_width',18) }}%;opacity:{{ item.profile_settings.get('logo_opacity',85) / 100 }}">
           {% endif %}
           {% if item.profile_settings.get('overlay_title_enabled') and item.profile_settings.get('overlay_title_text') %}
-          <span class="preview-title pos-{{ item.profile_settings.get('overlay_title_position','bottom_right') }}">{{ item.profile_settings.get('overlay_title_text') }}</span>
+          <span class="preview-title pos-{{ item.profile_settings.get('overlay_title_position','bottom_right') }}" style="--title-size:{{ (item.profile_settings.get('overlay_title_font_size',36) / item.profile_settings.get('width',1920) * 100)|round(2) }}cqw;--title-color:{{ item.profile_settings.get('overlay_title_color','#ffffff') }};--title-bg:{% if item.profile_settings.get('overlay_title_background_enabled',1) %}{{ item.profile_settings.get('overlay_title_background_color','#000000') }}{{ '%02X'|format((item.profile_settings.get('overlay_title_background_opacity',65)*255/100)|round|int) }}{% else %}transparent{% endif %}">{{ item.profile_settings.get('overlay_title_text') }}</span>
           {% endif %}
         </div>
         <small class="muted">10 saniyelik önizlemede profil logosu ve başlık gösterilir; işlem onaylanınca videoya da uygulanır.</small>
@@ -117,7 +117,7 @@
           <div class="transcode-row-top"><div><div class="transcode-row-title">{{ job.media_title or 'Kütüphane videosu' }}</div><div class="transcode-row-meta">{{ job.profile_label }} · {{ job.worker_name or 'Ana sunucu' }}</div></div><span class="transcode-status job-status" data-status="{{ job.status }}">{{ {'queued':'Kuyrukta','processing':'Dönüştürülüyor','completed':'Tamamlandı','failed':'Hata','cancelled':'Durduruldu'}.get(job.status, job.status) }}</span></div>
           <div class="transcode-progress"><progress class="job-progress" max="100" value="{{ 100 if job.status == 'completed' else (job.progress or 0) }}"></progress><small>İşleyici</small><small class="job-progress-label">%{{ '%.1f'|format(100 if job.status == 'completed' else (job.progress or 0)) }}</small></div>
           <div class="job-inline-error notice error">{{ job.error }}</div>
-          <div class="job-preview-wrap" hidden><video class="job-preview" controls preload="metadata" playsinline src="{{ url_for('transcodes.media_preview', movie_id=job.movie_id) }}"></video>{% if job.profile_settings.get('logo_path') and job.profile_settings.get('profile_id') %}<img class="preview-logo logo-{{ job.profile_settings.get('logo_position','top_left') }}" src="{{ url_for('transcodes.profile_logo', profile_id=job.profile_settings.get('profile_id')) }}" alt="" style="--preview-margin:{{ ((job.profile_settings.get('logo_margin',24) / job.profile_settings.get('width',1920)) * 100)|round(2) }}%;width:{{ job.profile_settings.get('logo_width',18) }}%;opacity:{{ job.profile_settings.get('logo_opacity',85) / 100 }}">{% endif %}{% if job.profile_settings.get('overlay_title_enabled') and job.profile_settings.get('overlay_title_text') %}<span class="preview-title pos-{{ job.profile_settings.get('overlay_title_position','bottom_right') }}">{{ job.profile_settings.get('overlay_title_text') }}</span>{% endif %}</div>
+          <div class="job-preview-wrap" hidden><video class="job-preview" controls preload="metadata" playsinline src="{{ url_for('transcodes.media_preview', movie_id=job.movie_id) }}"></video>{% if job.profile_settings.get('logo_path') and job.profile_settings.get('profile_id') %}<img class="preview-logo logo-{{ job.profile_settings.get('logo_position','top_left') }}" src="{{ url_for('transcodes.profile_logo', profile_id=job.profile_settings.get('profile_id')) }}" alt="" style="--preview-margin:{{ ((job.profile_settings.get('logo_margin',24) / job.profile_settings.get('width',1920)) * 100)|round(2) }}%;width:{{ job.profile_settings.get('logo_width',18) }}%;opacity:{{ job.profile_settings.get('logo_opacity',85) / 100 }}">{% endif %}{% if job.profile_settings.get('overlay_title_enabled') and job.profile_settings.get('overlay_title_text') %}<span class="preview-title pos-{{ job.profile_settings.get('overlay_title_position','bottom_right') }}" style="--title-size:{{ (job.profile_settings.get('overlay_title_font_size',36) / job.profile_settings.get('width',1920) * 100)|round(2) }}cqw;--title-color:{{ job.profile_settings.get('overlay_title_color','#ffffff') }};--title-bg:{% if job.profile_settings.get('overlay_title_background_enabled',1) %}{{ job.profile_settings.get('overlay_title_background_color','#000000') }}{{ '%02X'|format((job.profile_settings.get('overlay_title_background_opacity',65)*255/100)|round|int) }}{% else %}transparent{% endif %}">{{ job.profile_settings.get('overlay_title_text') }}</span>{% endif %}</div>
           <pre class="job-error-report" hidden>{{ job.error_report }}</pre>
           <div class="queue-actions job-actions">
             <button class="button button-primary" type="button" data-job-action="start" data-url="{{ url_for('transcodes.start_job', job_id=job.id) }}">Başlat</button>
@@ -389,6 +389,16 @@
       const titleOverlay = document.createElement("span");
       titleOverlay.className = "preview-title pos-" + (draft.overlay_position || "bottom_right");
       titleOverlay.textContent = draft.overlay_title_text;
+      const outputWidth = Math.max(1, Number(draft.output_width) || 1920);
+      titleOverlay.style.setProperty("--title-size", (Number(draft.title_font_size) || 36) / outputWidth * 100 + "cqw");
+      titleOverlay.style.setProperty("--title-color", draft.title_color || "#ffffff");
+      if (draft.title_background_enabled) {
+        const hex = String(draft.title_background_color || "#000000").replace("#", "");
+        const alpha = Math.round(Math.max(0, Math.min(100, Number(draft.title_background_opacity ?? 65))) * 255 / 100).toString(16).padStart(2, "0");
+        titleOverlay.style.setProperty("--title-bg", "#" + hex + alpha);
+      } else {
+        titleOverlay.style.setProperty("--title-bg", "transparent");
+      }
       preview.append(titleOverlay);
     }
     const note = document.createElement("small");
