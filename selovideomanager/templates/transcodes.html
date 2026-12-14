@@ -57,7 +57,7 @@
       <label for="server-choice">Dönüştürme sunucusu</label>
       <select id="server-choice" name="server_choice" required>
         <option value="">Sunucu seçin</option>
-        <option value="auto" data-auto="yes">Otomatik seç (yükü dengeler)</option>
+        <option value="auto" data-auto="yes" selected>Otomatik seç (yükü dengeler)</option>
         <option value="main" data-main="yes" data-gpu-vendor="cpu" data-agent-version="999">Ana sunucu</option>
         {% for server in server_options %}
         <option value="{{ server.id }}" data-balance="yes" data-gpu-vendor="{{ server.gpu_vendor or 'cpu' }}" data-agent-version="{{ server.last_version|int }}">
