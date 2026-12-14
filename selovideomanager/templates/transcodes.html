@@ -39,7 +39,7 @@
 .preview-title.pos-bottom_right{bottom:2.2%;right:2.2%}
 .queue-empty{padding:1rem;border:1px dashed var(--border,#d9e1ea);border-radius:12px;color:var(--muted,#667085);text-align:center}
 .queue-count{display:inline-flex;align-items:center;justify-content:center;min-width:1.55rem;height:1.55rem;padding:0 .35rem;border-radius:99px;background:#eaf8fa;color:#087e8b;font-weight:700;margin-left:.35rem}
-.queue-actions{display:flex;gap:.5rem;flex-wrap:wrap}.history-section{margin-top:1rem}
+.queue-actions{display:flex;gap:.5rem;flex-wrap:wrap}.history-section{display:none!important}.job-section{margin-top:1.2rem;padding-top:1rem;border-top:1px solid var(--border,#d9e1ea)}.job-preview-wrap[hidden],.job-error-report[hidden],.job-inline-error:empty{display:none}.job-preview-wrap{position:relative;width:min(100%,360px);margin-top:.35rem}.job-preview-wrap video{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#101828;border-radius:10px}.job-error-report{max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:.8rem;border-radius:10px;background:#111827;color:#e5e7eb;font-size:.78rem}.job-progress-label{font-weight:700;color:#087e8b}.job-actions .button{font-size:.82rem;padding:.45rem .65rem}
 @media(max-width:850px){.transcode-layout{grid-template-columns:1fr}}
 </style>
 
@@ -109,6 +109,28 @@
     </div>
     <p class="muted" style="margin:.6rem 0 0">Onay sonrası aynı anda yalnızca bir video dönüştürülür; tamamlanınca sıradaki otomatik başlar.</p>
     <div id="queue-message" role="status" style="margin-top:.6rem"></div>
+    <section class="job-section" aria-labelledby="job-section-title">
+      <div class="transcode-row-top"><div><h3 id="job-section-title" style="margin:0">İşlem kuyruğu</h3><small class="muted">Canlı ilerleme ve iş kontrolleri</small></div><button class="button button-secondary" id="clear-job-history" type="button">Temizle</button></div>
+      <div id="job-list" class="transcode-list" data-status-url="{{ url_for('transcodes.jobs_status') }}" style="margin-top:.75rem">
+        {% for job in jobs %}
+        <article class="transcode-row job-card" data-job-id="{{ job.id }}" data-status="{{ job.status }}">
+          <div class="transcode-row-top"><div><div class="transcode-row-title">{{ job.media_title or 'Kütüphane videosu' }}</div><div class="transcode-row-meta">{{ job.profile_label }} · {{ job.worker_name or 'Ana sunucu' }}</div></div><span class="transcode-status job-status" data-status="{{ job.status }}">{{ {'queued':'Kuyrukta','processing':'Dönüştürülüyor','completed':'Tamamlandı','failed':'Hata','cancelled':'Durduruldu'}.get(job.status, job.status) }}</span></div>
+          <div class="transcode-progress"><progress class="job-progress" max="100" value="{{ 100 if job.status == 'completed' else (job.progress or 0) }}"></progress><small>İşleyici</small><small class="job-progress-label">%{{ '%.1f'|format(100 if job.status == 'completed' else (job.progress or 0)) }}</small></div>
+          <div class="job-inline-error notice error">{{ job.error }}</div>
+          <div class="job-preview-wrap" hidden><video class="job-preview" controls preload="metadata" playsinline src="{{ url_for('transcodes.media_preview', movie_id=job.movie_id) }}"></video>{% if job.profile_settings.get('logo_path') and job.profile_settings.get('profile_id') %}<img class="preview-logo logo-{{ job.profile_settings.get('logo_position','top_left') }}" src="{{ url_for('transcodes.profile_logo', profile_id=job.profile_settings.get('profile_id')) }}" alt="" style="--preview-margin:{{ ((job.profile_settings.get('logo_margin',24) / job.profile_settings.get('width',1920)) * 100)|round(2) }}%;width:{{ job.profile_settings.get('logo_width',18) }}%;opacity:{{ job.profile_settings.get('logo_opacity',85) / 100 }}">{% endif %}{% if job.profile_settings.get('overlay_title_enabled') and job.profile_settings.get('overlay_title_text') %}<span class="preview-title pos-{{ job.profile_settings.get('overlay_title_position','bottom_right') }}">{{ job.profile_settings.get('overlay_title_text') }}</span>{% endif %}</div>
+          <pre class="job-error-report" hidden>{{ job.error_report }}</pre>
+          <div class="queue-actions job-actions">
+            <button class="button button-primary" type="button" data-job-action="start" data-url="{{ url_for('transcodes.start_job', job_id=job.id) }}">Başlat</button>
+            <button class="button button-secondary" type="button" data-job-action="stop" data-url="{{ url_for('transcodes.stop_job', job_id=job.id) }}">Durdur</button>
+            <button class="button button-secondary" type="button" data-job-action="preview">Önizle</button>
+            <button class="button button-secondary" type="button" data-job-action="report" {% if not job.error_report %}disabled{% endif %}>Hata raporu</button>
+            <button class="button button-secondary" type="button" data-job-action="delete" data-url="{{ url_for('transcodes.delete_job', job_id=job.id) }}">Sil</button>
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+      <div class="queue-empty" id="job-empty" {% if jobs %}hidden{% endif %}>Henüz son iş yok.</div>
+    </section>
   </section>
 </div>
 
@@ -124,6 +146,101 @@
   </article>{% endfor %}</div>{% else %}<p class="muted">Henüz transcode işi yok.</p>{% endif %}
 </section>
 
+<script>
+(() => {
+  const list = document.getElementById('job-list');
+  const token = document.querySelector('#transcode-builder input[name="csrf_token"]')?.value || '';
+  if (!list) return;
+  const labels = {draft:'Onay bekliyor',queued:'Kuyrukta',processing:'Dönüştürülüyor',completed:'Tamamlandı',failed:'Hata',cancelled:'Durduruldu'};
+  const statusUrl = list.dataset.statusUrl;
+  const updateCard = (card, job) => {
+    card.dataset.status = job.status;
+    const badge = card.querySelector('.job-status');
+    badge.dataset.status = job.status;
+    badge.textContent = labels[job.status] || job.status;
+    const progress = Number(job.progress || 0);
+    card.querySelector('.job-progress').value = job.status === 'completed' ? 100 : progress;
+    card.querySelector('.job-progress-label').textContent = '%' + (job.status === 'completed' ? '100.0' : progress.toFixed(1));
+    card.querySelector('.job-inline-error').textContent = job.error || '';
+    const report = card.querySelector('.job-error-report');
+    report.textContent = job.error_report || '';
+    card.querySelector('[data-job-action="report"]').disabled = !job.error_report;
+    card.querySelector('[data-job-action="start"]').hidden = !['draft','queued'].includes(job.status);
+    card.querySelector('[data-job-action="stop"]').hidden = !['draft','queued','processing'].includes(job.status);
+    card.querySelector('[data-job-action="delete"]').hidden = !['completed','failed','cancelled'].includes(job.status);
+  };
+  const pollJobs = async () => {
+    try {
+      const response = await fetch(statusUrl, {headers:{'X-Requested-With':'XMLHttpRequest'}});
+      if (!response.ok) return;
+      const data = await response.json();
+      const seen = new Set();
+      for (const job of data.jobs || []) {
+        const card = list.querySelector('[data-job-id="' + job.id + '"]');
+        if (card) { updateCard(card, job); seen.add(String(job.id)); }
+      }
+      list.querySelectorAll('.job-card').forEach(card => { if (!seen.has(card.dataset.jobId)) card.remove(); });
+      document.getElementById('job-empty').hidden = !!list.querySelector('.job-card');
+    } catch (_) {}
+  };
+  list.addEventListener('click', async event => {
+    const button = event.target.closest('[data-job-action]');
+    if (!button) return;
+    const card = button.closest('.job-card');
+    const action = button.dataset.jobAction;
+    if (action === 'preview') {
+      const wrap = card.querySelector('.job-preview-wrap');
+      const video = card.querySelector('.job-preview');
+      if (wrap.hidden) {
+        wrap.hidden = false;
+        video.currentTime = 0;
+        video.muted = true;
+        video.play().catch(() => {});
+        clearTimeout(video.previewTimer);
+        video.previewTimer = setTimeout(() => video.pause(), 10000);
+      } else {
+        video.pause();
+        wrap.hidden = true;
+      }
+      return;
+    }
+    if (action === 'report') {
+      card.querySelector('.job-error-report').hidden = !card.querySelector('.job-error-report').hidden;
+      return;
+    }
+    if (action === 'delete' && !window.confirm('Bu iş kaydı silinsin mi? Video dosyaları korunur.')) return;
+    if (action === 'stop' && !window.confirm('Dönüştürme işi durdurulsun mu?')) return;
+    button.disabled = true;
+    try {
+      const body = new FormData();
+      body.append('csrf_token', token);
+      const response = await fetch(button.dataset.url, {method:'POST',headers:{'X-Requested-With':'XMLHttpRequest'},body});
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.error || 'İşlem tamamlanamadı.');
+      if (action === 'delete') card.remove();
+      await pollJobs();
+    } catch (error) {
+      const errorBox = card.querySelector('.job-inline-error');
+      errorBox.textContent = error.message;
+    } finally { button.disabled = false; }
+  });
+  document.getElementById('clear-job-history').addEventListener('click', async event => {
+    if (!window.confirm('Tamamlanan, hatalı ve durdurulmuş iş kayıtları temizlensin mi? Video dosyaları korunur.')) return;
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      const body = new FormData(); body.append('csrf_token', token);
+      const response = await fetch('/transcodes/jobs/history/clear', {method:'POST',headers:{'X-Requested-With':'XMLHttpRequest'},body});
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.error || 'İş geçmişi temizlenemedi.');
+      await pollJobs();
+    } catch (error) { document.getElementById('queue-message').textContent = error.message; }
+    finally { button.disabled = false; }
+  });
+  pollJobs();
+  window.setInterval(pollJobs, 2000);
+})();
+</script>
 <script>
 (() => {
   const builder = document.getElementById("transcode-builder");
