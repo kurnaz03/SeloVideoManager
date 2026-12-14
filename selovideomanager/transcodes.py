@@ -171,7 +171,7 @@ def _profile_from_row(row):
 
 def _snapshot_for_preset(db, preset):
     if preset in PROFILES:
-        return _default_profile(preset)
+        raise ValueError("Hazır transcode profilleri kaldırıldı. Önce kendi profilinizi oluşturun.")
     if not preset.startswith("profile:"):
         raise ValueError("Dönüştürme profili geçersiz.")
     try:
@@ -888,7 +888,7 @@ def index():
            WHERE EXISTS (SELECT 1 FROM tv_series s WHERE s.category_id=c.id)
            ORDER BY c.name COLLATE NOCASE"""
     ).fetchall()]
-    profiles = dict(PROFILES)
+    profiles = {}
     for row in db.execute("SELECT id, name, settings_json FROM transcode_profile ORDER BY name COLLATE NOCASE").fetchall():
         try:
             settings = json.loads(row["settings_json"] or "{}")
