@@ -516,7 +516,7 @@ def _load_jobs(db, limit=40):
                       s.name AS worker_name
                FROM transcode_job t
                LEFT JOIN movie m ON m.id=t.movie_id
-               LEFT JOIN series_episode ep ON ep.relative_path=t.source_path
+               LEFT JOIN series_episode ep ON ep.relative_path=m.relative_path
                LEFT JOIN tv_series ts ON ts.id=ep.series_id
                LEFT JOIN series_season ss ON ss.id=ep.season_id
                LEFT JOIN balance_server s ON s.id=t.worker_server_id
@@ -769,7 +769,7 @@ def index():
     for row in db.execute("SELECT id, name FROM transcode_profile ORDER BY name COLLATE NOCASE").fetchall():
         profiles[f"profile:{row['id']}"] = {"label": row["name"]}
     all_jobs = _load_jobs(db, limit=500)
-    draft_queue = [item for item in all_jobs if item["status"] == "draft"]
+    draft_queue = list(reversed([item for item in all_jobs if item["status"] == "draft"]))
     jobs = [item for item in all_jobs if item["status"] != "draft"][:40]
     return render_template(
         "transcodes.html", movie_categories=movie_categories, series_categories=series_categories,
