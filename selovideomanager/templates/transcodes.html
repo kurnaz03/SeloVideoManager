@@ -57,9 +57,14 @@
       <label for="transcode-media">Film veya bölüm</label>
       <select id="transcode-media" name="movie_id" required disabled><option value="">Önce kategori seçin</option></select>
       <label for="transcode-preset">Transcode profili</label>
-      <select id="transcode-preset" name="preset" required>
-        {% for key, profile in profiles.items() %}<option value="{{ key }}" data-acceleration="{{ profile.get('acceleration', 'auto') }}" data-min-agent-version="{{ profile.get('min_agent_version', 2) }}">{{ profile.label }}</option>{% endfor %}
+      <select id="transcode-preset" name="preset" required {% if not profiles %}disabled{% endif %}>
+        {% if profiles %}
+          {% for key, profile in profiles.items() %}<option value="{{ key }}" data-acceleration="{{ profile.get('acceleration', 'auto') }}" data-min-agent-version="{{ profile.get('min_agent_version', 2) }}">{{ profile.label }}</option>{% endfor %}
+        {% else %}
+          <option value="" selected disabled>Önce kendi transcode profilinizi oluşturun</option>
+        {% endif %}
       </select>
+      {% if not profiles %}<p class="form-help">Hazır profiller kaldırıldı. Dönüştürmeye başlamadan önce <a href="{{ url_for('transcodes.profile_new') }}">transcode profili oluşturun</a>.</p>{% endif %}
       <label for="server-choice">Dönüştürme sunucusu</label>
       <select id="server-choice" name="server_choice" required>
         <option value="" selected>Sunucu seçin</option>
