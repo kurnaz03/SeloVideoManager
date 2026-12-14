@@ -505,6 +505,41 @@ def _latest_release():
     return tag.removeprefix("v")
 
 
+
+def _release_history(limit=20):
+    request = Request(
+        f"https://api.github.com/repos/{OWNER_REPO}/releases?per_page={int(limit)}",
+        headers={"Accept": "application/vnd.github+json", "User-Agent": "SeloVideoManager-Updater"},
+    )
+    try:
+        with urlopen(request, timeout=8) as response:
+            payload = json.loads(response.read(2 * 1024 * 1024).decode("utf-8"))
+    except (OSError, URLError, TimeoutError, json.JSONDecodeError):
+        return []
+    history = []
+    for item in payload if isinstance(payload, list) else []:
+        if item.get("draft") or item.get("prerelease"):
+            continue
+        tag = str(item.get("tag_name") or "")
+        try:
+            release_version = _version_tuple(tag)
+        except ValueError:
+            continue
+        history.append({
+            "tag": tag,
+            "version": tag.removeprefix("v"),
+            "name": str(item.get("name") or f"SeloVideoManager {tag}")[:180],
+            "body": str(item.get("body") or "").strip()[:12000],
+            "published_at": str(item.get("published_at") or item.get("created_at") or ""),
+            "html_url": str(item.get("html_url") or ""),
+            "_version_tuple": release_version,
+        })
+    history.sort(key=lambda item: item["_version_tuple"], reverse=True)
+    for item in history:
+        item.pop("_version_tuple", None)
+    return history
+
+
 def _update_status():
     database_path = Path(current_app.config["DATABASE_PATH"])
     status_path = database_path.parent / "update-status.json"
@@ -597,6 +632,7 @@ def updates():
         "updates.html",
         current_version=current_version,
         latest_version=latest_version,
+        release_history=_release_history(),
         update_available=update_available,
         update_error=error,
         update_status=status,
