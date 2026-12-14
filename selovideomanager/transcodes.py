@@ -763,8 +763,8 @@ def _finalize_output(app, job_id, staged_output, worker_server_id=None):
 @login_required
 def index():
     db = get_db()
-    movie_categories = db.execute("SELECT id, name FROM movie_category ORDER BY name COLLATE NOCASE").fetchall()
-    series_categories = db.execute("SELECT id, name FROM series_category ORDER BY name COLLATE NOCASE").fetchall()
+    movie_categories = [dict(row) for row in db.execute("SELECT id, name FROM movie_category ORDER BY name COLLATE NOCASE").fetchall()]
+    series_categories = [dict(row) for row in db.execute("SELECT id, name FROM series_category ORDER BY name COLLATE NOCASE").fetchall()]
     profiles = dict(PROFILES)
     for row in db.execute("SELECT id, name FROM transcode_profile ORDER BY name COLLATE NOCASE").fetchall():
         profiles[f"profile:{row['id']}"] = {"label": row["name"]}
