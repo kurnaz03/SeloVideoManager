@@ -283,25 +283,35 @@ def _media_paths(relative_path):
     return root, source
 
 
-def _choose_server(db, acceleration='auto', min_agent_version=2):
+def _compatible_servers(db, acceleration="auto", min_agent_version=2):
     cutoff = (datetime.now(timezone.utc) - timedelta(seconds=45)).strftime("%Y-%m-%d %H:%M:%S")
     rows = db.execute(
-        """SELECT s.id, s.last_version, s.gpu_status, s.gpu_name, s.active_jobs,
+        """SELECT s.id, s.name, s.last_version, s.gpu_status, s.gpu_name, s.active_jobs,
+                  s.load_1m, s.cpu_cores, s.ram_total_gib, s.ram_used_percent,
                   (SELECT COUNT(*) FROM download_job d
                    WHERE d.worker_server_id=s.id AND d.status IN ('queued','downloading','paused')) +
                   (SELECT COUNT(*) FROM transcode_job t
                    WHERE t.worker_server_id=s.id AND t.status IN ('queued','processing','paused')) AS work_count
            FROM balance_server s
            WHERE s.agent_enabled=1 AND s.agent_token_hash!=''
-             AND CAST(s.last_version AS INTEGER)>=2
+             AND CAST(s.last_version AS INTEGER)>=?
              AND s.last_seen_at>=?""",
-        (cutoff,),
+        (min_agent_version, cutoff),
     ).fetchall()
-    rows = [row for row in rows if int(row["last_version"] or 0) >= min_agent_version]
-    if acceleration in {"nvidia", "intel", "amd"}:
-        vendor = {"nvidia": "nvidia", "intel": "intel", "amd": "amd"}[acceleration]
-        rows = [row for row in rows
-                if row["gpu_status"] == "ready" and vendor in str(row["gpu_name"] or "").lower()]
+    result = []
+    for row in rows:
+        item = dict(row)
+        gpu_name = str(item.get("gpu_name") or "").lower()
+        item["gpu_vendor"] = next((vendor for vendor in ("nvidia", "intel", "amd") if vendor in gpu_name), "")
+        if acceleration in {"nvidia", "intel", "amd"}:
+            if item["gpu_status"] != "ready" or item["gpu_vendor"] != acceleration:
+                continue
+        result.append(item)
+    return result
+
+
+def _choose_server(db, acceleration="auto", min_agent_version=2):
+    rows = _compatible_servers(db, acceleration, min_agent_version)
     if not rows:
         return None
     ranked = sorted(
@@ -316,6 +326,31 @@ def _choose_server(db, acceleration='auto', min_agent_version=2):
     return ranked[0]["id"]
 
 
+def _select_server(db, requested, profile):
+    choice = str(requested or "auto").strip().lower()
+    acceleration = profile.get("acceleration", "auto")
+    min_agent_version = 3 if profile.get("profile_id") else 2
+    if choice == "auto":
+        server_id = _choose_server(db, acceleration, min_agent_version)
+        if acceleration in {"nvidia", "intel", "amd"} and server_id is None:
+            raise ValueError(f"{acceleration.upper()} için çevrimiçi ve uyumlu bir denge sunucusu bulunamadı.")
+        return "auto", server_id
+    if choice == "main":
+        if acceleration in {"nvidia", "intel", "amd"}:
+            raise ValueError("GPU hızlandırmalı profiller için uyumlu bir denge sunucusu seçin.")
+        return "main", None
+    try:
+        server_id = int(choice)
+    except ValueError:
+        raise ValueError("Dönüştürme sunucusu seçimi geçersiz.")
+    compatible = _compatible_servers(db, acceleration, min_agent_version)
+    if not any(row["id"] == server_id for row in compatible):
+        raise ValueError("Seçilen sunucu çevrimdışı veya bu profil için uyumlu değil. Sunucuyu yeniden seçin.")
+    return str(server_id), server_id
+
+
+
+
 def _job_dict(row):
     result = dict(row)
     try:
@@ -324,6 +359,17 @@ def _job_dict(row):
         snapshot = {}
     result["profile_label"] = snapshot.get("name") or PROFILES.get(result.get("preset"), {}).get("label", result.get("preset", ""))
     result["profile_settings"] = snapshot
+    choice = str(snapshot.get("server_choice") or "")
+    if result.get("worker_name"):
+        result["server_label"] = result["worker_name"]
+    elif choice == "main" or (result.get("status") != "draft" and result.get("worker_server_id") is None):
+        result["server_label"] = "Ana sunucu"
+    elif choice == "auto":
+        result["server_label"] = "Otomatik sunucu seçimi"
+    elif choice.isdigit():
+        result["server_label"] = f"Sunucu #{choice}"
+    else:
+        result["server_label"] = "Sunucu henüz seçilmedi"
     return result
 
 
@@ -813,14 +859,24 @@ def index():
            ORDER BY c.name COLLATE NOCASE"""
     ).fetchall()]
     profiles = dict(PROFILES)
-    for row in db.execute("SELECT id, name FROM transcode_profile ORDER BY name COLLATE NOCASE").fetchall():
-        profiles[f"profile:{row['id']}"] = {"label": row["name"]}
+    for row in db.execute("SELECT id, name, settings_json FROM transcode_profile ORDER BY name COLLATE NOCASE").fetchall():
+        try:
+            settings = json.loads(row["settings_json"] or "{}")
+        except (TypeError, ValueError):
+            settings = {}
+        profiles[f"profile:{row['id']}"] = {
+            "label": row["name"],
+            "acceleration": settings.get("acceleration", "auto"),
+            "min_agent_version": 3,
+        }
+    server_options = _compatible_servers(db, "auto", 2)
     all_jobs = _load_jobs(db, limit=500)
     draft_queue = list(reversed([item for item in all_jobs if item["status"] == "draft"]))
     jobs = [item for item in all_jobs if item["status"] != "draft"][:40]
     return render_template(
         "transcodes.html", movie_categories=movie_categories, series_categories=series_categories,
         profiles=profiles, draft_queue=draft_queue, jobs=jobs, overlay_positions=OVERLAY_POSITIONS,
+        server_options=server_options,
     )
 
 
@@ -922,10 +978,11 @@ def create_draft():
     profile["overlay_title_enabled"] = title_enabled
     profile["overlay_title_text"] = display_title if title_enabled else ""
     profile["overlay_title_position"] = title_position
-    min_agent_version = 3 if profile.get("profile_id") else 2
-    server_id = _choose_server(db, profile.get("acceleration", "auto"), min_agent_version)
-    if profile.get("acceleration") in {"nvidia", "intel", "amd"} and not server_id:
-        return jsonify(ok=False, error="Bu profil için uyumlu çevrimiçi GPU sunucusu bulunamadı."), 400
+    try:
+        server_choice, server_id = _select_server(db, request.form.get("server_choice", "auto"), profile)
+    except ValueError as error:
+        return jsonify(ok=False, error=str(error)), 400
+    profile["server_choice"] = server_choice
     profile["content_kind"] = kind
     profile["category_id"] = category_id
     cursor = db.execute(
@@ -950,7 +1007,9 @@ def create_draft():
         "logo_position": profile.get("logo_position", "top_left"),
         "logo_width": profile.get("logo_width", 18), "logo_opacity": profile.get("logo_opacity", 85),
         "logo_margin": profile.get("logo_margin", 24), "output_width": profile.get("width", 1920),
-        "server": "Denge sunucusu" if server_id else "Ana sunucu",
+        "server_choice": server_choice,
+        "server": ("Ana sunucu" if server_choice == "main" else
+                   next((item["name"] for item in _compatible_servers(db, profile.get("acceleration", "auto"), 3 if profile.get("profile_id") else 2) if item["id"] == server_id), "Otomatik seçim") if server_id else "Ana sunucu"),
     })
 
 
@@ -982,10 +1041,10 @@ def approve_queue():
             profile = json.loads(row["profile_json"] or "{}")
         except (TypeError, ValueError):
             profile = {}
-        min_agent_version = 3 if profile.get("profile_id") else 2
-        server_id = _choose_server(db, profile.get("acceleration", "auto"), min_agent_version)
-        if profile.get("acceleration") in {"nvidia", "intel", "amd"} and not server_id:
-            return jsonify(ok=False, error=f"{profile.get('name', row['preset'])} profili için uyumlu çevrimiçi GPU sunucusu bulunamadı."), 400
+        try:
+            _choice, server_id = _select_server(db, profile.get("server_choice", "auto"), profile)
+        except ValueError as error:
+            return jsonify(ok=False, error=f"{profile.get('name', row['preset'])}: {error}"), 400
         assignments.append((server_id, row["id"]))
     for server_id, job_id in assignments:
         db.execute("UPDATE transcode_job SET status='queued', worker_server_id=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='draft'", (server_id, job_id))
