@@ -35,6 +35,11 @@ PROFILE_CHOICES = {
     "subtitle_mode": {"drop", "copy"},
     "logo_position": {"top_left", "top_right", "bottom_left", "bottom_right", "center"},
 }
+OVERLAY_POSITIONS = {
+    "top_left": "Sol üst", "top_center": "Üst orta", "top_right": "Sağ üst",
+    "middle_left": "Orta sol", "center": "Tam orta", "middle_right": "Orta sağ",
+    "bottom_left": "Sol alt", "bottom_center": "Alt orta", "bottom_right": "Sağ alt",
+}
 
 _worker_lock = threading.Lock()
 _worker_running = False
@@ -318,6 +323,7 @@ def _job_dict(row):
     except (TypeError, ValueError):
         snapshot = {}
     result["profile_label"] = snapshot.get("name") or PROFILES.get(result.get("preset"), {}).get("label", result.get("preset", ""))
+    result["profile_settings"] = snapshot
     return result
 
 
@@ -575,6 +581,33 @@ def _select_encoder(profile):
     raise RuntimeError(f"Seçilen {acceleration} kodlayıcısı bu sunucuda hazır değil. Otomatik veya CPU seçin.")
 
 
+def _title_overlay_filter(profile, output):
+    title = str(profile.get("overlay_title_text") or "").replace("\r", " ").replace("\n", " ").strip()[:240]
+    if not profile.get("overlay_title_enabled") or not title:
+        return ""
+    overlay_file = Path(str(output) + ".title.txt")
+    overlay_file.write_text(title, encoding="utf-8")
+    path = str(overlay_file.resolve())
+    path = path.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'").replace(",", "\\,")
+    positions = {
+        "top_left": ("24", "24"),
+        "top_center": ("(w-text_w)/2", "24"),
+        "top_right": ("w-text_w-24", "24"),
+        "middle_left": ("24", "(h-text_h)/2"),
+        "center": ("(w-text_w)/2", "(h-text_h)/2"),
+        "middle_right": ("w-text_w-24", "(h-text_h)/2"),
+        "bottom_left": ("24", "h-text_h-24"),
+        "bottom_center": ("(w-text_w)/2", "h-text_h-24"),
+        "bottom_right": ("w-text_w-24", "h-text_h-24"),
+    }
+    x, y = positions.get(profile.get("overlay_title_position"), positions["bottom_right"])
+    font_size = max(20, min(72, int(profile.get("overlay_title_font_size", 36))))
+    return (
+        f"drawtext=textfile='{path}':fontcolor=white:fontsize={font_size}:"
+        f"x={x}:y={y}:box=1:boxcolor=black@0.65:boxborderw=12"
+    )
+
+
 def _ffmpeg_command(source, output, profile):
     backend, encoder = _select_encoder(profile)
     width, height = int(profile["width"]), int(profile["height"])
@@ -597,6 +630,7 @@ def _ffmpeg_command(source, output, profile):
         filters.append("format=yuv420p")
 
     logo = str(profile.get("logo_path") or "")
+    title_filter = _title_overlay_filter(profile, output)
     command = ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-loglevel", "error"]
     if backend == "intel":
         command += ["-init_hw_device", "qsv=hw:/dev/dri/renderD128", "-filter_hw_device", "hw"]
@@ -623,6 +657,8 @@ def _ffmpeg_command(source, output, profile):
             f"[logo0][base]scale2ref=w=main_w*{ratio:.2f}:h=-1[logo][base2];"
             f"[base2][logo]overlay=x={x}:y={y}:shortest=1"
         )
+        if title_filter:
+            filter_complex += "," + title_filter
         if backend == "amd":
             filter_complex += ",format=nv12,hwupload"
         else:
@@ -630,6 +666,8 @@ def _ffmpeg_command(source, output, profile):
         filter_complex += "[vout]"
         command += ["-filter_complex", filter_complex, "-map", "[vout]", "-map", "0:a?"]
     else:
+        if title_filter:
+            filters.append(title_filter)
         command += ["-map", "0:v:0", "-map", "0:a?", "-vf", ",".join(filters)]
 
     command += ["-c:v", encoder]
@@ -828,9 +866,10 @@ def create_draft():
         return jsonify(ok=False, error="Kategori ve video seçin."), 400
     kind = request.form.get("kind", "")
     preset = request.form.get("preset", "")
-    position = request.form.get("logo_position", "top_left")
-    if position not in PROFILE_CHOICES["logo_position"]:
-        return jsonify(ok=False, error="Logo konumu geçersiz."), 400
+    title_position = request.form.get("overlay_position", "bottom_right")
+    if title_position not in OVERLAY_POSITIONS:
+        return jsonify(ok=False, error="Yazı konumu geçersiz."), 400
+    title_enabled = request.form.get("overlay_title_enabled") == "yes"
     try:
         profile = _snapshot_for_preset(db, preset)
     except ValueError as error:
@@ -871,7 +910,9 @@ def create_draft():
             raise ValueError("Çıktı için ana sunucuda en az 1 GiB boş alan gerekli.")
     except (OSError, ValueError) as error:
         return jsonify(ok=False, error=str(error)), 400
-    profile["logo_position"] = position
+    profile["overlay_title_enabled"] = title_enabled
+    profile["overlay_title_text"] = display_title if title_enabled else ""
+    profile["overlay_title_position"] = title_position
     min_agent_version = 3 if profile.get("profile_id") else 2
     server_id = _choose_server(db, profile.get("acceleration", "auto"), min_agent_version)
     if profile.get("acceleration") in {"nvidia", "intel", "amd"} and not server_id:
@@ -894,7 +935,8 @@ def create_draft():
         "id": job_id, "movie_id": media["id"], "title": display_title,
         "profile": profile.get("name") or PROFILES.get(preset, {}).get("label", preset),
         "preview_url": url_for("transcodes.media_preview", movie_id=media["id"]),
-        "position": position, "server": "Denge sunucusu" if server_id else "Ana sunucu",
+        "overlay_title": title_enabled, "overlay_position": title_position,
+        "server": "Denge sunucusu" if server_id else "Ana sunucu",
     })
 
 
@@ -1314,6 +1356,8 @@ def _local_process(app, row):
             (str(error)[:500], str(error)[:1000], job_id),
         )
         db.commit()
+    finally:
+        Path(str(staged) + ".title.txt").unlink(missing_ok=True)
 
 
 def _worker_loop(app):
