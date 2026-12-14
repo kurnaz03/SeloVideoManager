@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}{{ 'VOD kanalı oluştur' if mode == 'new' else 'VOD kanalını düzenle' }} · SeloVideoManager{% endblock %}
+{% block content %}
+<header class="page-intro">
+  <div><h1>{{ 'VOD kanalı oluştur' if mode == 'new' else 'VOD kanalını düzenle' }}</h1><p>Yayında yalnızca seçtiğiniz transcode profilinin dönüştürülmüş videoları kullanılır.</p></div>
+  <a class="button button-secondary" href="{{ url_for('vod_channels.index') }}">Kanallara dön</a>
+</header>
+{% if mode == 'new' %}
+<section class="card profile-picker">
+  <form method="get" action="{{ url_for('vod_channels.create') }}">
+    <label for="profile-picker">Transcode profili</label>
+    <div class="profile-picker-row">
+      <select id="profile-picker" name="profile_id" required>
+        <option value="">Profil seçin</option>
+        {% for item in profiles %}<option value="{{ item.id }}" {% if profile and profile.id == item.id %}selected{% endif %}>{{ item.name }} · {{ item.video_count }} video</option>{% endfor %}
+      </select>
+      <button class="button button-secondary" type="submit">Profil videolarını getir</button>
+    </div>
+  </form>
+</section>
+{% endif %}
+{% if profile %}
+<form class="card vod-form" method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="profile_id" value="{{ profile.id }}">
+  <div class="form-grid">
+    <label>Kanal adı<input type="text" name="name" maxlength="100" required value="{{ channel.name if channel else '' }}" placeholder="Ör. CineTime 1 HD"></label>
+    {% if mode == 'edit' %}<div><label>Transcode profili</label><p class="locked-profile">{{ profile.name }} · profil düzenlenemez</p></div>{% endif %}
+  </div>
+  <div class="section-heading video-heading"><div><h2>Yayın listesi</h2><p>İşaretli videolar seçtiğiniz sırayla döngüye alınır.</p></div><div><button type="button" class="button button-secondary" id="select-all-videos">Tümünü seç</button> <button type="button" class="button button-secondary" id="clear-videos">Temizle</button></div></div>
+  {% if videos %}
+  <div class="vod-video-list">
+    {% for video in videos %}
+    <label class="vod-video-row">
+      <input type="checkbox" name="video_ids" value="{{ video.id }}" {% if video.id in selected_ids or (mode == 'new' and not selected_ids) %}checked{% endif %}>
+      <span class="vod-video-title"><strong>{{ video.title }}</strong><small>{{ video.width or '—' }} × {{ video.height or '—' }} · {{ video.container|upper }} · {{ ((video.duration_seconds or 0)|int // 60) }} dk</small></span>
+      <span class="vod-video-size">{{ (video.file_size or 0)|filesizeformat }}</span>
+    </label>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty-state"><strong>Bu profilde yayınlanabilir video yok</strong><p>Önce bu transcode profiliyle en az bir videoyu dönüştürün.</p><a class="button button-secondary" href="{{ url_for('transcodes.profile_list') }}">Transcode profillerine git</a></div>
+  {% endif %}
+  <div class="form-actions"><a class="button button-secondary" href="{{ url_for('vod_channels.index') }}">İptal</a><button class="button button-primary" type="submit" {% if not videos %}disabled{% endif %}>{{ 'Kanalı oluştur' if mode == 'new' else 'Kanalı kaydet' }}</button></div>
+</form>
+{% endif %}
+<style>
+.profile-picker,.vod-form{margin-bottom:16px}.profile-picker label,.form-grid label{display:grid;gap:7px;font-weight:650}.profile-picker-row{display:flex;gap:9px;margin-top:8px;max-width:680px}.profile-picker-row select{flex:1}.form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-bottom:25px}.locked-profile{margin:.5rem 0;color:var(--muted,#667085)}.video-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.video-heading h2{margin:0}.video-heading p{margin:4px 0 0;color:var(--muted,#667085)}.vod-video-list{display:grid;gap:8px}.vod-video-row{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--border,#d9e1ea);border-radius:12px;cursor:pointer}.vod-video-row input{width:18px;height:18px;flex:none}.vod-video-title{display:grid;gap:3px;flex:1;min-width:0}.vod-video-title strong{overflow-wrap:anywhere}.vod-video-title small,.vod-video-size{color:var(--muted,#667085);font-size:.83rem}.form-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}.form-actions .button:disabled{opacity:.5}.empty-state{text-align:center;padding:25px 10px}.empty-state p{color:var(--muted,#667085)}@media(max-width:600px){.profile-picker-row{flex-direction:column}.vod-video-size{display:none}}
+</style>
+<script>
+document.getElementById("select-all-videos")?.addEventListener("click",()=>document.querySelectorAll('input[name="video_ids"]').forEach(item=>item.checked=true));
+document.getElementById("clear-videos")?.addEventListener("click",()=>document.querySelectorAll('input[name="video_ids"]').forEach(item=>item.checked=false));
+</script>
+{% endblock %}
