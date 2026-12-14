@@ -4,13 +4,13 @@
 <header class="page-intro">
   <div>
     <h1>Bouquetler</h1>
-    <p>Film ve dizi kategorilerini gruplandır; kullanıcı profillerine bir veya birden fazla bouquet ata.</p>
+    <p>Film, dizi ve VOD Channels kategorilerini gruplandır; kullanıcılara ve paketlere bouquet üzerinden aç.</p>
   </div>
 </header>
 
 <section class="card settings-card">
   <div class="section-heading">
-    <div><h2>Yeni bouquet</h2><p class="muted">Bir bouquet'e film ve dizi kategorileri ekleyebilirsin.</p></div>
+    <div><h2>Yeni bouquet</h2><p class="muted">Bir bouquet'e film, dizi ve VOD Channels kategorileri ekleyebilirsin.</p></div>
   </div>
   <form method="post" action="{{ url_for('bouquets.create') }}" class="settings-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -35,6 +35,14 @@
           {% endfor %}
         {% else %}<p class="muted">Henüz dizi kategorisi yok.</p>{% endif %}
       </fieldset>
+      <fieldset class="bouquet-choice">
+        <legend>VOD Channels kategorileri</legend>
+        {% if live_categories %}
+          {% for category in live_categories %}
+            <label><input type="checkbox" name="live_category_ids" value="{{ category.id }}"> <span>{{ category.name }}</span></label>
+          {% endfor %}
+        {% else %}<p class="muted">Henüz VOD Channels kategorisi yok.</p>{% endif %}
+      </fieldset>
     </div>
     <button type="submit">Bouquet oluştur</button>
   </form>
@@ -48,7 +56,7 @@
       <article class="card bouquet-card">
         <form method="post" action="{{ url_for('bouquets.edit', bouquet_id=bouquet.id) }}" class="settings-form">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <div class="section-heading"><div><h3>{{ bouquet.name }}</h3><p class="muted">{{ bouquet.movie_count }} film kategorisi · {{ bouquet.series_count }} dizi kategorisi</p></div></div>
+          <div class="section-heading"><div><h3>{{ bouquet.name }}</h3><p class="muted">{{ bouquet.movie_count }} film · {{ bouquet.series_count }} dizi · {{ bouquet.live_count }} VOD Channels kategorisi</p></div></div>
           <label for="bouquet-name-{{ bouquet.id }}">Bouquet adı</label>
           <input id="bouquet-name-{{ bouquet.id }}" name="name" maxlength="80" value="{{ bouquet.name }}" required>
           <label for="bouquet-description-{{ bouquet.id }}">Açıklama</label>
@@ -65,6 +73,12 @@
               {% for category in series_categories %}
                 <label><input type="checkbox" name="series_category_ids" value="{{ category.id }}" {% if category.id in selected[bouquet.id].series_ids %}checked{% endif %}> <span>{{ category.name }}</span></label>
               {% else %}<p class="muted">Dizi kategorisi yok.</p>{% endfor %}
+            </fieldset>
+            <fieldset class="bouquet-choice">
+              <legend>VOD Channels kategorileri</legend>
+              {% for category in live_categories %}
+                <label><input type="checkbox" name="live_category_ids" value="{{ category.id }}" {% if category.id in selected[bouquet.id].live_ids %}checked{% endif %}> <span>{{ category.name }}</span></label>
+              {% else %}<p class="muted">VOD Channels kategorisi yok.</p>{% endfor %}
             </fieldset>
           </div>
           <div class="top-actions">
@@ -91,6 +105,6 @@
 </section>
 
 <style>
-.bouquet-section{margin:1.5rem 0}.bouquet-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:1rem}.bouquet-card{padding:1.25rem}.bouquet-choice-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin:1rem 0}.bouquet-choice{min-width:0;border:1px solid var(--border,#d8e0e9);border-radius:12px;padding:.85rem 1rem;display:grid;gap:.55rem}.bouquet-choice legend{font-weight:700;padding:0 .35rem}.bouquet-choice label,.bouquet-active{display:flex;align-items:flex-start;gap:.55rem;font-weight:400}.bouquet-choice input,.bouquet-active input{width:auto;margin:.2rem 0 0}.bouquet-choice label span{overflow-wrap:anywhere}.bouquet-user-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}.bouquet-user-fields>div{display:grid;gap:.45rem}.bouquet-user-list{margin-top:1.5rem}.bouquet-user-list h3{display:flex;gap:.5rem;align-items:center}.bouquet-user-row{border:1px solid var(--border,#d8e0e9);border-radius:12px;padding:1rem;margin:.75rem 0}.bouquet-user-row summary{display:flex;justify-content:space-between;gap:.75rem;cursor:pointer;font-weight:700}.bouquet-user-row form{margin-top:1rem}.top-actions{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}.top-actions form{margin:0}@media(max-width:720px){.bouquet-choice-grid,.bouquet-user-fields{grid-template-columns:1fr}.bouquet-user-row summary{align-items:flex-start;flex-direction:column}}
+.bouquet-section{margin:1.5rem 0}.bouquet-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:1rem}.bouquet-card{padding:1.25rem}.bouquet-choice-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem;margin:1rem 0}.bouquet-choice{min-width:0;border:1px solid var(--border,#d8e0e9);border-radius:12px;padding:.85rem 1rem;display:grid;gap:.55rem}.bouquet-choice legend{font-weight:700;padding:0 .35rem}.bouquet-choice label,.bouquet-active{display:flex;align-items:flex-start;gap:.55rem;font-weight:400}.bouquet-choice input,.bouquet-active input{width:auto;margin:.2rem 0 0}.bouquet-choice label span{overflow-wrap:anywhere}.bouquet-user-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}.bouquet-user-fields>div{display:grid;gap:.45rem}.bouquet-user-list{margin-top:1.5rem}.bouquet-user-list h3{display:flex;gap:.5rem;align-items:center}.bouquet-user-row{border:1px solid var(--border,#d8e0e9);border-radius:12px;padding:1rem;margin:.75rem 0}.bouquet-user-row summary{display:flex;justify-content:space-between;gap:.75rem;cursor:pointer;font-weight:700}.bouquet-user-row form{margin-top:1rem}.top-actions{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}.top-actions form{margin:0}@media(max-width:720px){.bouquet-choice-grid,.bouquet-user-fields{grid-template-columns:1fr}.bouquet-user-row summary{align-items:flex-start;flex-direction:column}}
 </style>
 {% endblock %}
