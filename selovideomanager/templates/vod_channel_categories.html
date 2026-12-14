@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}VOD Channel Kategorileri · SeloVideoManager{% endblock %}
+{% block content %}
+<header class="page-intro">
+  <div><h1>VOD Channel Kategorileri</h1><p>7/24 VOD kanallarını kategorilere ayır ve Bouquetler içinden kullanıcılara aç.</p></div>
+  <a class="button button-secondary" href="{{ url_for('vod_channels.index') }}">Kanallara dön</a>
+</header>
+
+<section class="card category-create">
+  <div class="section-heading"><div><h2>Yeni kategori</h2><p>Örnek: Film Kanalları, Dizi Kanalları veya CineTime.</p></div></div>
+  <form method="post" action="{{ url_for('vod_channels.create_category') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="live-category-name">Kategori adı</label>
+    <div class="category-create-row">
+      <input id="live-category-name" name="name" maxlength="80" required placeholder="Örn. Dizi Kanalları">
+      <button class="button button-primary" type="submit">Kategori oluştur</button>
+    </div>
+  </form>
+</section>
+
+<section class="category-section">
+  <div class="section-heading"><div><h2>Kayıtlı kategoriler</h2><p class="muted">{{ categories|length }} kategori</p></div></div>
+  {% if categories %}
+  <div class="category-list">
+    {% for category in categories %}
+    <article class="card category-row">
+      <div class="category-meta"><strong>{{ category.name }}</strong><span>{{ category.channel_count }} kanal</span></div>
+      <form class="category-edit" method="post" action="{{ url_for('vod_channels.edit_category', category_id=category.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label class="sr-only" for="live-category-{{ category.id }}">Kategori adı</label>
+        <input id="live-category-{{ category.id }}" name="name" maxlength="80" required value="{{ category.name }}">
+        <button class="button button-secondary" type="submit">Kaydet</button>
+      </form>
+      <form method="post" action="{{ url_for('vod_channels.delete_category', category_id=category.id) }}" onsubmit="return confirm('“{{ category.name }}” kategorisi silinsin mi? Bu kategorideki kanallar Genel kategorisine taşınır.');">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="button button-danger" type="submit">Sil</button>
+      </form>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="card empty-state"><strong>Henüz kategori yok</strong><p>İlk kategoriyi yukarıdaki formdan oluştur.</p></div>
+  {% endif %}
+</section>
+<style>
+.category-create{margin-bottom:1.25rem}.category-create form{max-width:680px}.category-create label{display:block;font-weight:650;margin-bottom:.45rem}.category-create-row{display:flex;gap:.65rem}.category-create-row input{flex:1}.category-section{margin:1.25rem 0}.category-list{display:grid;gap:.75rem}.category-row{display:grid;grid-template-columns:minmax(180px,.8fr) minmax(260px,1.3fr) auto;align-items:center;gap:1rem;padding:1rem 1.15rem}.category-meta{display:grid;gap:.2rem}.category-meta span{color:var(--muted,#667085);font-size:.84rem}.category-edit{display:flex;gap:.55rem}.category-edit input{flex:1}.category-row form{margin:0}.button-danger{background:#fff;border:1px solid #f04438;color:#b42318}.empty-state{text-align:center;padding:2rem;color:var(--muted,#667085)}.empty-state strong{color:var(--text,#101828)}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}@media(max-width:720px){.category-row{grid-template-columns:1fr}.category-edit{width:100%}.category-create-row{align-items:stretch;flex-direction:column}}
+</style>
+{% endblock %}
