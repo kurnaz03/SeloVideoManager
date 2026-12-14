@@ -17,6 +17,12 @@
 .transcode-progress small,.transcode-backup{color:var(--muted,#667085);font-size:.8rem}.transcode-backup{overflow-wrap:anywhere}
 .transcode-preview-wrap{position:relative;width:min(100%,360px);aspect-ratio:16/9;overflow:hidden;border-radius:10px;background:#101828;container-type:inline-size}
 .transcode-preview{width:100%;height:100%;aspect-ratio:16/9;object-fit:contain;background:#101828;border-radius:10px;display:block}
+.transcode-preview::-webkit-media-controls-fullscreen-button{display:none!important}
+.preview-fullscreen{position:absolute;top:.55rem;right:.55rem;z-index:5;display:grid;place-items:center;width:2.1rem;height:2.1rem;border:1px solid rgba(255,255,255,.55);border-radius:8px;background:rgba(16,24,40,.75);color:#fff;font-size:1.2rem;cursor:pointer}
+.preview-fullscreen:hover{background:rgba(16,24,40,.95)}
+.transcode-preview-wrap:fullscreen,.transcode-preview-wrap:-webkit-full-screen{width:100vw;height:100vh;max-width:none;aspect-ratio:auto;display:flex;align-items:center;justify-content:center;border-radius:0;background:#000}
+.transcode-preview-wrap:fullscreen .transcode-preview,.transcode-preview-wrap:-webkit-full-screen .transcode-preview{width:100%;height:100%;aspect-ratio:auto;object-fit:contain;border-radius:0}
+.transcode-preview-wrap:fullscreen .preview-fullscreen,.transcode-preview-wrap:-webkit-full-screen .preview-fullscreen{top:1rem;right:1rem;width:2.6rem;height:2.6rem}
 .preview-logo,.preview-title{position:absolute;z-index:2;pointer-events:none}
 .preview-logo{object-fit:contain;max-height:58%}
 .preview-logo.logo-top_left{top:var(--preview-margin);left:var(--preview-margin)}
@@ -56,8 +62,7 @@
       </select>
       <label for="server-choice">Dönüştürme sunucusu</label>
       <select id="server-choice" name="server_choice" required>
-        <option value="">Sunucu seçin</option>
-        <option value="auto" data-auto="yes" selected>Otomatik seç (yükü dengeler)</option>
+        <option value="" selected>Sunucu seçin</option>
         <option value="main" data-main="yes" data-gpu-vendor="cpu" data-agent-version="999">Ana sunucu</option>
         {% for server in server_options %}
         <option value="{{ server.id }}" data-balance="yes" data-gpu-vendor="{{ server.gpu_vendor or 'cpu' }}" data-agent-version="{{ server.last_version|int }}">
@@ -65,7 +70,7 @@
         </option>
         {% endfor %}
       </select>
-      <div class="transcode-hint" id="server-hint">Otomatik seçim, uygun sunucuyu yük durumuna göre belirler.</div>
+      <div class="transcode-hint" id="server-hint">Devam etmeden önce dönüştürme sunucusunu elle seç.</div>
       <label><input type="checkbox" name="overlay_title_enabled" value="yes"> Film/dizi adını videoya ekle</label>
       <label for="overlay-position">İçerik adının ekrandaki yeri</label>
       <select id="overlay-position" name="overlay_position">
@@ -84,7 +89,8 @@
       <article class="transcode-row" data-draft-id="{{ item.id }}">
         <div class="transcode-row-top"><div><div class="transcode-row-title">{{ item.media_title }}</div><div class="transcode-row-meta">{{ item.profile_label }} · {{ item.server_label }} · {% if item.profile_settings.get('overlay_title_enabled') %}Başlık: {{ overlay_positions.get(item.profile_settings.get('overlay_title_position'), 'Sağ alt') }}{% else %}Başlık yazısı kapalı{% endif %}</div></div><span class="transcode-status" data-status="draft">Onay bekliyor</span></div>
         <div class="transcode-preview-wrap">
-          <video class="transcode-preview" controls preload="metadata" src="{{ url_for('transcodes.media_preview', movie_id=item.movie_id) }}"></video>
+          <video class="transcode-preview" controls controlslist="nofullscreen" preload="metadata" src="{{ url_for('transcodes.media_preview', movie_id=item.movie_id) }}"></video>
+          <button class="preview-fullscreen" type="button" aria-label="Önizlemeyi tam ekran aç" title="Tam ekran">⛶</button>
           {% if item.profile_settings.get('logo_path') and item.profile_settings.get('profile_id') %}
           <img class="preview-logo logo-{{ item.profile_settings.get('logo_position', 'top_left') }}" src="{{ url_for('transcodes.profile_logo', profile_id=item.profile_settings.get('profile_id')) }}" alt="" style="--preview-margin:{{ ((item.profile_settings.get('logo_margin',24) / item.profile_settings.get('width',1920)) * 100)|round(2) }}%;width:{{ item.profile_settings.get('logo_width',18) }}%;opacity:{{ item.profile_settings.get('logo_opacity',85) / 100 }}">
           {% endif %}
@@ -157,26 +163,17 @@
       return versionOk && (!gpuRequired || gpuVendor === acceleration);
     });
     for (const option of serverSelect.options) {
-      if (!option.value) continue;
-      if (option.dataset.auto) {
-        option.hidden = gpuRequired && compatibleBalanceOptions.length === 0;
-      } else if (option.dataset.main) {
-        option.hidden = gpuRequired;
-      } else if (option.dataset.balance) {
-        option.hidden = !compatibleBalanceOptions.includes(option);
-      }
+      if (option.dataset.main) option.hidden = gpuRequired;
+      else if (option.dataset.balance) option.hidden = !compatibleBalanceOptions.includes(option);
     }
     const selected = serverSelect.selectedOptions[0];
-    if (selected && selected.hidden) {
-      const autoOption = [...serverSelect.options].find((option) => option.dataset.auto);
-      serverSelect.value = autoOption && !autoOption.hidden ? autoOption.value : "";
-    }
+    if (selected && selected.hidden) serverSelect.value = "";
     if (gpuRequired && compatibleBalanceOptions.length === 0) {
       serverHint.textContent = acceleration.toUpperCase() + " profili için çevrimiçi ve uyumlu bir GPU sunucusu bulunamadı.";
     } else if (gpuRequired) {
-      serverHint.textContent = "Yalnızca seçilen GPU hızlandırmasını destekleyen çevrimiçi sunucular listeleniyor.";
+      serverHint.textContent = "GPU profiline uygun çevrimiçi denge sunucusunu listeden elle seç.";
     } else {
-      serverHint.textContent = "Otomatik seçim yükü dengeler; istersen ana sunucuyu veya çevrimiçi bir denge sunucusunu seç.";
+      serverHint.textContent = "İşlemin yapılacağı ana veya çevrimiçi denge sunucusunu listeden elle seç.";
     }
     refreshBuilderState();
   }
@@ -197,7 +194,30 @@
       if (video.currentTime >= 10) video.currentTime = 0;
     });
   }
-  draftList.querySelectorAll("video.transcode-preview").forEach(bindTenSecondPreview);
+  function bindPreviewFullscreen(wrapper) {
+    const video = wrapper.querySelector("video.transcode-preview");
+    const button = wrapper.querySelector(".preview-fullscreen");
+    if (video) bindTenSecondPreview(video);
+    if (!button) return;
+    button.addEventListener("click", async () => {
+      try {
+        if (document.fullscreenElement === wrapper) {
+          await document.exitFullscreen();
+        } else if (wrapper.requestFullscreen) {
+          await wrapper.requestFullscreen();
+        }
+      } catch (_error) {
+        button.title = "Bu tarayıcı tam ekranı desteklemiyor";
+      }
+    });
+    document.addEventListener("fullscreenchange", () => {
+      const active = document.fullscreenElement === wrapper;
+      button.textContent = active ? "×" : "⛶";
+      button.title = active ? "Tam ekrandan çık" : "Tam ekran";
+      button.setAttribute("aria-label", button.title);
+    });
+  }
+  draftList.querySelectorAll(".transcode-preview-wrap").forEach(bindPreviewFullscreen);
   function addDraftCard(draft) {
     const card = document.createElement("article");
     card.className = "transcode-row";
@@ -222,10 +242,18 @@
     const video = document.createElement("video");
     video.className = "transcode-preview";
     video.controls = true;
+    video.setAttribute("controlslist", "nofullscreen");
     video.preload = "metadata";
     video.src = draft.preview_url;
-    bindTenSecondPreview(video);
     preview.append(video);
+    const fullscreenButton = document.createElement("button");
+    fullscreenButton.className = "preview-fullscreen";
+    fullscreenButton.type = "button";
+    fullscreenButton.setAttribute("aria-label", "Önizlemeyi tam ekran aç");
+    fullscreenButton.title = "Tam ekran";
+    fullscreenButton.textContent = "⛶";
+    preview.append(fullscreenButton);
+    bindPreviewFullscreen(preview);
     if (draft.logo_url) {
       const logo = document.createElement("img");
       logo.className = "preview-logo logo-" + (draft.logo_position || "top_left");
