@@ -35,8 +35,54 @@
     <p class="muted">Panel en güncel kararlı sürümde.</p>
   {% endif %}
 </section>
+
+<section class="card release-history-card">
+  <button class="button button-secondary" id="release-history-toggle" type="button" aria-expanded="false" aria-controls="release-history">
+    Güncelleme Hakkında
+  </button>
+  <div id="release-history" hidden>
+    <h2>Yapılan güncellemeler</h2>
+    <p class="muted">Sürüm notları GitHub’daki kararlı yayınlardan alınır.</p>
+    {% if release_history %}
+      <div class="release-history-list">
+      {% for release in release_history %}
+        <article class="release-history-item">
+          <div class="release-history-heading">
+            <h3>{{ release.name }}</h3>
+            <span class="tag">v{{ release.version }}</span>
+          </div>
+          {% if release.published_at %}<time class="muted">{{ release.published_at[:10] }}</time>{% endif %}
+          <div class="release-history-notes">{{ release.body or 'Bu sürüm için ayrıca açıklama eklenmemiş.' }}</div>
+          {% if release.html_url %}<a href="{{ release.html_url }}" target="_blank" rel="noopener noreferrer">GitHub sürüm notlarını aç</a>{% endif %}
+        </article>
+      {% endfor %}
+      </div>
+    {% else %}
+      <p class="muted">Sürüm geçmişi şu anda GitHub’dan alınamadı.</p>
+    {% endif %}
+  </div>
+</section>
+<style>
+.release-history-card{margin-top:1rem}
+#release-history{margin-top:1rem}
+.release-history-list{display:grid;gap:.8rem}
+.release-history-item{padding:1rem;border:1px solid var(--border,#d9e1ea);border-radius:12px;background:var(--surface,#fff)}
+.release-history-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:.8rem}
+.release-history-heading h3{margin:0 0 .4rem;font-size:1rem}
+.release-history-notes{margin:.65rem 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
+</style>
 <script>
 (() => {
+  const historyToggle = document.getElementById("release-history-toggle");
+  const releaseHistory = document.getElementById("release-history");
+  if (historyToggle && releaseHistory) {
+    historyToggle.addEventListener("click", () => {
+      const open = releaseHistory.hidden;
+      releaseHistory.hidden = !open;
+      historyToggle.setAttribute("aria-expanded", String(open));
+      historyToggle.textContent = open ? "Güncelleme Geçmişini Gizle" : "Güncelleme Hakkında";
+    });
+  }
   const panel = document.getElementById("update-panel");
   const live = document.getElementById("update-live-status");
   const bar = document.getElementById("update-progress-bar");
