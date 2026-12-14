@@ -484,9 +484,7 @@
       mediaSelect.value = stillAvailable ? String(preferredMedia) : "";
       mediaSelect.disabled = false;
       if (!data.items.length) {
-        const message = data.profile_hidden_count
-          ? "Bu profilde zaten dönüştürülmüş videolar var"
-          : "Bu kategoride transcode edilecek içerik yok";
+        const message = "Bu kategoride transcode edilecek içerik yok";
         mediaSelect.innerHTML = "";
         mediaSelect.add(new Option(message, ""));
       }
