@@ -125,6 +125,7 @@
             <button class="button button-secondary" type="button" data-job-action="preview">Önizle</button>
             <button class="button button-secondary" type="button" data-job-action="report" {% if not job.error_report %}disabled{% endif %}>Hata raporu</button>
             <button class="button button-secondary" type="button" data-job-action="delete" data-url="{{ url_for('transcodes.delete_job', job_id=job.id) }}">Sil</button>
+            <button class="button button-secondary" type="button" data-job-action="force-delete" data-url="{{ url_for('transcodes.delete_job', job_id=job.id) }}" hidden>Zorla temizle</button>
           </div>
         </article>
         {% endfor %}
@@ -168,6 +169,7 @@
     card.querySelector('[data-job-action="start"]').hidden = !['draft','queued'].includes(job.status);
     card.querySelector('[data-job-action="stop"]').hidden = !['draft','queued','processing'].includes(job.status);
     card.querySelector('[data-job-action="delete"]').hidden = !['completed','failed','cancelled'].includes(job.status);
+    card.querySelector('[data-job-action="force-delete"]').hidden = job.status !== 'processing' || !job.cancel_requested;
   };
   const pollJobs = async () => {
     try {
@@ -209,6 +211,7 @@
       return;
     }
     if (action === 'delete' && !window.confirm('Bu iş kaydı silinsin mi? Video dosyaları korunur.')) return;
+    if (action === 'force-delete' && !window.confirm('İptal isteği alınmış yerel iş zorla durdurulup kuyruk ve veritabanı kaydı silinsin mi? Video dosyaları korunur.')) return;
     if (action === 'stop' && !window.confirm('Dönüştürme işi durdurulsun mu?')) return;
     button.disabled = true;
     try {
@@ -217,7 +220,7 @@
       const response = await fetch(button.dataset.url, {method:'POST',headers:{'X-Requested-With':'XMLHttpRequest'},body});
       const data = await response.json();
       if (!response.ok || !data.ok) throw new Error(data.error || 'İşlem tamamlanamadı.');
-      if (action === 'delete') card.remove();
+      if (action === 'delete' || action === 'force-delete') card.remove();
       await pollJobs();
     } catch (error) {
       const errorBox = card.querySelector('.job-inline-error');
