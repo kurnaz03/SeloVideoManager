@@ -5,6 +5,9 @@
   <div><h1>{{ profile.name }} · Videolar</h1><p>Bu profilin gizli Vod Channels kategorisindeki içerikler. Kategoriden kaldırmak medya dosyasını silmez.</p></div>
   <a class="button button-secondary" href="{{ url_for('transcodes.profile_list') }}">Profillere dön</a>
 </header>
+<style>
+.profile-empty{padding:1.4rem;border:1px dashed #cbd7e1;border-radius:14px;text-align:center;color:#63788a}
+</style>
 <section class="card">
   {% if videos %}
   <div class="movie-table-wrap">
