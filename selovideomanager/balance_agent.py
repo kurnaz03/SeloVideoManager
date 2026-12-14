@@ -20,6 +20,7 @@ from urllib.request import Request, urlopen
 CONFIG_PATH = Path(os.environ.get("SELO_AGENT_CONFIG", "/etc/selovideomanager-agent.env"))
 DATA_DIR = Path(os.environ.get("SELO_AGENT_DATA", "/var/lib/selovideomanager-agent"))
 CHUNK_SIZE = 8 * 1024 * 1024
+MAX_REMOTE_FILE_BYTES = 100 * 1024 * 1024 * 1024
 PROGRESS_RE = re.compile(r"\[download\]\s+([0-9.]+)%")
 SPEED_RE = re.compile(r"\bat\s+([0-9.]+\s*[KMGTP]?i?B/s)\s+ETA\s+([0-9:]+)", re.I)
 QUALITY_FORMATS = {
