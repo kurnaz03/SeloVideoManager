@@ -14,7 +14,7 @@ from flask_login import login_required
 from werkzeug.utils import secure_filename
 
 from . import csrf, get_db
-from .movies import VIDEO_EXTENSIONS, _media_root, _probe_file
+from .movies import VIDEO_EXTENSIONS, _human_size, _media_root, _probe_file
 
 bp = Blueprint("transcodes", __name__, url_prefix="/transcodes")
 PROFILES = {
@@ -96,9 +96,28 @@ def init_db(app):
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )"""
         )
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS vod_channel_category_video (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                category_id INTEGER NOT NULL REFERENCES vod_channel_category(id) ON DELETE CASCADE,
+                movie_id INTEGER NOT NULL REFERENCES movie(id) ON DELETE CASCADE,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(category_id, movie_id)
+            )"""
+        )
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_vod_category_video_category ON vod_channel_category_video(category_id, movie_id)")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_vod_category_video_movie ON vod_channel_category_video(movie_id)")
         job_columns = {row[1] for row in connection.execute("PRAGMA table_info(transcode_job)").fetchall()}
         if "profile_json" not in job_columns:
             connection.execute("ALTER TABLE transcode_job ADD COLUMN profile_json TEXT NOT NULL DEFAULT '{}'")
+        connection.execute(
+            """INSERT OR IGNORE INTO vod_channel_category_video(category_id, movie_id)
+               SELECT c.id, t.movie_id
+               FROM transcode_job t
+               JOIN transcode_profile p ON t.preset='profile:' || p.id
+               JOIN vod_channel_category c ON c.transcode_profile_id=p.id
+               WHERE t.status='completed'"""
+        )
 
 
 def _default_profile(preset):
@@ -371,7 +390,9 @@ def _job_dict(row):
 def profile_list():
     rows = get_db().execute(
         """SELECT p.id, p.name, p.settings_json, p.logo_path, p.created_at,
-                  c.id AS category_id, c.is_hidden
+                  c.id AS category_id, c.is_hidden,
+                  (SELECT COUNT(*) FROM vod_channel_category_video v
+                   WHERE v.category_id=c.id) AS video_count
            FROM transcode_profile p
            LEFT JOIN vod_channel_category c ON c.transcode_profile_id=p.id
            ORDER BY p.name COLLATE NOCASE"""
@@ -385,6 +406,71 @@ def profile_list():
             item["settings"] = {}
         profiles.append(item)
     return render_template("transcode_profiles.html", profiles=profiles)
+
+
+@bp.get("/profiles/<int:profile_id>/videos")
+@login_required
+def profile_videos(profile_id):
+    db = get_db()
+    profile = db.execute(
+        """SELECT p.id, p.name, c.id AS category_id
+           FROM transcode_profile p
+           LEFT JOIN vod_channel_category c ON c.transcode_profile_id=p.id
+           WHERE p.id=?""", (profile_id,)
+    ).fetchone()
+    if not profile:
+        flash("Transcode profili bulunamadı.", "error")
+        return redirect(url_for("transcodes.profile_list"))
+    if not profile["category_id"]:
+        flash("Bu profilin gizli kategorisi bulunamadı.", "error")
+        return redirect(url_for("transcodes.profile_list"))
+    rows = db.execute(
+        """SELECT m.id, m.title, m.relative_path, m.file_size, m.width, m.height,
+                  m.container, m.duration_seconds
+           FROM vod_channel_category_video v
+           JOIN movie m ON m.id=v.movie_id
+           WHERE v.category_id=? AND m.present=1
+           ORDER BY m.title COLLATE NOCASE, m.relative_path""",
+        (profile["category_id"],),
+    ).fetchall()
+    videos = []
+    for row in rows:
+        item = dict(row)
+        item["size_label"] = _human_size(item.get("file_size"))
+        item["resolution_label"] = (
+            f"{item['width']} × {item['height']}"
+            if item.get("width") and item.get("height") else "—"
+        )
+        item["duration_label"] = (
+            f"{int(item['duration_seconds']) // 3600}:{(int(item['duration_seconds']) % 3600) // 60:02d}"
+            if item.get("duration_seconds") else "—"
+        )
+        videos.append(item)
+    return render_template("transcode_profile_videos.html", profile=profile, videos=videos)
+
+
+@bp.post("/profiles/<int:profile_id>/videos/<int:movie_id>/remove")
+@login_required
+def remove_profile_video(profile_id, movie_id):
+    db = get_db()
+    category = db.execute(
+        """SELECT c.id FROM transcode_profile p
+           JOIN vod_channel_category c ON c.transcode_profile_id=p.id
+           WHERE p.id=?""", (profile_id,)
+    ).fetchone()
+    if not category:
+        flash("Profilin gizli kategorisi bulunamadı.", "error")
+        return redirect(url_for("transcodes.profile_list"))
+    removed = db.execute(
+        "DELETE FROM vod_channel_category_video WHERE category_id=? AND movie_id=?",
+        (category["id"], movie_id),
+    ).rowcount
+    db.commit()
+    if removed:
+        flash("Video gizli kategoriden çıkarıldı; medya dosyası korundu.", "success")
+    else:
+        flash("Video bu gizli kategoride bulunamadı.", "error")
+    return redirect(url_for("transcodes.profile_videos", profile_id=profile_id))
 
 
 @bp.get("/profiles/new")
@@ -831,6 +917,25 @@ def _finalize_output(app, job_id, staged_output, worker_server_id=None):
                        WHERE id=? AND status='processing'""",
                     (stat.st_size, job_id),
                 )
+                try:
+                    profile_snapshot = json.loads(job["profile_json"] or "{}")
+                except (TypeError, ValueError):
+                    profile_snapshot = {}
+                try:
+                    profile_id = int(profile_snapshot.get("profile_id") or 0)
+                except (TypeError, ValueError):
+                    profile_id = 0
+                db.execute("DELETE FROM vod_channel_category_video WHERE movie_id=?", (job["movie_id"],))
+                if profile_id:
+                    category = db.execute(
+                        "SELECT id FROM vod_channel_category WHERE transcode_profile_id=?",
+                        (profile_id,),
+                    ).fetchone()
+                    if category:
+                        db.execute(
+                            "INSERT OR IGNORE INTO vod_channel_category_video(category_id,movie_id) VALUES(?,?)",
+                            (category["id"], job["movie_id"]),
+                        )
                 db.commit()
             except Exception:
                 db.rollback()
