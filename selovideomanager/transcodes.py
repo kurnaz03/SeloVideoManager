@@ -986,27 +986,78 @@ def media_options():
         category_id = int(request.args.get("category_id", ""))
     except (TypeError, ValueError):
         return jsonify(error="Kategori seçin."), 400
+    profile_id = None
+    selected_profile = request.args.get("preset", "").strip()
+    if selected_profile.startswith("profile:"):
+        try:
+            profile_id = int(selected_profile.split(":", 1)[1])
+        except ValueError:
+            return jsonify(error="Transcode profili geçersiz."), 400
+        if not get_db().execute(
+            "SELECT 1 FROM transcode_profile WHERE id=?", (profile_id,)
+        ).fetchone():
+            return jsonify(error="Transcode profili bulunamadı."), 404
+
     db = get_db()
+    hidden_count = 0
     if kind == "movie":
-        rows = db.execute(
-            """SELECT m.id, m.title, m.width, m.height, m.duration_seconds
-               FROM movie m
-               WHERE m.present=1 AND m.category_id=?
-                 AND NOT EXISTS (SELECT 1 FROM series_episode ep WHERE ep.relative_path=m.relative_path)
-               ORDER BY m.title COLLATE NOCASE LIMIT 2000""", (category_id,)
-        ).fetchall()
+        query = """SELECT m.id, m.title, m.width, m.height, m.duration_seconds
+                   FROM movie m
+                   WHERE m.present=1 AND m.category_id=?
+                     AND NOT EXISTS (SELECT 1 FROM series_episode ep WHERE ep.relative_path=m.relative_path)"""
+        params = [category_id]
+        if profile_id:
+            query += """ AND NOT EXISTS (
+                SELECT 1 FROM vod_channel_category_video v
+                JOIN vod_channel_category c ON c.id=v.category_id
+                WHERE v.movie_id=m.id AND c.transcode_profile_id=?
+            )"""
+            params.append(profile_id)
+            hidden_count = db.execute(
+                """SELECT COUNT(*) FROM movie m
+                   WHERE m.present=1 AND m.category_id=?
+                     AND NOT EXISTS (SELECT 1 FROM series_episode ep WHERE ep.relative_path=m.relative_path)
+                     AND EXISTS (
+                         SELECT 1 FROM vod_channel_category_video v
+                         JOIN vod_channel_category c ON c.id=v.category_id
+                         WHERE v.movie_id=m.id AND c.transcode_profile_id=?
+                     )""",
+                (category_id, profile_id),
+            ).fetchone()[0]
+        rows = db.execute(query + " ORDER BY m.title COLLATE NOCASE LIMIT 2000", params).fetchall()
         items = [dict(row) for row in rows]
     elif kind == "series":
+        query = """SELECT m.id, m.title, m.width, m.height,
+                          COALESCE(m.duration_seconds, ep.duration_seconds) AS duration_seconds,
+                          ts.name AS series_name, ss.season_number, ep.episode_number, ep.name AS episode_name
+                   FROM movie m
+                   JOIN series_episode ep ON ep.relative_path=m.relative_path
+                   JOIN tv_series ts ON ts.id=ep.series_id
+                   JOIN series_season ss ON ss.id=ep.season_id
+                   WHERE m.present=1 AND ts.category_id=?"""
+        params = [category_id]
+        if profile_id:
+            query += """ AND NOT EXISTS (
+                SELECT 1 FROM vod_channel_category_video v
+                JOIN vod_channel_category c ON c.id=v.category_id
+                WHERE v.movie_id=m.id AND c.transcode_profile_id=?
+            )"""
+            params.append(profile_id)
+            hidden_count = db.execute(
+                """SELECT COUNT(*) FROM movie m
+                   JOIN series_episode ep ON ep.relative_path=m.relative_path
+                   JOIN tv_series ts ON ts.id=ep.series_id
+                   WHERE m.present=1 AND ts.category_id=?
+                     AND EXISTS (
+                         SELECT 1 FROM vod_channel_category_video v
+                         JOIN vod_channel_category c ON c.id=v.category_id
+                         WHERE v.movie_id=m.id AND c.transcode_profile_id=?
+                     )""",
+                (category_id, profile_id),
+            ).fetchone()[0]
         rows = db.execute(
-            """SELECT m.id, m.title, m.width, m.height,
-                      COALESCE(m.duration_seconds, ep.duration_seconds) AS duration_seconds,
-                      ts.name AS series_name, ss.season_number, ep.episode_number, ep.name AS episode_name
-               FROM movie m
-               JOIN series_episode ep ON ep.relative_path=m.relative_path
-               JOIN tv_series ts ON ts.id=ep.series_id
-               JOIN series_season ss ON ss.id=ep.season_id
-               WHERE m.present=1 AND ts.category_id=?
-               ORDER BY ts.name COLLATE NOCASE, ss.season_number, ep.episode_number LIMIT 3000""", (category_id,)
+            query + " ORDER BY ts.name COLLATE NOCASE, ss.season_number, ep.episode_number LIMIT 3000",
+            params,
         ).fetchall()
         items = []
         for row in rows:
@@ -1015,8 +1066,7 @@ def media_options():
             items.append(item)
     else:
         return jsonify(error="İçerik türü geçersiz."), 400
-    return jsonify(items=items)
-
+    return jsonify(items=items, profile_hidden_count=hidden_count)
 
 @bp.post("/jobs/draft")
 @login_required
