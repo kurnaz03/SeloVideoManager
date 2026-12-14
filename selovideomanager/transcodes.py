@@ -110,14 +110,6 @@ def init_db(app):
         job_columns = {row[1] for row in connection.execute("PRAGMA table_info(transcode_job)").fetchall()}
         if "profile_json" not in job_columns:
             connection.execute("ALTER TABLE transcode_job ADD COLUMN profile_json TEXT NOT NULL DEFAULT '{}'")
-        connection.execute(
-            """INSERT OR IGNORE INTO vod_channel_category_video(category_id, movie_id)
-               SELECT c.id, t.movie_id
-               FROM transcode_job t
-               JOIN transcode_profile p ON t.preset='profile:' || p.id
-               JOIN vod_channel_category c ON c.transcode_profile_id=p.id
-               WHERE t.status='completed'"""
-        )
 
 
 def _default_profile(preset):
@@ -441,9 +433,10 @@ def profile_videos(profile_id):
             f"{item['width']} × {item['height']}"
             if item.get("width") and item.get("height") else "—"
         )
+        seconds = int(item.get("duration_seconds") or 0)
         item["duration_label"] = (
-            f"{int(item['duration_seconds']) // 3600}:{(int(item['duration_seconds']) % 3600) // 60:02d}"
-            if item.get("duration_seconds") else "—"
+            f"{seconds // 3600}:{(seconds % 3600) // 60:02d}:{seconds % 60:02d}"
+            if seconds else "—"
         )
         videos.append(item)
     return render_template("transcode_profile_videos.html", profile=profile, videos=videos)
