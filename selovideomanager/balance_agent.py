@@ -686,6 +686,33 @@ def _select_transcode_encoder(profile):
     raise RuntimeError(f"Seçilen {acceleration} kodlayıcısı sunucuda hazır değil. Otomatik veya CPU seçin.")
 
 
+def _title_overlay_filter(profile, output):
+    title = str(profile.get("overlay_title_text") or "").replace("\r", " ").replace("\n", " ").strip()[:240]
+    if not profile.get("overlay_title_enabled") or not title:
+        return ""
+    overlay_file = Path(str(output) + ".title.txt")
+    overlay_file.write_text(title, encoding="utf-8")
+    path = str(overlay_file.resolve())
+    path = path.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'").replace(",", "\\,")
+    positions = {
+        "top_left": ("24", "24"),
+        "top_center": ("(w-text_w)/2", "24"),
+        "top_right": ("w-text_w-24", "24"),
+        "middle_left": ("24", "(h-text_h)/2"),
+        "center": ("(w-text_w)/2", "(h-text_h)/2"),
+        "middle_right": ("w-text_w-24", "(h-text_h)/2"),
+        "bottom_left": ("24", "h-text_h-24"),
+        "bottom_center": ("(w-text_w)/2", "h-text_h-24"),
+        "bottom_right": ("w-text_w-24", "h-text_h-24"),
+    }
+    x, y = positions.get(profile.get("overlay_title_position"), positions["bottom_right"])
+    font_size = max(20, min(72, int(profile.get("overlay_title_font_size", 36))))
+    return (
+        f"drawtext=textfile='{path}':fontcolor=white:fontsize={font_size}:"
+        f"x={x}:y={y}:box=1:boxcolor=black@0.65:boxborderw=12"
+    )
+
+
 def _transcode_command(source, output, profile):
     backend, encoder = _select_transcode_encoder(profile)
     width, height = int(profile.get("width", 1920)), int(profile.get("height", 1080))
@@ -708,6 +735,7 @@ def _transcode_command(source, output, profile):
         filters.append("format=yuv420p")
 
     logo = str(profile.get("logo_path") or "")
+    title_filter = _title_overlay_filter(profile, output)
     command = ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-loglevel", "error"]
     if backend == "intel":
         command += ["-init_hw_device", "qsv=hw:/dev/dri/renderD128", "-filter_hw_device", "hw"]
@@ -733,9 +761,13 @@ def _transcode_command(source, output, profile):
             f"[logo0][base]scale2ref=w=main_w*{ratio:.2f}:h=-1[logo][base2];"
             f"[base2][logo]overlay=x={x}:y={y}:shortest=1"
         )
+        if title_filter:
+            graph += "," + title_filter
         graph += ",format=nv12,hwupload" if backend == "amd" else ",format=nv12" if backend == "intel" else ",format=yuv420p"
         command += ["-filter_complex", graph + "[vout]", "-map", "[vout]", "-map", "0:a?"]
     else:
+        if title_filter:
+            filters.append(title_filter)
         command += ["-map", "0:v:0", "-map", "0:a?", "-vf", ",".join(filters)]
 
     command += ["-c:v", encoder]
