@@ -38,13 +38,12 @@
       <select id="transcode-preset" name="preset" required>
         {% for key, profile in profiles.items() %}<option value="{{ key }}">{{ profile.label }}</option>{% endfor %}
       </select>
-      <label for="logo-position">Kanal logosu konumu</label>
-      <select id="logo-position" name="logo_position">
-        <option value="top_left">Sol üst köşe</option><option value="top_right">Sağ üst köşe</option>
-        <option value="bottom_left">Sol alt köşe</option><option value="bottom_right" selected>Sağ alt köşe</option>
-        <option value="center">Orta</option>
+      <label><input type="checkbox" name="overlay_title_enabled" value="yes"> Film/dizi adını videoya ekle</label>
+      <label for="overlay-position">İçerik adının ekrandaki yeri</label>
+      <select id="overlay-position" name="overlay_position">
+        {% for key, label in overlay_positions.items() %}<option value="{{ key }}" {% if key == 'bottom_right' %}selected{% endif %}>{{ label }}</option>{% endfor %}
       </select>
-      <div class="transcode-hint">Seçtiğin konum, profilde logo varsa bu içeriğe uygulanır. Kuyruğa ekledikten sonra 10 saniyelik video önizlemesi açabilirsin.</div>
+      <div class="transcode-hint">Başlık, kayıtlı film veya bölüm adından otomatik alınır. Kanal logosu konumu seçilen profilde kayıtlı kalır. Kuyruğa ekledikten sonra 10 saniyelik önizleme yapabilirsin.</div>
       <button class="button button-primary" id="add-to-queue" type="submit" disabled>Kuyruğa ekle</button>
       <div id="builder-error" class="notice error" hidden></div>
     </form>
@@ -55,7 +54,7 @@
     <div id="draft-list" class="transcode-list">
       {% for item in draft_queue %}
       <article class="transcode-row" data-draft-id="{{ item.id }}">
-        <div class="transcode-row-top"><div><div class="transcode-row-title">{{ item.media_title }}</div><div class="transcode-row-meta">{{ item.profile_label }} · {{ item.worker_name or 'Sunucu onayda seçilecek' }}</div></div><span class="transcode-status" data-status="draft">Onay bekliyor</span></div>
+        <div class="transcode-row-top"><div><div class="transcode-row-title">{{ item.media_title }}</div><div class="transcode-row-meta">{{ item.profile_label }} · {{ item.worker_name or 'Sunucu onayda seçilecek' }} · {% if item.profile_settings.get('overlay_title_enabled') %}Başlık: {{ overlay_positions.get(item.profile_settings.get('overlay_title_position'), 'Sağ alt') }}{% else %}Başlık yazısı kapalı{% endif %}</div></div><span class="transcode-status" data-status="draft">Onay bekliyor</span></div>
         <video class="transcode-preview" controls preload="metadata" src="{{ url_for('transcodes.media_preview', movie_id=item.movie_id) }}"></video>
         <small class="muted">Önizleme en fazla 10 saniye oynatılır.</small>
         <div class="queue-actions"><button class="button button-secondary remove-draft" type="button" data-id="{{ item.id }}">Kuyruktan çıkar</button></div>
@@ -101,7 +100,7 @@
     movie: {{ movie_categories|tojson }},
     series: {{ series_categories|tojson }}
   };
-  const labels = {top_left:"Sol üst",top_right:"Sağ üst",bottom_left:"Sol alt",bottom_right:"Sağ alt",center:"Orta"};
+  const labels = {top_left:"Sol üst",top_center:"Üst orta",top_right:"Sağ üst",middle_left:"Orta sol",center:"Tam orta",middle_right:"Orta sağ",bottom_left:"Sol alt",bottom_center:"Alt orta",bottom_right:"Sağ alt"};
   const mediaUrl = "{{ url_for('transcodes.media_options') }}";
 
   function refreshQueueState() {
@@ -134,7 +133,7 @@
     title.textContent = draft.title;
     const meta = document.createElement("div");
     meta.className = "transcode-row-meta";
-    meta.textContent = draft.profile + " · " + draft.server + " · Logo: " + (labels[draft.position] || draft.position);
+    meta.textContent = draft.profile + " · " + draft.server + (draft.overlay_title_enabled ? " · Başlık: " + (labels[draft.overlay_position] || draft.overlay_position) : " · Başlık yazısı kapalı");
     text.append(title, meta);
     const status = document.createElement("span");
     status.className = "transcode-status";
