@@ -52,8 +52,20 @@
       <select id="transcode-media" name="movie_id" required disabled><option value="">Önce kategori seçin</option></select>
       <label for="transcode-preset">Transcode profili</label>
       <select id="transcode-preset" name="preset" required>
-        {% for key, profile in profiles.items() %}<option value="{{ key }}">{{ profile.label }}</option>{% endfor %}
+        {% for key, profile in profiles.items() %}<option value="{{ key }}" data-acceleration="{{ profile.get('acceleration', 'auto') }}" data-min-agent-version="{{ profile.get('min_agent_version', 2) }}">{{ profile.label }}</option>{% endfor %}
       </select>
+      <label for="server-choice">Dönüştürme sunucusu</label>
+      <select id="server-choice" name="server_choice" required>
+        <option value="">Sunucu seçin</option>
+        <option value="auto" data-auto="yes">Otomatik seç (yükü dengeler)</option>
+        <option value="main" data-main="yes" data-gpu-vendor="cpu" data-agent-version="999">Ana sunucu</option>
+        {% for server in server_options %}
+        <option value="{{ server.id }}" data-balance="yes" data-gpu-vendor="{{ server.gpu_vendor or 'cpu' }}" data-agent-version="{{ server.last_version|int }}">
+          {{ server.name }} · {{ server.gpu_name if server.gpu_status == 'ready' and server.gpu_name else 'CPU' }} · {{ server.work_count or 0 }} iş
+        </option>
+        {% endfor %}
+      </select>
+      <div class="transcode-hint" id="server-hint">Otomatik seçim, uygun sunucuyu yük durumuna göre belirler.</div>
       <label><input type="checkbox" name="overlay_title_enabled" value="yes"> Film/dizi adını videoya ekle</label>
       <label for="overlay-position">İçerik adının ekrandaki yeri</label>
       <select id="overlay-position" name="overlay_position">
@@ -70,7 +82,7 @@
     <div id="draft-list" class="transcode-list">
       {% for item in draft_queue %}
       <article class="transcode-row" data-draft-id="{{ item.id }}">
-        <div class="transcode-row-top"><div><div class="transcode-row-title">{{ item.media_title }}</div><div class="transcode-row-meta">{{ item.profile_label }} · {{ item.worker_name or 'Sunucu onayda seçilecek' }} · {% if item.profile_settings.get('overlay_title_enabled') %}Başlık: {{ overlay_positions.get(item.profile_settings.get('overlay_title_position'), 'Sağ alt') }}{% else %}Başlık yazısı kapalı{% endif %}</div></div><span class="transcode-status" data-status="draft">Onay bekliyor</span></div>
+        <div class="transcode-row-top"><div><div class="transcode-row-title">{{ item.media_title }}</div><div class="transcode-row-meta">{{ item.profile_label }} · {{ item.server_label }} · {% if item.profile_settings.get('overlay_title_enabled') %}Başlık: {{ overlay_positions.get(item.profile_settings.get('overlay_title_position'), 'Sağ alt') }}{% else %}Başlık yazısı kapalı{% endif %}</div></div><span class="transcode-status" data-status="draft">Onay bekliyor</span></div>
         <div class="transcode-preview-wrap">
           <video class="transcode-preview" controls preload="metadata" src="{{ url_for('transcodes.media_preview', movie_id=item.movie_id) }}"></video>
           {% if item.profile_settings.get('logo_path') and item.profile_settings.get('profile_id') %}
@@ -112,6 +124,9 @@
   const kindSelect = document.getElementById("transcode-kind");
   const categorySelect = document.getElementById("transcode-category");
   const mediaSelect = document.getElementById("transcode-media");
+  const profileSelect = document.getElementById("transcode-preset");
+  const serverSelect = document.getElementById("server-choice");
+  const serverHint = document.getElementById("server-hint");
   const addButton = document.getElementById("add-to-queue");
   const errorBox = document.getElementById("builder-error");
   const draftList = document.getElementById("draft-list");
@@ -127,6 +142,40 @@
   const labels = {top_left:"Sol üst",top_center:"Üst orta",top_right:"Sağ üst",middle_left:"Orta sol",center:"Tam orta",middle_right:"Orta sağ",bottom_left:"Sol alt",bottom_center:"Alt orta",bottom_right:"Sağ alt"};
   const mediaUrl = "{{ url_for('transcodes.media_options') }}";
 
+  function refreshBuilderState() {
+    addButton.disabled = !mediaSelect.value || !serverSelect.value;
+  }
+  function syncServerOptions() {
+    const profileOption = profileSelect.selectedOptions[0];
+    const acceleration = profileOption?.dataset.acceleration || "auto";
+    const minAgentVersion = Number(profileOption?.dataset.minAgentVersion || 2);
+    const gpuRequired = ["nvidia", "intel", "amd"].includes(acceleration);
+    let compatibleGpuCount = 0;
+    for (const option of serverSelect.options) {
+      if (!option.value) continue;
+      if (option.dataset.auto) {
+        option.hidden = gpuRequired && compatibleGpuCount === 0;
+      } else if (option.dataset.main) {
+        option.hidden = gpuRequired;
+      } else if (option.dataset.balance) {
+        const versionOk = Number(option.dataset.agentVersion || 0) >= minAgentVersion;
+        const gpuVendor = option.dataset.gpuVendor || "cpu";
+        const gpuOk = !gpuRequired || gpuVendor === acceleration;
+        option.hidden = !versionOk || !gpuOk;
+        if (!option.hidden && gpuRequired) compatibleGpuCount++;
+      }
+    }
+    const selected = serverSelect.selectedOptions[0];
+    if (selected && selected.hidden) serverSelect.value = "";
+    if (gpuRequired && compatibleGpuCount === 0) {
+      serverHint.textContent = acceleration.toUpperCase() + " profili için çevrimiçi ve uyumlu bir GPU sunucusu bulunamadı.";
+    } else if (gpuRequired) {
+      serverHint.textContent = "Yalnızca seçilen GPU hızlandırmasını destekleyen çevrimiçi sunucular listeleniyor.";
+    } else {
+      serverHint.textContent = "Otomatik seçim yükü dengeler; istersen ana sunucuyu veya çevrimiçi bir denge sunucusunu seç.";
+    }
+    refreshBuilderState();
+  }
   function refreshQueueState() {
     const count = draftList.querySelectorAll("[data-draft-id]").length;
     draftCount.textContent = String(count);
@@ -205,6 +254,10 @@
     draftList.append(card);
     refreshQueueState();
   }
+  profileSelect.addEventListener("change", syncServerOptions);
+  serverSelect.addEventListener("change", refreshBuilderState);
+  syncServerOptions();
+
   kindSelect.addEventListener("change", () => {
     categorySelect.innerHTML = "";
     mediaSelect.innerHTML = '<option value="">Önce kategori seçin</option>';
@@ -253,7 +306,7 @@
     }
   });
   mediaSelect.addEventListener("change", () => {
-    addButton.disabled = !mediaSelect.value;
+    refreshBuilderState();
     errorBox.hidden = true;
   });
   builder.addEventListener("submit", async (event) => {
@@ -271,7 +324,7 @@
     } catch (error) {
       errorBox.hidden = false;
       errorBox.textContent = error.message;
-      addButton.disabled = !mediaSelect.value;
+      refreshBuilderState();
     }
   });
   draftList.addEventListener("click", async (event) => {
