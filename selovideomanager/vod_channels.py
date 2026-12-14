@@ -148,7 +148,7 @@ def _start_process(app, channel_id):
                 "ffmpeg", "-hide_banner", "-loglevel", "warning", "-re",
                 "-stream_loop", "-1", "-f", "concat", "-safe", "0", "-i", str(playlist),
                 "-c", "copy", "-f", "hls", "-hls_time", "6", "-hls_list_size", "10",
-                "-hls_flags", "delete_segments+append_list+independent_segments",
+                "-hls_flags", "delete_segments+append_list+independent_segments+omit_endlist",
                 "-hls_segment_filename", str(output_dir / "segment_%06d.ts"),
                 str(output_dir / "index.m3u8"),
             ]
