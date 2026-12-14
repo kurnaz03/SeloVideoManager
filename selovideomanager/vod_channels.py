@@ -1,6 +1,5 @@
-import os
 import shutil
-import signal
+import sqlite3
 import subprocess
 import threading
 import time
@@ -9,7 +8,6 @@ from secrets import token_urlsafe
 
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, send_from_directory, url_for
 from flask_login import login_required
-from werkzeug.utils import secure_filename
 
 from . import get_db
 from .movies import _media_root
@@ -25,7 +23,7 @@ _processes = {}
 def init_db(app):
     database = Path(app.config["DATABASE_PATH"])
     database.parent.mkdir(parents=True, exist_ok=True)
-    with __import__("sqlite3").connect(database) as connection:
+    with sqlite3.connect(database) as connection:
         connection.execute("PRAGMA foreign_keys=ON")
         connection.execute(
             """CREATE TABLE IF NOT EXISTS vod_live_channel (
@@ -192,7 +190,7 @@ def _monitor(app):
                 for channel_id in enabled - running:
                     _start_process(app, channel_id)
         except Exception:
-            current_app.logger.exception("VOD kanal izleyicisi hata verdi")
+            app.logger.exception("VOD kanal izleyicisi hata verdi")
         time.sleep(5)
 
 
