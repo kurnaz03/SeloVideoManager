@@ -192,7 +192,7 @@ def _launch_part(channel_id, build):
     stage = build["stage"]
     revision = build["revision"]
     command = ["ffmpeg", "-hide_banner", "-nostdin", "-nostats", "-xerror",
-               "-loglevel", "error", "-filter_threads", "2", "-threads", "4",
+               "-loglevel", "info", "-filter_threads", "1", "-threads", "2",
                "-progress", str(build["output"] / ("prepare_" + str(revision) + ".progress")),
                "-i", str(source), "-map", "0:" + str(video["index"])]
     if audio:
@@ -201,8 +201,8 @@ def _launch_part(channel_id, build):
     # Regular IDR frames make each HLS segment independently playable.
     copy_video = False
     command += ["-vf", "scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1,format=yuv420p",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
-                "-profile:v", "main", "-pix_fmt", "yuv420p", "-threads", "4",
+                "-c:v", "libx264", "-preset", "superfast", "-tune", "zerolatency", "-crf", "22",
+                "-profile:v", "main", "-pix_fmt", "yuv420p", "-threads", "2",
                 "-maxrate", "8M", "-bufsize", "16M",
                 "-force_key_frames", "expr:gte(t,n_forced*2)"]
     if audio:
