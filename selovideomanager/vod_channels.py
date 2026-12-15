@@ -32,9 +32,7 @@ _processes = {}
 _retry_after = {}
 _started_at = {}
 _copy_mode = {}
-_force_encode = set()
 _builds = {}
-_normalized_schedules = set()
 
 
 def init_db(app):
@@ -75,27 +73,6 @@ def init_db(app):
         if "stream_revision" not in channel_columns:
             connection.execute("ALTER TABLE vod_live_channel ADD COLUMN stream_revision INTEGER NOT NULL DEFAULT 0")
         connection.execute("CREATE TABLE IF NOT EXISTS vod_channel_cleanup (channel_id INTEGER PRIMARY KEY)")
-        connection.execute("CREATE TABLE IF NOT EXISTS vod_repair_migration (name TEXT PRIMARY KEY)")
-        migrated = connection.execute(
-            "INSERT OR IGNORE INTO vod_repair_migration(name) VALUES ('direct_hls_recovery')"
-        ).rowcount
-        if migrated:
-            # Release the repair jobs replaced by direct HLS recovery. The source remains intact.
-            connection.execute(
-                """UPDATE vod_live_channel SET stream_revision=stream_revision+1, last_error=''
-                   WHERE is_enabled=1 AND id IN (
-                     SELECT i.channel_id FROM vod_live_channel_item i
-                     JOIN transcode_job j ON j.movie_id=i.movie_id
-                     WHERE j.status IN ('queued','processing') AND instr(j.profile_json, '"_repair_of_job"') > 0)"""
-            )
-            connection.execute(
-                """UPDATE transcode_job SET status='cancelled', cancel_requested=1,
-                   error='VOD yayını özgün videodan hazırlanacak.', updated_at=CURRENT_TIMESTAMP
-                   WHERE status IN ('queued','processing') AND instr(profile_json, ?) > 0
-                   AND movie_id IN (SELECT i.movie_id FROM vod_live_channel_item i
-                                    JOIN vod_live_channel ch ON ch.id=i.channel_id WHERE ch.is_enabled=1)""",
-                ('"_repair_of_job"',),
-            )
         if "live_category_id" not in channel_columns:
             connection.execute(
                 "ALTER TABLE vod_live_channel ADD COLUMN live_category_id INTEGER REFERENCES live_channel_category(id) ON DELETE SET NULL"
@@ -203,49 +180,57 @@ def _probe_source(source):
     if not video:
         raise ValueError("Kaynak dosyada oynatılabilir video akışı bulunamadı.")
     audio = next((v for v in streams if v.get("codec_type") == "audio"), {})
-    from . import transcodes
-    problem = transcodes._short_video_message(transcodes._video_coverage(source))
-    if problem:
-        raise ValueError(problem)
+    if video.get("codec_name") not in {"h264", "hevc"}:
+        raise ValueError("HLS için H.264 veya H.265 transcode çıktısı seçin. Kanal yeniden kodlama yapmaz.")
+    if audio and audio.get("codec_name") != "aac":
+        raise ValueError("HLS için AAC ses içeren transcode çıktısı seçin. Kanal yeniden kodlama yapmaz.")
+    def duration(stream):
+        try:
+            return float(stream["duration"])
+        except (KeyError, TypeError, ValueError):
+            return None
+    video_seconds, audio_seconds = duration(video), duration(audio)
+    try:
+        frames = int(video.get("nb_frames", ""))
+    except (ValueError, TypeError):
+        frames = None
+    if (frames is not None and frames < 2) or (video_seconds is not None and video_seconds <= 0):
+        raise ValueError("Video izi eksik. Videoyu Dönüştürme sayfasında yeniden hazırlayın.")
+    if video_seconds is not None and audio_seconds is not None and audio_seconds > 10:
+        if audio_seconds - video_seconds > 10 and video_seconds < audio_seconds * 0.9:
+            raise ValueError("Video izi sesten önce bitiyor. Videoyu Dönüştürme sayfasında yeniden hazırlayın.")
     return video, audio
+
+
+def _stream_signature(video, audio):
+    return (video.get("codec_name"), audio.get("codec_name"),
+            str(audio.get("sample_rate", "")), str(audio.get("channels", "")))
+
+
+def _copy_hls_command(source, video, audio, stage, revision, position, output):
+    # Package the already-transcoded streams. No filters, encoders or original backups.
+    command = ["ffmpeg", "-hide_banner", "-nostdin", "-nostats", "-xerror",
+               "-loglevel", "info", "-progress", str(output / ("prepare_" + str(revision) + ".progress")),
+               "-i", str(source), "-map", "0:" + str(video["index"])]
+    if audio:
+        command += ["-map", "0:" + str(audio["index"])]
+    command += ["-sn", "-dn", "-c", "copy", "-bsf:v",
+                "h264_mp4toannexb" if video["codec_name"] == "h264" else "hevc_mp4toannexb",
+                "-f", "hls", "-hls_time", "6", "-hls_list_size", "0",
+                "-hls_playlist_type", "event", "-hls_flags", "temp_file",
+                "-hls_segment_filename", str(stage / ("segment_" + str(revision) + "_" + str(position) + "_%06d.ts")),
+                str(stage / ("part_" + str(position) + ".m3u8"))]
+    return command
 
 
 def _launch_part(channel_id, build):
     position = build["position"]
     source = build["sources"][position]
-    video, audio = _probe_source(source)
+    video, audio = build["streams"][position]
     stage = build["stage"]
     revision = build["revision"]
-    profile = build.get("overlays", {}).get(str(source))
-    if profile:
-        from . import transcodes
-        command = transcodes._ffmpeg_hls_command(
-            source, stage / ("part_" + str(position) + ".m3u8"), profile,
-            stage / ("segment_" + str(revision) + "_" + str(position) + "_%06d.ts"),
-            build["output"] / ("prepare_" + str(revision) + ".progress"),
-        )
-        copy_video = False
-    else:
-        command = ["ffmpeg", "-hide_banner", "-nostdin", "-nostats", "-xerror",
-                   "-loglevel", "info", "-filter_threads", "1", "-threads", "2",
-                   "-progress", str(build["output"] / ("prepare_" + str(revision) + ".progress")),
-                   "-i", str(source), "-map", "0:" + str(video["index"])]
-        if audio:
-            command += ["-map", "0:" + str(audio["index"])]
-        command += ["-sn", "-dn"]
-        # Regular IDR frames make each HLS segment independently playable.
-        copy_video = False
-        command += ["-vf", "scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1,format=yuv420p",
-                    "-c:v", "libx264", "-preset", "superfast", "-tune", "zerolatency", "-crf", "22",
-                    "-profile:v", "main", "-pix_fmt", "yuv420p", "-threads", "2",
-                    "-maxrate", "8M", "-bufsize", "16M",
-                    "-force_key_frames", "expr:gte(t,n_forced*2)"]
-        if audio:
-            command += ["-c:a", "aac", "-b:a", "160k", "-ac", "2", "-ar", "48000"]
-        command += ["-f", "hls", "-hls_time", "6", "-hls_list_size", "0",
-                    "-hls_playlist_type", "event", "-hls_flags", "independent_segments+temp_file",
-                    "-hls_segment_filename", str(stage / ("segment_" + str(revision) + "_" + str(position) + "_%06d.ts")),
-                    str(stage / ("part_" + str(position) + ".m3u8"))]
+    command = _copy_hls_command(source, video, audio, stage, revision, position, build["output"])
+    copy_video = True
     log_handle = (build["output"] / "ffmpeg.log").open("ab", buffering=0)
     try:
         runner = [sys.executable, "-m", "selovideomanager.vod_ffmpeg_runner", str(os.getpid()), *command]
@@ -271,37 +256,26 @@ def _start_process(app, channel_id, position=0, reset=True):
             revision = channel["stream_revision"]
             schedule = vod_hls.load_schedule(output, revision)
             if schedule:
-                key = (channel_id, revision)
-                if key not in _normalized_schedules and vod_hls.schedule_needs_normalization(output, revision, schedule):
-                    # Keep the old assets and prepare a new revision in the background.
-                    db.execute("UPDATE vod_live_channel SET stream_revision=stream_revision+1 WHERE id=? AND stream_revision=?",
-                               (channel_id, revision))
-                    db.commit()
-                else:
-                    _normalized_schedules.add(key)
                 return
-            sources, overlays = [], {}
-            from . import transcodes
+            sources, streams = [], []
+            signature = None
             for video in _channel_videos(db, channel_id):
                 source = (root / video["relative_path"]).resolve()
                 if not source.is_relative_to(root) or not source.is_file():
                     raise FileNotFoundError("Profil videosu bulunamadı: " + video["title"])
-                coverage = transcodes._video_coverage(source)
-                if transcodes._short_video_message(coverage):
-                    origin = _repair_origin(db, root, video, channel["profile_id"])
-                    if not origin:
-                        raise ValueError("Video izi erken bitiyor ve özgün video yedeği bulunamadı: " + video["title"])
-                    job, original = origin
-                    problem = transcodes._short_video_message(transcodes._video_coverage(original))
-                    if problem:
-                        raise ValueError("Özgün video yedeği de eksik: " + problem)
-                    profile = dict(transcodes._job_profile(job))
-                    if profile.get("logo_path"):
-                        profile["logo_path"] = str((root / profile["logo_path"]).resolve())
-                    source = original
-                    overlays[str(source)] = profile
-                if source not in sources:
-                    sources.append(source)
+                if source in sources:
+                    continue
+                try:
+                    video_stream, audio_stream = _probe_source(source)
+                except (ValueError, OSError, subprocess.SubprocessError) as exc:
+                    raise ValueError(video["title"] + ": " + str(exc)) from exc
+                current_signature = _stream_signature(video_stream, audio_stream)
+                if signature is not None and current_signature != signature:
+                    raise ValueError("Liste videolarının video ve ses biçimleri aynı olmalı. "
+                                     "Uyumsuz videoyu aynı transcode profiliyle hazırlayın: " + video["title"])
+                signature = current_signature
+                sources.append(source)
+                streams.append((video_stream, audio_stream))
             if not sources:
                 raise ValueError("Yayın için video bulunamadı.")
             output.mkdir(parents=True, exist_ok=True)
@@ -310,7 +284,7 @@ def _start_process(app, channel_id, position=0, reset=True):
                 shutil.rmtree(stage)
             stage.mkdir()
             _builds[channel_id] = {"stage": stage, "output": output, "revision": revision,
-                                   "sources": sources, "overlays": overlays, "position": 0, "segments": []}
+                                   "sources": sources, "streams": streams, "position": 0, "segments": []}
             _launch_part(channel_id, _builds[channel_id])
             _set_error(db, channel_id, "")
         except Exception as exc:
@@ -365,7 +339,7 @@ def _write_monitor_status(app, error=""):
             "channels": len(_processes),
             "processes": {
                 str(channel_id): {
-                    "pid": entry[0].pid, "mode": "copy" if _copy_mode.get(channel_id) else "encode",
+                    "pid": entry[0].pid, "mode": "copy" if _copy_mode.get(channel_id) else "unknown",
                     "age": max(0, int(time.monotonic() - _started_at.get(channel_id, time.monotonic()))),
                     "position": entry[3],
                 }
@@ -758,112 +732,23 @@ def delete(channel_id):
 
 
 def _validate_source(source):
-    from . import transcodes
     try:
-        coverage = transcodes._video_coverage(source)
-        problem = transcodes._short_video_message(coverage)
-        if problem:
-            return {"ok": False, "message": problem}
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        return {"ok": False, "message": "Video süreleri okunamadı: " + str(exc)}
-    checks = [
-        ["-i", str(source), "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", "-f", "null", "-"],
-        ["-i", str(source), "-t", "5", "-map", "0:v:0", "-map", "0:a:0?", "-f", "null", "-"],
-    ]
-    for args in checks:
-        try:
+        _probe_source(source)
+        checks = [
+            ["-i", str(source), "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", "-f", "null", "-"],
+            ["-i", str(source), "-t", "5", "-map", "0:v:0", "-map", "0:a:0?",
+             "-threads", "2", "-f", "null", "-"],
+        ]
+        for args in checks:
             result = subprocess.run(
                 ["ffmpeg", "-hide_banner", "-nostdin", "-v", "error", "-xerror", *args],
                 capture_output=True, text=True, timeout=90,
             )
-        except subprocess.TimeoutExpired:
-            return {"ok": False, "message": "Kontrol zaman aşımına uğradı. Dosya doğrulanamadı."}
-        except OSError as exc:
-            return {"ok": False, "message": str(exc)}
-        if result.returncode or result.stderr.strip():
-            return {"ok": False, "message": (result.stderr.strip() or "FFmpeg doğrulaması başarısız.")[-1800:]}
-    return {"ok": True, "message": "Paket taraması ve ilk 5 saniyenin çözülmesi başarılı."}
-
-
-def _repair_origin(db, root, video, profile_id):
-    from . import transcodes
-    job = db.execute("""SELECT * FROM transcode_job WHERE output_path=? AND status='completed'
-                        ORDER BY id DESC LIMIT 1""", (video["relative_path"],)).fetchone()
-    directory = root / "_transcoded" / "originals"
-    def safe_candidates(job_id):
-        return [p for p in directory.glob(str(job_id) + "_*.original")
-                if "_previous_" not in p.name and p.is_file() and p.resolve().is_relative_to(root)]
-    if job:
-        candidates = safe_candidates(job["id"])
-        if candidates:
-            return job, sorted(candidates, key=lambda p: p.stat().st_mtime, reverse=True)[0]
-    # Completed job records may have been cleared while the original backup remains.
-    name = Path(video["relative_path"]).name
-    match = re.fullmatch(r"(\d+)_(.+)_profile-(\d+)\.[^.]+", name, flags=re.IGNORECASE)
-    if not match or int(match.group(3)) != int(profile_id):
-        return None
-    job_id, source_stem = int(match.group(1)), match.group(2)
-    candidates = [p for p in safe_candidates(job_id)
-                  if p.name.startswith(str(job_id) + "_" + source_stem + ".")]
-    if not candidates:
-        identifier = re.search(r"_([A-Za-z0-9_-]{11})(?:_job\d+)?$", source_stem)
-        if identifier:
-            candidates = [p for p in directory.glob("*.original")
-                          if identifier.group(1) in p.name and "_previous_" not in p.name
-                          and p.is_file() and p.resolve().is_relative_to(root)]
-    if not candidates:
-        return None
-    source = sorted(candidates, key=lambda p: p.stat().st_mtime, reverse=True)[0]
-    try:
-        profile = transcodes._snapshot_for_preset(db, "profile:" + str(profile_id))
-    except ValueError:
-        return None
-    recovered = {"id": job_id, "preset": "profile:" + str(profile_id),
-                 "profile_json": json.dumps(profile), "duration_seconds": None}
-    return recovered, source
-
-
-@bp.post("/<int:channel_id>/repair-source/<int:movie_id>")
-@login_required
-def repair_source(channel_id, movie_id):
-    from . import transcodes
-    db = get_db()
-    video = next((dict(v) for v in _channel_videos(db, channel_id) if v["id"] == movie_id), None)
-    if not video:
-        abort(404)
-    root, _output = _channel_output_dir(channel_id)
-    profile_id = db.execute("SELECT profile_id FROM vod_live_channel WHERE id=?", (channel_id,)).fetchone()[0]
-    origin = _repair_origin(db, root, video, profile_id)
-    if not origin:
-        flash("Özgün video yedeği bulunamadı.", "error")
-        return redirect(url_for("vod_channels.diagnostics", channel_id=channel_id))
-    job, source = origin
-    try:
-        current = (root / video["relative_path"]).resolve()
-        if not current.is_relative_to(root) or not transcodes._short_video_message(transcodes._video_coverage(current)):
-            raise ValueError("Video izi için onarım gerekmiyor.")
-        problem = transcodes._short_video_message(transcodes._video_coverage(source))
-        if problem:
-            raise ValueError("Özgün yedek de eksik. " + problem)
-        active = db.execute("""SELECT 1 FROM transcode_job WHERE output_path=?
-                               AND status IN ('queued','processing','paused') LIMIT 1""",
-                            (video["relative_path"],)).fetchone()
-        if active:
-            raise ValueError("Bu video için zaten bir dönüştürme işi var.")
-        profile = transcodes._job_profile(job)
-        profile["_repair_of_job"] = job["id"]
-        db.execute("""INSERT INTO transcode_job
-                      (movie_id, source_path, output_path, preset, status, duration_seconds, profile_json)
-                      VALUES (?, ?, ?, ?, 'queued', ?, ?)""",
-                   (movie_id, source.relative_to(root).as_posix(), video["relative_path"], job["preset"],
-                    job["duration_seconds"], json.dumps(profile)))
-        db.commit()
-        transcodes.ensure_worker(current_app._get_current_object())
-        flash("Özgün videodan onarım kuyruğa alındı. Tamamlanınca kanal otomatik hazırlanacak.", "success")
+            if result.returncode or result.stderr.strip():
+                return {"ok": False, "message": (result.stderr.strip() or "FFmpeg doğrulaması başarısız.")[-1800:]}
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        db.rollback()
-        flash(str(exc), "error")
-    return redirect(url_for("vod_channels.diagnostics", channel_id=channel_id))
+        return {"ok": False, "message": str(exc)}
+    return {"ok": True, "message": "Paket taraması ve ilk 5 saniyenin çözülmesi başarılı."}
 
 
 def _check_http_segment(url, token):
@@ -917,7 +802,6 @@ def diagnostics(channel_id):
     root, output_dir = _channel_output_dir(channel_id)
     videos = list({row["id"]: dict(row) for row in _channel_videos(get_db(), channel_id)}.values())
     validation = None
-    repair_video_id = None
     if request.method == "POST":
         if request.form.get("action") == "playback":
             if not channel["is_enabled"]:
@@ -939,9 +823,6 @@ def diagnostics(channel_id):
                 validation = {"ok": False, "message": "Kaynak dosya bulunamadı."}
             else:
                 validation = _validate_source(source)
-                if not validation["ok"] and validation["message"].startswith("Video süresi"):
-                    if _repair_origin(get_db(), root, video, channel["profile_id"]):
-                        repair_video_id = movie_id
     streams, error, age, log_tail, progress = [], "", None, "", {}
     try:
         schedule = vod_hls.available_schedule(output_dir, channel["stream_revision"])
@@ -1027,7 +908,7 @@ def diagnostics(channel_id):
     return render_template(
         "vod_channel_diagnostics.html", channel=channel, streams=streams,
         monitor_age=monitor_age, progress=progress, process_info=process_info,
-        process_state=process_state, progress_age=progress_age, build_info=build_info, videos=videos, validation=validation, repair_video_id=repair_video_id,
+        process_state=process_state, progress_age=progress_age, build_info=build_info, videos=videos, validation=validation,
         monitor_status=monitor_status, monitor_local=dict(_monitor_state),
         monitor_alive=bool(_monitor_thread and _monitor_thread.is_alive()),
         error=error, age=age, log_tail=log_tail,

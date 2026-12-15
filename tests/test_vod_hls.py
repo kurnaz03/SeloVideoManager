@@ -24,7 +24,7 @@ class VodHlsTests(unittest.TestCase):
         subprocess.run([
             "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25",
             "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
-            "-t", "9", "-c:v", "mpeg4", "-c:a", "aac", str(self.source)
+            "-t", "9", "-c:v", "libx264", "-threads", "2", "-g", "50", "-keyint_min", "50", "-sc_threshold", "0", "-c:a", "aac", str(self.source)
         ], check=True, timeout=30)
         with self.app.app_context():
             db = get_db()
@@ -105,19 +105,43 @@ class VodHlsTests(unittest.TestCase):
         self.assertEqual(len(urls), len(set(urls)))
         self.assertTrue(all("_seq_" in url and url.endswith(".ts") for url in urls))
 
-    def test_recovers_backup_after_job_history_was_cleared(self):
-        from selovideomanager import vod_channels as vod
-        with self.app.app_context():
-            db = get_db()
-            profile_id = db.execute("SELECT id FROM transcode_profile LIMIT 1").fetchone()[0]
-            directory = self.media / "_transcoded" / "originals"
-            directory.mkdir(parents=True)
-            source = directory / "14_Example_B2dMwrc117w.mp4.original"
-            source.write_bytes(b"original")
-            video = {"relative_path": "_transcoded/14_Example_B2dMwrc117w_job3_profile-" + str(profile_id) + ".mp4"}
-            job, found = vod._repair_origin(db, self.media, video, profile_id)
-            self.assertEqual(found, source)
-            self.assertEqual(job["preset"], "profile:" + str(profile_id))
+    def test_hls_uses_stream_copy_and_preserves_frames(self):
+        video, audio = vod._probe_source(self.source)
+        stage = self.root / "copy"
+        stage.mkdir()
+        command = vod._copy_hls_command(self.source, video, audio, stage, 0, 0, self.root)
+        self.assertEqual(command[command.index("-c") + 1], "copy")
+        self.assertNotIn("-vf", command)
+        self.assertNotIn("libx264", command)
+        subprocess.run(command, capture_output=True, check=True, timeout=30)
+        from selovideomanager import vod_hls
+        parts = vod_hls.read_part(stage, 0, 0)
+        def hashes(path):
+            result = subprocess.run(
+                ["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:v:0",
+                 "-frames:v", "10", "-an", "-f", "framemd5", "-"],
+                capture_output=True, text=True, check=True, timeout=30)
+            return [line.rsplit(",", 1)[-1].strip() for line in result.stdout.splitlines()
+                    if line and not line.startswith("#")]
+        self.assertEqual(hashes(self.source), hashes(stage / parts[0]["file"]))
+        self.assertEqual(len(hashes(self.source)), 10)
+
+    def test_rejects_unsupported_codec_without_encoding(self):
+        other = self.root / "mpeg4.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-i", str(self.source), "-t", "1",
+                        "-c:v", "mpeg4", "-an", str(other)], check=True, timeout=30)
+        with self.assertRaisesRegex(ValueError, "H.264"):
+            vod._probe_source(other)
+
+    def test_rejects_short_video_before_packaging(self):
+        from unittest.mock import patch, MagicMock
+        result = MagicMock()
+        result.stdout = json.dumps({"streams": [
+            {"codec_type": "video", "codec_name": "h264", "index": 0, "duration": "0.04", "nb_frames": "1"},
+            {"codec_type": "audio", "codec_name": "aac", "index": 1, "duration": "9000"}]})
+        with patch.object(vod.subprocess, "run", return_value=result):
+            with self.assertRaisesRegex(ValueError, "Video izi eksik"):
+                vod._probe_source(self.source)
 
     def test_rejects_audio_only_tail(self):
         from selovideomanager import transcodes

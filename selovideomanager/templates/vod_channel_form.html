@@ -2,7 +2,7 @@
 {% block title %}{{ 'VOD kanalı oluştur' if mode == 'new' else 'VOD kanalını düzenle' }} · SeloVideoManager{% endblock %}
 {% block content %}
 <header class="page-intro">
-  <div><h1>{{ 'VOD kanalı oluştur' if mode == 'new' else 'VOD kanalını düzenle' }}</h1><p>Yayında yalnızca seçtiğiniz transcode profilinin dönüştürülmüş videoları kullanılır.</p></div>
+  <div><h1>{{ 'VOD kanalı oluştur' if mode == 'new' else 'VOD kanalını düzenle' }}</h1><p>Hazır profil videoları yeniden kodlanmadan HLS olarak paketlenir ve playlist sırasıyla yayınlanır.</p></div>
   <a class="button button-secondary" href="{{ url_for('vod_channels.index') }}">Kanallara dön</a>
 </header>
 {% if mode == 'new' %}
@@ -33,6 +33,7 @@
     </select>
     <small>Bu kategori Bouquet içinden kullanıcılara açılır.</small>
   </label>
+  <p>H.264 veya H.265 video ve AAC ses kullanın. Liste boyunca video ve ses biçimleri aynı olmalıdır.</p>
   <div class="vod-builder" id="vod-video-builder">
     <section class="vod-panel">
       <div class="vod-panel-heading"><div><h2>Videolar</h2><p>{{ profile.name }} profilinde dönüştürülen videolar</p></div><span class="vod-count">{{ videos|length }}</span></div>
