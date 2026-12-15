@@ -91,3 +91,13 @@ def segment_directory(output, filename):
     filename = segment_file(filename)
     match = re.fullmatch(r"segment_(\d+)_\d+_\d+\.ts", filename or "")
     return ready_dir(output, int(match.group(1))) if match else None
+
+def schedule_needs_normalization(output, revision, schedule):
+    directory = ready_dir(output, revision)
+    for segment in schedule["segments"]:
+        try:
+            if float(segment["duration"]) > 12 or (directory / segment["file"]).stat().st_size > 64 * 1024 * 1024:
+                return True
+        except (OSError, KeyError, ValueError, TypeError):
+            return True
+    return False
