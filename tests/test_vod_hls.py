@@ -50,81 +50,54 @@ class VodHlsTests(unittest.TestCase):
         vod._stop_process(self.channel)
         self.temp.cleanup()
 
-    def test_incompatible_source_becomes_video_and_audio_hls(self):
-        self.assertEqual(vod._video_rate(self.source), "25")
+    def test_prepares_and_serves_live_hls(self):
         vod._start_process(self.app, self.channel)
-        manifest = self.media / "_vod_channels" / str(self.channel) / "index.m3u8"
-        deadline = time.monotonic() + 35
+        deadline = time.monotonic() + 60
+        output = self.media / "_vod_channels" / str(self.channel)
         while time.monotonic() < deadline:
-            if manifest.exists() and "#EXTINF:" in manifest.read_text():
+            if (output / "ready_0" / "schedule.json").exists():
                 break
-            time.sleep(0.5)
-        self.assertTrue(manifest.exists(), "HLS manifest was not produced")
-        content = manifest.read_text()
-        segments = [line for line in content.splitlines() if line.endswith(".ts")]
-        self.assertTrue(segments, content)
-        result = subprocess.run([
-            "ffprobe", "-v", "error", "-show_streams", "-of", "json",
-            str(manifest.parent / segments[-1])
-        ], capture_output=True, text=True, check=True, timeout=15)
-        streams = json.loads(result.stdout)["streams"]
-        self.assertTrue(any(s.get("codec_name") == "h264" and s.get("pix_fmt") == "yuv420p"
-                            for s in streams if s.get("codec_type") == "video"))
-        self.assertTrue(any(s.get("codec_name") == "aac" for s in streams if s.get("codec_type") == "audio"))
+            vod._reconcile(self.app, self._db(), {self.channel: 0})
+            time.sleep(0.2)
+        from selovideomanager import vod_hls
+        schedule = vod_hls.load_schedule(output, 0)
+        self.assertIsNotNone(schedule)
+        playlist, segment = vod_hls.live_playlist(schedule)
+        self.assertIn("#EXT-X-MEDIA-SEQUENCE:", playlist)
+        self.assertIn("#EXTINF:", playlist)
+        probe = subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json",
+                                str(output / "ready_0" / segment)],
+                               capture_output=True, text=True, check=True)
+        streams = json.loads(probe.stdout)["streams"]
+        self.assertTrue(any(s.get("codec_name") == "h264" for s in streams))
+        self.assertTrue(any(s.get("codec_name") == "aac" for s in streams))
+        client = self.app.test_client()
+        self.assertEqual(client.get("/vod-channels/stream/test-token/index.m3u8").status_code, 200)
+        self.assertEqual(client.get("/vod-channels/stream/test-token/" + segment).status_code, 200)
+        self.assertEqual(client.get("/vod-channels/stream/test-token/ffmpeg.log").status_code, 404)
 
-    def test_timestamp_gap_does_not_stall_hls(self):
-        subprocess.run([
-            "ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i",
-            "testsrc2=size=320x180:rate=25", "-frames:v", "225",
-            "-vf", r"setpts=PTS+gte(N\,1)*3600/TB", "-fps_mode", "vfr",
-            "-c:v", "mpeg4", str(self.source)
-        ], check=True, timeout=30)
-        vod._start_process(self.app, self.channel)
-        manifest = self.media / "_vod_channels" / str(self.channel) / "index.m3u8"
-        deadline = time.monotonic() + 35
-        while time.monotonic() < deadline and not manifest.exists():
-            time.sleep(0.5)
-        self.assertTrue(manifest.exists(), "Timestamp gap stalled HLS")
+    def _db(self):
+        import sqlite3
+        db = sqlite3.connect(self.root / "app.db")
+        db.row_factory = sqlite3.Row
+        self.addCleanup(db.close)
+        return db
 
-    def test_monitor_starts_and_stops_channel(self):
-        stop = threading.Event()
-        thread = threading.Thread(target=vod._monitor, args=(self.app, stop), daemon=True)
-        thread.start()
-        manifest = self.media / "_vod_channels" / str(self.channel) / "index.m3u8"
-        try:
-            deadline = time.monotonic() + 40
-            while time.monotonic() < deadline and not manifest.exists():
-                time.sleep(0.5)
-            self.assertTrue(manifest.exists(), str(vod._monitor_state))
-            with self.app.app_context():
-                db = get_db()
-                db.execute("UPDATE vod_live_channel SET is_enabled=0 WHERE id=?", (self.channel,))
-                db.commit()
-            deadline = time.monotonic() + 10
-            while self.channel in vod._processes and time.monotonic() < deadline:
-                time.sleep(0.5)
-            self.assertNotIn(self.channel, vod._processes)
-        finally:
-            stop.set()
-            thread.join(timeout=15)
+    def test_clock_loops_with_discontinuity(self):
+        from selovideomanager.vod_hls import live_playlist
+        schedule = {"start_at": 100, "segments": [
+            {"file": "a.ts", "duration": 6, "boundary": True},
+            {"file": "b.ts", "duration": 6, "boundary": False}]}
+        before, _ = live_playlist(schedule, now=105)
+        after, _ = live_playlist(schedule, now=125)
+        self.assertIn("#EXT-X-DISCONTINUITY\n", after)
+        self.assertNotEqual(before, after)
 
     def test_source_validation_detects_truncation(self):
         self.assertTrue(vod._validate_source(self.source)["ok"])
         broken = self.root / "broken.mp4"
         broken.write_bytes(self.source.read_bytes()[:1024])
         self.assertFalse(vod._validate_source(broken)["ok"])
-
-    def test_only_one_monitor_can_hold_lease(self):
-        path = self.root / ".vod-monitor.lock"
-        with path.open("a") as first, path.open("a") as second:
-            fcntl.flock(first.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            with self.assertRaises(BlockingIOError):
-                fcntl.flock(second.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-
-    def test_internal_files_are_not_public(self):
-        client = self.app.test_client()
-        self.assertEqual(client.get("/vod-channels/stream/test-token/ffmpeg.log").status_code, 404)
-        self.assertEqual(client.get("/vod-channels/stream/test-token/input.ffconcat").status_code, 404)
 
 
 if __name__ == "__main__":

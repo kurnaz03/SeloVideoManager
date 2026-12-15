@@ -15,6 +15,8 @@ from secrets import token_urlsafe
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, send_from_directory, url_for
 from flask_login import login_required
 
+from flask import Response
+from . import vod_hls
 from . import get_db
 from .movies import _media_root
 
@@ -29,6 +31,7 @@ _retry_after = {}
 _started_at = {}
 _copy_mode = {}
 _force_encode = set()
+_builds = {}
 
 
 def init_db(app):
@@ -165,108 +168,127 @@ def _set_error(db, channel_id, message):
     db.commit()
 
 
-def _video_rate(source):
+def _probe_source(source):
     result = subprocess.run(
-        ["ffprobe", "-v", "error", "-select_streams", "v:0",
-         "-show_streams", "-of", "json", str(source)],
+        ["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(source)],
         capture_output=True, text=True, timeout=30, check=True,
     )
     streams = json.loads(result.stdout).get("streams", [])
-    if not streams or streams[0].get("disposition", {}).get("attached_pic"):
+    video = next((v for v in streams if v.get("codec_type") == "video"
+                  and not v.get("disposition", {}).get("attached_pic")), None)
+    if not video:
         raise ValueError("Kaynak dosyada oynatılabilir video akışı bulunamadı.")
-    for key in ("avg_frame_rate", "r_frame_rate"):
-        try:
-            rate = Fraction(streams[0].get(key, "0/1"))
-            if 10 <= rate <= 60:
-                return str(rate)
-        except (ValueError, ZeroDivisionError, TypeError):
-            pass
-    return "25"
+    audio = next((v for v in streams if v.get("codec_type") == "audio"), {})
+    return video, audio
+
+
+def _launch_part(channel_id, build):
+    position = build["position"]
+    source = build["sources"][position]
+    video, audio = _probe_source(source)
+    stage = build["stage"]
+    revision = build["revision"]
+    command = ["ffmpeg", "-hide_banner", "-nostdin", "-nostats", "-xerror",
+               "-loglevel", "error", "-i", str(source), "-map", "0:" + str(video["index"])]
+    if audio:
+        command += ["-map", "0:" + str(audio["index"])]
+    command += ["-sn", "-dn"]
+    copy_video = video.get("codec_name") == "h264" and video.get("pix_fmt") == "yuv420p"
+    if copy_video:
+        command += ["-c:v", "copy", "-bsf:v", "h264_mp4toannexb"]
+    else:
+        command += ["-vf", "scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1,format=yuv420p",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+                    "-profile:v", "main", "-pix_fmt", "yuv420p", "-threads", "4",
+                    "-force_key_frames", "expr:gte(t,n_forced*2)"]
+    if audio.get("codec_name") == "aac":
+        command += ["-c:a", "copy"]
+    else:
+        command += ["-c:a", "aac", "-b:a", "160k", "-ac", "2", "-ar", "48000"]
+    command += ["-f", "hls", "-hls_time", "6", "-hls_list_size", "0",
+                "-hls_playlist_type", "vod", "-hls_flags", "independent_segments+temp_file",
+                "-hls_segment_filename", str(stage / ("segment_" + str(revision) + "_" + str(position) + "_%06d.ts")),
+                str(stage / ("part_" + str(position) + ".m3u8"))]
+    log_handle = (build["output"] / "ffmpeg.log").open("ab", buffering=0)
+    try:
+        runner = [sys.executable, "-m", "selovideomanager.vod_ffmpeg_runner", str(os.getpid()), *command]
+        process = subprocess.Popen(runner, stdin=subprocess.DEVNULL, stdout=log_handle,
+                                   stderr=subprocess.STDOUT, start_new_session=True)
+    except Exception:
+        log_handle.close()
+        raise
+    _processes[channel_id] = (process, log_handle, revision, position)
+    _started_at[channel_id] = time.monotonic()
+    _copy_mode[channel_id] = copy_video
 
 
 def _start_process(app, channel_id, position=0, reset=True):
     with app.app_context():
         db = get_db()
-        channel = db.execute(
-            "SELECT id, is_enabled, stream_revision FROM vod_live_channel WHERE id=?",
-            (channel_id,),
-        ).fetchone()
+        channel = db.execute("SELECT id, is_enabled, stream_revision FROM vod_live_channel WHERE id=?",
+                             (channel_id,)).fetchone()
         if not channel or not channel["is_enabled"]:
             return
-        log_handle = None
         try:
-            videos = _channel_videos(db, channel_id)
-            root, output_dir = _channel_output_dir(channel_id)
+            root, output = _channel_output_dir(channel_id)
+            revision = channel["stream_revision"]
+            if vod_hls.load_schedule(output, revision):
+                return
             sources = []
-            seen = set()
-            for video in videos:
-                if video["id"] in seen:
-                    continue
-                seen.add(video["id"])
+            for video in _channel_videos(db, channel_id):
                 source = (root / video["relative_path"]).resolve()
                 if not source.is_relative_to(root) or not source.is_file():
                     raise FileNotFoundError("Profil videosu bulunamadı: " + video["title"])
-                sources.append(source)
+                if source not in sources:
+                    sources.append(source)
             if not sources:
-                raise ValueError("Kanalın profilinde yayına uygun video bulunamadı.")
-            position %= len(sources)
-            output_dir.mkdir(parents=True, exist_ok=True)
-            if reset:
-                for pattern in ("segment_*.ts", "segment_*.ts.tmp", "index*.m3u8", "index*.m3u8.tmp"):
-                    for stale in output_dir.glob(pattern):
-                        stale.unlink(missing_ok=True)
-            log_handle = (output_dir / "ffmpeg.log").open("ab", buffering=0)
-            progress_path = output_dir / "ffmpeg.progress"
-            progress_path.unlink(missing_ok=True)
-            rate = _video_rate(sources[position])
-            command = ["ffmpeg", "-hide_banner", "-nostdin", "-nostats", "-xerror", "-loglevel", "error",
-                       "-stats_period", "2", "-progress", str(progress_path),
-                       "-filter_threads", "2", "-threads", "2", "-fflags", "+genpts+discardcorrupt"]
-            if len(sources) == 1:
-                command += ["-stream_loop", "-1"]
-            command += [
-                "-i", str(sources[position]),
-                "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn",
-            ]
-            # Rebuild timestamps from frame/sample counts. Some transcoded
-            # files have large DTS gaps that cause -re to wait indefinitely.
-            copy_video = False
-            video_filter = (
-                "setpts=N/((" + rate + ")*TB),"
-                "scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,"
-                "setsar=1,format=yuv420p,realtime"
-            )
-            command += [
-                "-vf", video_filter, "-af", "asetpts=N/SR/TB,arealtime",
-                "-r", rate, "-fps_mode", "cfr",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
-                "-profile:v", "main", "-pix_fmt", "yuv420p", "-threads", "4",
-                "-force_key_frames", "expr:gte(t,n_forced*2)",
-            ]
-            command += [
-                "-c:a", "aac", "-b:a", "160k", "-ac", "2", "-ar", "48000",
-                "-f", "hls", "-hls_time", "6", "-hls_list_size", "10",
-                "-hls_delete_threshold", "3", "-hls_start_number_source", "epoch_us",
-                "-hls_flags", "append_list+delete_segments+omit_endlist+temp_file+discont_start",
-                "-hls_segment_type", "mpegts",
-                "-hls_segment_filename", str(output_dir / "segment_%020d.ts"),
-                str(output_dir / "index.m3u8"),
-            ]
-            # The runner terminates FFmpeg if its owning Gunicorn worker exits.
-            runner = [sys.executable, "-m", "selovideomanager.vod_ffmpeg_runner", str(os.getpid()), *command]
-            process = subprocess.Popen(
-                runner, stdin=subprocess.DEVNULL, stdout=log_handle,
-                stderr=subprocess.STDOUT, start_new_session=True,
-            )
-            _processes[int(channel_id)] = (process, log_handle, channel["stream_revision"], position)
-            _started_at[int(channel_id)] = time.monotonic()
-            _copy_mode[int(channel_id)] = copy_video
+                raise ValueError("Yayın için video bulunamadı.")
+            output.mkdir(parents=True, exist_ok=True)
+            stage = output / (".build_" + str(revision))
+            if stage.exists():
+                shutil.rmtree(stage)
+            stage.mkdir()
+            _builds[channel_id] = {"stage": stage, "output": output, "revision": revision,
+                                   "sources": sources, "position": 0, "segments": []}
+            _launch_part(channel_id, _builds[channel_id])
             _set_error(db, channel_id, "")
         except Exception as exc:
-            if log_handle is not None:
-                log_handle.close()
+            _builds.pop(channel_id, None)
             _set_error(db, channel_id, exc)
-            _retry_after[int(channel_id)] = time.monotonic() + 15
+            _retry_after[channel_id] = time.monotonic() + 60
+
+
+def _reconcile(app, db, channels):
+    for channel_id, entry in list(_processes.items()):
+        process, _handle, revision, position = entry
+        if channel_id not in channels or revision != channels[channel_id]:
+            _stop_process(channel_id)
+            _builds.pop(channel_id, None)
+            _retry_after.pop(channel_id, None)
+            continue
+        if process.poll() is None:
+            continue
+        result = process.returncode
+        _stop_process(channel_id)
+        build = _builds.get(channel_id)
+        try:
+            if result != 0 or not build:
+                raise RuntimeError("HLS hazırlama başarısız. FFmpeg günlüğünü kontrol edin. Kod " + str(result))
+            build["segments"].extend(vod_hls.read_part(build["stage"], revision, position))
+            build["position"] += 1
+            if build["position"] < len(build["sources"]):
+                _launch_part(channel_id, build)
+            else:
+                vod_hls.write_schedule(build["stage"], build["output"], revision, build["segments"])
+                _builds.pop(channel_id, None)
+                _set_error(db, channel_id, "")
+        except Exception as exc:
+            _builds.pop(channel_id, None)
+            _set_error(db, channel_id, exc)
+            _retry_after[channel_id] = time.monotonic() + 60
+    for channel_id in channels:
+        if channel_id not in _processes and time.monotonic() >= _retry_after.get(channel_id, 0):
+            _start_process(app, channel_id)
 
 
 def _monitor_status_path(app):
@@ -323,24 +345,7 @@ def _monitor(app, stop_event=None):
                                     "SELECT id, stream_revision FROM vod_live_channel WHERE is_enabled=1"
                                 )
                             }
-                            next_positions = {}
-                            for channel_id, entry in list(_processes.items()):
-                                process, _handle, revision, position = entry
-                                if channel_id not in channels or revision != channels[channel_id]:
-                                    _stop_process(channel_id)
-                                    _retry_after.pop(channel_id, None)
-                                elif process.poll() is not None:
-                                    result = process.returncode
-                                    _stop_process(channel_id)
-                                    if result == 0:
-                                        next_positions[channel_id] = position + 1
-                                    else:
-                                        _set_error(db, channel_id, "FFmpeg durdu. Yayın günlüğünü kontrol edin. (Kod " + str(result) + ")")
-                                        _retry_after[channel_id] = time.monotonic() + 15
-                            for channel_id in channels:
-                                if channel_id not in _processes and time.monotonic() >= _retry_after.get(channel_id, 0):
-                                    position = next_positions.get(channel_id, 0)
-                                    _start_process(app, channel_id, position=position, reset=channel_id not in next_positions)
+                            _reconcile(app, db, channels)
                             for row in db.execute("SELECT channel_id FROM vod_channel_cleanup").fetchall():
                                 channel_id = int(row["channel_id"])
                                 if channel_id in _processes:
@@ -506,12 +511,8 @@ def index():
         )
         try:
             _root, output_dir = _channel_output_dir(item["id"])
-            manifest = output_dir / "index.m3u8"
-            item["is_running"] = bool(
-                item["is_enabled"] and manifest.is_file()
-                and time.time() - manifest.stat().st_mtime < 30
-                and "#EXTINF:" in manifest.read_text(encoding="utf-8")
-            )
+            item["is_running"] = bool(item["is_enabled"] and
+                vod_hls.load_schedule(output_dir, item["stream_revision"]))
         except (OSError, ValueError):
             item["is_running"] = False
         items.append(item)
@@ -663,7 +664,7 @@ def start(channel_id):
         flash("Yayın için kanala en az bir video ekleyin.", "error")
     else:
         db.execute(
-            "UPDATE vod_live_channel SET is_enabled=1, last_error='', stream_revision=stream_revision+1, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            "UPDATE vod_live_channel SET is_enabled=1, last_error='', updated_at=CURRENT_TIMESTAMP WHERE id=?",
             (channel_id,),
         )
         db.commit()
@@ -676,7 +677,7 @@ def start(channel_id):
 def stop(channel_id):
     db = get_db()
     db.execute(
-        "UPDATE vod_live_channel SET is_enabled=0, stream_revision=stream_revision+1, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        "UPDATE vod_live_channel SET is_enabled=0, updated_at=CURRENT_TIMESTAMP WHERE id=?",
         (channel_id,),
     )
     db.commit()
@@ -719,7 +720,7 @@ def _validate_source(source):
 @login_required
 def diagnostics(channel_id):
     channel = get_db().execute(
-        "SELECT id, name, is_enabled, last_error FROM vod_live_channel WHERE id=?", (channel_id,)
+        "SELECT id, name, is_enabled, last_error, stream_revision FROM vod_live_channel WHERE id=?", (channel_id,)
     ).fetchone()
     if not channel:
         abort(404)
@@ -739,27 +740,22 @@ def diagnostics(channel_id):
             validation = {"ok": False, "message": "Kaynak dosya bulunamadı."}
         else:
             validation = _validate_source(source)
-    manifest = output_dir / "index.m3u8"
     streams, error, age, log_tail, progress = [], "", None, "", {}
     try:
-        if manifest.is_file():
-            age = max(0, int(time.time() - manifest.stat().st_mtime))
-            segments = [
-                line.strip() for line in manifest.read_text(encoding="utf-8").splitlines()
-                if re.fullmatch(r"segment_\d+\.ts", line.strip())
-            ]
-            if segments:
-                result = subprocess.run(
-                    ["ffprobe", "-v", "error", "-show_entries",
-                     "stream=codec_type,codec_name,width,height,pix_fmt",
-                     "-of", "json", str(output_dir / segments[-1])],
-                    capture_output=True, text=True, timeout=15, check=True,
-                )
-                streams = json.loads(result.stdout).get("streams", [])
-            else:
-                error = "HLS listesinde tamamlanmış segment bulunamadı."
+        schedule = vod_hls.load_schedule(output_dir, channel["stream_revision"])
+        if schedule:
+            _playlist, filename = vod_hls.live_playlist(schedule)
+            segment = vod_hls.ready_dir(output_dir, channel["stream_revision"]) / filename
+            result = subprocess.run(
+                ["ffprobe", "-v", "error", "-show_entries",
+                 "stream=codec_type,codec_name,width,height,pix_fmt",
+                 "-of", "json", str(segment)],
+                capture_output=True, text=True, timeout=15, check=True,
+            )
+            streams = json.loads(result.stdout).get("streams", [])
+            age = 0
         else:
-            error = "HLS oynatma listesi henüz oluşturulmadı."
+            error = "HLS segmentleri henüz hazırlanmadı."
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         error = "HLS segmenti incelenemedi: " + str(exc)
     try:
@@ -818,22 +814,26 @@ def diagnostics(channel_id):
 
 @bp.get("/stream/<access_token>/<path:filename>")
 def hls_file(access_token, filename):
-    if filename != "index.m3u8" and not re.fullmatch(r"segment_\d+\.ts", filename):
-        abort(404)
     channel = get_db().execute(
-        "SELECT id, is_enabled FROM vod_live_channel WHERE access_token=?", (access_token,)
+        "SELECT id, is_enabled, stream_revision FROM vod_live_channel WHERE access_token=?", (access_token,)
     ).fetchone()
     if not channel or not channel["is_enabled"]:
         abort(404)
     try:
-        _root, output_dir = _channel_output_dir(channel["id"])
+        _root, output = _channel_output_dir(channel["id"])
     except ValueError:
         abort(404)
-    response = send_from_directory(output_dir, filename, conditional=True)
-    if filename.endswith(".m3u8"):
-        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
-        response.mimetype = "application/vnd.apple.mpegurl"
-    elif filename.endswith(".ts"):
-        response.headers["Cache-Control"] = "public, max-age=30"
-        response.mimetype = "video/mp2t"
+    if filename == "index.m3u8":
+        schedule = vod_hls.load_schedule(output, channel["stream_revision"])
+        if not schedule:
+            return Response("Yayın hazırlanıyor.", status=503, headers={"Retry-After": "10"})
+        playlist, _segment = vod_hls.live_playlist(schedule)
+        return Response(playlist, mimetype="application/vnd.apple.mpegurl",
+                        headers={"Cache-Control": "no-store, no-cache, must-revalidate"})
+    directory = vod_hls.segment_directory(output, filename)
+    if directory is None:
+        abort(404)
+    response = send_from_directory(directory, filename, conditional=True)
+    response.headers["Cache-Control"] = "public, max-age=30"
+    response.mimetype = "video/mp2t"
     return response
