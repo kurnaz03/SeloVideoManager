@@ -840,6 +840,24 @@ def _ffmpeg_command(source, output, profile):
     return command
 
 
+def _ffmpeg_hls_command(source, output, profile, segment_pattern, progress_path):
+    profile = dict(profile)
+    profile.update(video_codec="h264", audio_codec="aac", container="mp4", speed="fast")
+    command = _ffmpeg_command(source, output, profile)
+    progress_index = command.index("-progress")
+    command = command[:progress_index]
+    if "-movflags" in command:
+        index = command.index("-movflags")
+        del command[index:index + 2]
+    command[1:1] = ["-filter_threads", "1", "-filter_complex_threads", "2"]
+    command += ["-force_key_frames", "expr:gte(t,n_forced*2)", "-f", "hls",
+                "-hls_time", "6", "-hls_list_size", "0", "-hls_playlist_type", "event",
+                "-hls_flags", "independent_segments+temp_file",
+                "-hls_segment_filename", str(segment_pattern), "-progress", str(progress_path),
+                "-nostats", "-stats_period", "1", str(output)]
+    return command
+
+
 def _update_progress(db, job_id, progress):
     db.execute(
         """UPDATE transcode_job SET progress=?, updated_at=CURRENT_TIMESTAMP
