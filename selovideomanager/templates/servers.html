@@ -120,8 +120,8 @@
               </details>
             </td>
             <td>
-              {% if server.install_status in ['queued', 'connecting', 'installing', 'waiting_agent', 'updating', 'restarting', 'shutting_down'] %}
-                <span class="balance-state unknown" data-balance-status>{% if server.install_status == 'updating' %}Ajan güncelleniyor{% elif server.install_status == 'waiting_agent' %}Ajan bağlantısı bekleniyor{% elif server.install_status == 'restarting' %}Yeniden başlatılıyor{% elif server.install_status == 'shutting_down' %}Kapatılıyor{% else %}{{ server.install_status }}{% endif %}</span>
+              {% if server.install_status in ['queued', 'connecting', 'installing', 'waiting_agent', 'updating', 'repairing_gpu', 'restarting', 'shutting_down'] %}
+                <span class="balance-state unknown" data-balance-status>{% if server.install_status == 'repairing_gpu' %}GPU sürücüsü onarılıyor{% elif server.install_status == 'updating' %}Ajan güncelleniyor{% elif server.install_status == 'waiting_agent' %}Ajan bağlantısı bekleniyor{% elif server.install_status == 'restarting' %}Yeniden başlatılıyor{% elif server.install_status == 'shutting_down' %}Kapatılıyor{% else %}{{ server.install_status }}{% endif %}</span>
               {% elif server.last_status == 'online' and server.last_seen_at %}
                 <span class="balance-state online" data-balance-status>Çevrimiçi</span>
               {% elif server.agent_token_hash %}
@@ -152,6 +152,7 @@
                 {% elif not server.agent_token_hash and server.install_status not in ['queued', 'connecting', 'installing', 'waiting_agent'] %}
                   <form method="post" action="{{ url_for('balance.server_setup', server_id=server.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="balance-action" type="submit">Kurulum komutunu göster</button></form>
                 {% else %}
+                  {% if 'nvidia' in (server.gpu_name or '')|lower %}<form method="post" action="{{ url_for('balance.server_gpu_repair', server_id=server.id) }}" onsubmit="return confirm('NVIDIA sürücüsü ve çekirdek modülü onarılacak; işlem sonunda sunucu otomatik yeniden başlayacak. Devam edilsin mi?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="balance-action" type="submit">GPU sürücüsünü onar</button></form>{% endif %}
                   <form method="post" action="{{ url_for('balance.server_agent_update', server_id=server.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="balance-action" type="submit">Ajanı güncelle</button></form>
                   <form method="post" action="{{ url_for('balance.server_check', server_id=server.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="balance-action" type="submit">Durumu yenile</button></form>
                 {% endif %}

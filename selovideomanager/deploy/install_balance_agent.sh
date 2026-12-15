@@ -126,7 +126,7 @@ if not any(source.is_file() for source in sources):
 print("Resmî Debian kaynakları sürücü paketleri için hazırlandı." if changed else "Debian sürücü paket bileşenleri zaten etkin.")
 PY
   apt-get update
-  if apt-get install -y nvidia-driver; then
+  if apt-get install -y linux-headers-amd64 nvidia-driver; then
     GPU_STATE="installed_reboot_recommended"
   else
     GPU_STATE="install_failed"

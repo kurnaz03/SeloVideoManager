@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}{{ server_name }} · GPU sürücüsü onarımı{% endblock %}
+{% block content %}
+<header class="top">
+  <div><h1>{{ server_name }}</h1><span class="tag">NVIDIA GPU sürücüsü</span></div>
+  <a class="button-link" href="{{ url_for('main.servers', _anchor='balance-servers') }}">Sunuculara dön</a>
+</header>
+<section class="card">
+  <h2>GPU sürücüsünü onar</h2>
+  <div class="notice info">Panel, Debian çekirdek başlıklarını ve NVIDIA sürücüsünü kurup DKMS modülünü hazırlar. İşlem sonunda sunucu otomatik yeniden başlar. SSH parolan yalnızca bu bağlantı için kullanılır; kaydedilmez. Aktif medya işi varsa işlem engellenir.</div>
+  <form method="post" action="{{ url_for('balance.server_gpu_repair', server_id=server_id) }}" class="balance-form" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="field">SSH parolası
+      <input name="ssh_password" type="password" autocomplete="new-password" required>
+    </label>
+    <button class="balance-action" type="submit">GPU sürücüsü onarımını başlat</button>
+  </form>
+</section>
+{% endblock %}
