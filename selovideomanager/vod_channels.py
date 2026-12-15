@@ -192,7 +192,9 @@ def _launch_part(channel_id, build):
     stage = build["stage"]
     revision = build["revision"]
     command = ["ffmpeg", "-hide_banner", "-nostdin", "-nostats", "-xerror",
-               "-loglevel", "error", "-i", str(source), "-map", "0:" + str(video["index"])]
+               "-loglevel", "error", "-filter_threads", "2", "-threads", "4",
+               "-progress", str(build["output"] / ("prepare_" + str(revision) + ".progress")),
+               "-i", str(source), "-map", "0:" + str(video["index"])]
     if audio:
         command += ["-map", "0:" + str(audio["index"])]
     command += ["-sn", "-dn"]
@@ -825,10 +827,29 @@ def diagnostics(channel_id):
             log_tail = log.read().decode("utf-8", errors="replace")
     except OSError:
         pass
+    build_info = {}
+    stage = output_dir / (".build_" + str(channel["stream_revision"]))
     try:
-        progress_file = output_dir / "ffmpeg.progress"
+        if stage.is_dir():
+            build_info["segments"] = sum(1 for _ in stage.glob("segment_*.ts"))
+            playlists = sorted(stage.glob("part_*.m3u8"))
+            build_info["playlists"] = len(playlists)
+            if playlists:
+                try:
+                    vod_hls.read_part(stage, channel["stream_revision"], 0)
+                except (OSError, ValueError) as exc:
+                    build_info["error"] = str(exc)
+    except OSError as exc:
+        build_info["error"] = str(exc)
+    try:
+        progress_file = output_dir / ("prepare_" + str(channel["stream_revision"]) + ".progress")
+        if not progress_file.is_file():
+            progress_file = output_dir / "ffmpeg.progress"
         if progress_file.is_file():
-            for line in progress_file.read_text(encoding="utf-8").splitlines():
+            with progress_file.open("rb") as handle:
+                handle.seek(max(0, progress_file.stat().st_size - 8192))
+                progress_lines = handle.read().decode("utf-8", errors="replace").splitlines()
+            for line in progress_lines:
                 key, separator, value = line.partition("=")
                 if separator and key in {"frame", "out_time", "speed", "progress"}:
                     progress[key] = value
@@ -856,14 +877,14 @@ def diagnostics(channel_id):
             pass
     progress_age = None
     try:
-        if (output_dir / "ffmpeg.progress").is_file():
-            progress_age = max(0, int(time.time() - (output_dir / "ffmpeg.progress").stat().st_mtime))
+        if progress_file.is_file():
+            progress_age = max(0, int(time.time() - progress_file.stat().st_mtime))
     except OSError:
         pass
     return render_template(
         "vod_channel_diagnostics.html", channel=channel, streams=streams,
         monitor_age=monitor_age, progress=progress, process_info=process_info,
-        process_state=process_state, progress_age=progress_age, videos=videos, validation=validation,
+        process_state=process_state, progress_age=progress_age, build_info=build_info, videos=videos, validation=validation,
         monitor_status=monitor_status, monitor_local=dict(_monitor_state),
         monitor_alive=bool(_monitor_thread and _monitor_thread.is_alive()),
         error=error, age=age, log_tail=log_tail,
