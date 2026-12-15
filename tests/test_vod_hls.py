@@ -105,6 +105,26 @@ class VodHlsTests(unittest.TestCase):
         self.assertEqual(len(urls), len(set(urls)))
         self.assertTrue(all("_seq_" in url and url.endswith(".ts") for url in urls))
 
+    def test_partial_build_is_playable_and_preserves_clock(self):
+        from selovideomanager import vod_hls
+        output = self.root / "partial"
+        stage = output / ".build_0"
+        stage.mkdir(parents=True)
+        lines = ["#EXTM3U"]
+        for index in range(3):
+            name = "segment_0_0_" + str(index).zfill(6) + ".ts"
+            (stage / name).write_bytes(b"test")
+            lines.extend(["#EXTINF:6.0,", name])
+        (stage / "part_0.m3u8").write_text("\n".join(lines) + "\n")
+        schedule = vod_hls.available_schedule(output, 0)
+        self.assertTrue(schedule["building"])
+        playlist, segment = vod_hls.playlist_for_schedule(schedule, now=time.time() + 100)
+        self.assertIn("_seq_", playlist)
+        self.assertEqual(vod_hls.available_segment_directory(output, segment, 0), stage)
+        start = schedule["start_at"]
+        vod_hls.write_schedule(stage, output, 0, schedule["segments"])
+        self.assertAlmostEqual(vod_hls.load_schedule(output, 0)["start_at"], start, places=2)
+
     def test_oversized_segments_require_normalization(self):
         from selovideomanager import vod_hls
         output = self.root / "output"
