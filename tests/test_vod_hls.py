@@ -105,6 +105,27 @@ class VodHlsTests(unittest.TestCase):
         self.assertEqual(len(urls), len(set(urls)))
         self.assertTrue(all("_seq_" in url and url.endswith(".ts") for url in urls))
 
+    def test_rejects_audio_only_tail(self):
+        from selovideomanager import transcodes
+        self.assertIn("erken bitiyor", transcodes._short_video_message({"video": 0.04, "audio": 9000}))
+        self.assertFalse(transcodes._short_video_message({"video": 9000, "audio": 9001}))
+
+    def test_logo_keeps_video_for_full_duration(self):
+        from selovideomanager import transcodes
+        logo = self.root / "logo.png"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                        "color=red:size=64x32", "-frames:v", "1", "-threads", "1", str(logo)],
+                       check=True, timeout=30)
+        profile = transcodes._default_profile(next(iter(transcodes.PROFILES)))
+        profile.update(width=320, height=180, acceleration="cpu", video_codec="h264",
+                       speed="fast", video_kbps=0, logo_path=str(logo))
+        output = self.root / "logo-output.mp4"
+        subprocess.run(transcodes._ffmpeg_command(self.source, output, profile),
+                       capture_output=True, check=True, timeout=90)
+        coverage = transcodes._video_coverage(output)
+        self.assertGreater(coverage["video"], 8)
+        self.assertGreater(coverage["audio"], 8)
+
     def test_partial_build_is_playable_and_preserves_clock(self):
         from selovideomanager import vod_hls
         output = self.root / "partial"
