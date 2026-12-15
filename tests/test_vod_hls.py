@@ -105,6 +105,20 @@ class VodHlsTests(unittest.TestCase):
         self.assertEqual(len(urls), len(set(urls)))
         self.assertTrue(all("_seq_" in url and url.endswith(".ts") for url in urls))
 
+    def test_recovers_backup_after_job_history_was_cleared(self):
+        from selovideomanager import vod_channels as vod
+        with self.app.app_context():
+            db = get_db()
+            profile_id = db.execute("SELECT id FROM transcode_profile LIMIT 1").fetchone()[0]
+            directory = self.media / "_transcoded" / "originals"
+            directory.mkdir(parents=True)
+            source = directory / "14_Example_B2dMwrc117w.mp4.original"
+            source.write_bytes(b"original")
+            video = {"relative_path": "_transcoded/14_Example_B2dMwrc117w_job3_profile-" + str(profile_id) + ".mp4"}
+            job, found = vod._repair_origin(db, self.media, video, profile_id)
+            self.assertEqual(found, source)
+            self.assertEqual(job["preset"], "profile:" + str(profile_id))
+
     def test_rejects_audio_only_tail(self):
         from selovideomanager import transcodes
         self.assertIn("erken bitiyor", transcodes._short_video_message({"video": 0.04, "audio": 9000}))
