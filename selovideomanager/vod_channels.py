@@ -75,6 +75,27 @@ def init_db(app):
         if "stream_revision" not in channel_columns:
             connection.execute("ALTER TABLE vod_live_channel ADD COLUMN stream_revision INTEGER NOT NULL DEFAULT 0")
         connection.execute("CREATE TABLE IF NOT EXISTS vod_channel_cleanup (channel_id INTEGER PRIMARY KEY)")
+        connection.execute("CREATE TABLE IF NOT EXISTS vod_repair_migration (name TEXT PRIMARY KEY)")
+        migrated = connection.execute(
+            "INSERT OR IGNORE INTO vod_repair_migration(name) VALUES ('direct_hls_recovery')"
+        ).rowcount
+        if migrated:
+            # Release the repair jobs replaced by direct HLS recovery. The source remains intact.
+            connection.execute(
+                """UPDATE vod_live_channel SET stream_revision=stream_revision+1, last_error=''
+                   WHERE is_enabled=1 AND id IN (
+                     SELECT i.channel_id FROM vod_live_channel_item i
+                     JOIN transcode_job j ON j.movie_id=i.movie_id
+                     WHERE j.status IN ('queued','processing') AND instr(j.profile_json, '"_repair_of_job"') > 0)"""
+            )
+            connection.execute(
+                """UPDATE transcode_job SET status='cancelled', cancel_requested=1,
+                   error='VOD yayını özgün videodan hazırlanacak.', updated_at=CURRENT_TIMESTAMP
+                   WHERE status IN ('queued','processing') AND instr(profile_json, ?) > 0
+                   AND movie_id IN (SELECT i.movie_id FROM vod_live_channel_item i
+                                    JOIN vod_live_channel ch ON ch.id=i.channel_id WHERE ch.is_enabled=1)""",
+                ('"_repair_of_job"',),
+            )
         if "live_category_id" not in channel_columns:
             connection.execute(
                 "ALTER TABLE vod_live_channel ADD COLUMN live_category_id INTEGER REFERENCES live_channel_category(id) ON DELETE SET NULL"
