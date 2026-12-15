@@ -780,7 +780,7 @@ def _ffmpeg_command(source, output, profile):
             f"[0:v]{base_filter}[base];"
             f"[1:v]format=rgba,colorchannelmixer=aa={opacity:.2f}[logo0];"
             f"[logo0][base]scale2ref=w=main_w*{ratio:.2f}:h=-1[logo][base2];"
-            f"[base2][logo]overlay=x={x}:y={y}:shortest=1"
+            f"[base2][logo]overlay=x={x}:y={y}:eof_action=repeat:repeatlast=1:shortest=0"
         )
         if title_filter:
             filter_complex += "," + title_filter
@@ -849,6 +849,81 @@ def _update_progress(db, job_id, progress):
     db.commit()
 
 
+def _video_coverage(path):
+    result = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries",
+         "stream=codec_type,duration,nb_frames,start_time", "-of", "json", str(path)],
+        capture_output=True, text=True, timeout=30, check=True,
+    )
+    streams = json.loads(result.stdout).get("streams", [])
+    video = next((s for s in streams if s.get("codec_type") == "video"), {})
+    audio = next((s for s in streams if s.get("codec_type") == "audio"), {})
+    def duration(stream):
+        try:
+            return float(stream.get("duration") or 0)
+        except (ValueError, TypeError):
+            return 0
+    return {"video": duration(video), "audio": duration(audio), "frames": video.get("nb_frames")}
+
+
+def _short_video_message(coverage):
+    video, audio = coverage["video"], coverage["audio"]
+    if audio > 10 and video > 0 and audio - video > 10 and video < audio * 0.9:
+        return ("Video süresi " + format(video, ".1f") + " sn, ses süresi " +
+                format(audio, ".1f") + " sn. Video izi erken bitiyor.")
+    return ""
+
+
+def _validate_video_length(source, output):
+    original = _video_coverage(source)["video"]
+    coverage = _video_coverage(output)
+    if original > 10 and coverage["video"] < original - max(5, original * 0.02):
+        raise ValueError("Dönüştürülen videonun görüntü süresi kaynaktan kısa.")
+    problem = _short_video_message(coverage)
+    if problem:
+        raise ValueError(problem)
+
+
+def _finalize_repaired_output(db, job, root, target, staged_output, technical):
+    # Keep both the original source and the previous output available for recovery.
+    backup_dir = root / "_transcoded" / "originals"
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    previous = backup_dir / (str(job["id"]) + "_previous_" + secure_filename(target.name) + ".original")
+    if previous.exists():
+        raise ValueError("Önceki çıktı yedeği zaten mevcut.")
+    moved, installed = False, False
+    try:
+        if target.exists():
+            target.replace(previous)
+            moved = True
+        staged_output.replace(target)
+        installed = True
+        stat = target.stat()
+        db.execute("""UPDATE movie SET file_size=?, file_mtime_ns=?, duration_seconds=?,
+                      width=?, height=?, container=?, present=1, metadata_error='',
+                      scanned_at=CURRENT_TIMESTAMP WHERE id=?""",
+                   (stat.st_size, stat.st_mtime_ns, technical["duration_seconds"],
+                    technical["width"], technical["height"], target.suffix.lstrip(".").lower(), job["movie_id"]))
+        db.execute("""UPDATE series_episode SET file_size=?, duration_seconds=?, width=?, container=?
+                      WHERE relative_path=?""",
+                   (stat.st_size, technical["duration_seconds"], technical["width"],
+                    target.suffix.lstrip(".").lower(), job["output_path"]))
+        db.execute("""UPDATE transcode_job SET status='completed', progress=100, output_size=?,
+                      error='', error_report='', completed_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP
+                      WHERE id=? AND status='processing'""", (stat.st_size, job["id"]))
+        db.execute("""UPDATE vod_live_channel SET stream_revision=stream_revision+1, last_error=''
+                      WHERE id IN (SELECT channel_id FROM vod_live_channel_item WHERE movie_id=?)""",
+                   (job["movie_id"],))
+        db.commit()
+    except Exception:
+        db.rollback()
+        if installed:
+            target.unlink(missing_ok=True)
+        if moved:
+            previous.replace(target)
+        raise
+
+
 def _finalize_output(app, job_id, staged_output, worker_server_id=None):
     with app.app_context():
         db = get_db()
@@ -881,6 +956,14 @@ def _finalize_output(app, job_id, staged_output, worker_server_id=None):
             }
         except Exception:
             pass
+        _validate_video_length(source, staged_output)
+        try:
+            repair = bool(json.loads(job["profile_json"] or "{}").get("_repair_of_job"))
+        except (TypeError, ValueError):
+            repair = False
+        if repair:
+            _finalize_repaired_output(db, job, root, target, staged_output, technical)
+            return
         source.replace(backup)
         try:
             staged_output.replace(target)
