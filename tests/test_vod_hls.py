@@ -178,5 +178,20 @@ class VodHlsTests(unittest.TestCase):
         self.assertFalse(vod._validate_source(broken)["ok"])
 
 
+class ReleaseSourceTests(unittest.TestCase):
+    def test_release_web_fallback_validates_origin(self):
+        from unittest.mock import MagicMock, patch
+        from selovideomanager import release_source
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.geturl.return_value = "https://github.com/kurnaz03/SeloVideoManager/releases/tag/v1.9.69"
+        with patch.object(release_source, "urlopen", side_effect=[OSError("rate limit"), response]):
+            self.assertEqual(release_source.latest_version(), "1.9.69")
+        response.geturl.return_value = "https://example.com/kurnaz03/SeloVideoManager/releases/tag/v1.9.69"
+        with patch.object(release_source, "urlopen", side_effect=[OSError("rate limit"), response]):
+            with self.assertRaises(ValueError):
+                release_source.latest_version()
+
+
 if __name__ == "__main__":
     unittest.main()
