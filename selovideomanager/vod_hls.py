@@ -78,10 +78,16 @@ def live_playlist(schedule, now=None, window=10):
         segment = segments[segment_index]
         if sequence > 0 and segment_index in boundaries:
             lines.append("#EXT-X-DISCONTINUITY")
-        lines.extend(["#EXTINF:" + format(float(segment["duration"]), ".6f") + ",", segment["file"] + "?seq=" + str(sequence)])
+        lines.extend(["#EXTINF:" + format(float(segment["duration"]), ".6f") + ",", segment["file"][:-3] + "_seq_" + str(sequence) + ".ts"])
     return "\n".join(lines) + "\n", segments[index]["file"]
 
 
+def segment_file(filename):
+    match = re.fullmatch(r"(segment_\d+_\d+_\d+)(?:_seq_\d+)?\.ts", filename)
+    return match.group(1) + ".ts" if match else None
+
+
 def segment_directory(output, filename):
-    match = re.fullmatch(r"segment_(\d+)_(\d+)_(\d+)\.ts", filename)
+    filename = segment_file(filename)
+    match = re.fullmatch(r"segment_(\d+)_\d+_\d+\.ts", filename or "")
     return ready_dir(output, int(match.group(1))) if match else None
