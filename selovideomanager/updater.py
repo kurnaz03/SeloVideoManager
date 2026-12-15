@@ -18,6 +18,11 @@ import zipfile
 from pathlib import Path, PurePosixPath
 from urllib.request import Request, urlopen
 
+try:
+    from .release_source import latest_version
+except ImportError:
+    from release_source import latest_version
+
 
 OWNER_REPO = "kurnaz03/SeloVideoManager"
 API_URL = f"https://api.github.com/repos/{OWNER_REPO}/releases/latest"
@@ -43,17 +48,9 @@ def version_tuple(value):
 
 
 def fetch_release():
-    request = Request(API_URL, headers={
-        "Accept": "application/vnd.github+json",
-        "User-Agent": "SeloVideoManager-Updater",
-    })
-    with urlopen(request, timeout=20) as response:
-        payload = json.loads(response.read(1024 * 1024).decode("utf-8"))
-    if payload.get("draft") or payload.get("prerelease"):
-        raise ValueError("Kararlı GitHub sürümü bulunamadı.")
-    tag = payload.get("tag_name", "")
-    version_tuple(tag)
-    return tag, tag.removeprefix("v")
+    version = latest_version()
+    version_tuple(version)
+    return "v" + version, version
 
 
 def download_archive(tag, destination):
