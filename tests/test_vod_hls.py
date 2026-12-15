@@ -105,6 +105,17 @@ class VodHlsTests(unittest.TestCase):
         self.assertEqual(len(urls), len(set(urls)))
         self.assertTrue(all("_seq_" in url and url.endswith(".ts") for url in urls))
 
+    def test_oversized_segments_require_normalization(self):
+        from selovideomanager import vod_hls
+        output = self.root / "output"
+        directory = vod_hls.ready_dir(output, 0)
+        directory.mkdir(parents=True)
+        (directory / "segment_0_0_000000.ts").write_bytes(b"test")
+        segment = {"file": "segment_0_0_000000.ts", "duration": 6}
+        self.assertFalse(vod_hls.schedule_needs_normalization(output, 0, {"segments": [segment]}))
+        segment["duration"] = 60
+        self.assertTrue(vod_hls.schedule_needs_normalization(output, 0, {"segments": [segment]}))
+
     def test_source_validation_detects_truncation(self):
         self.assertTrue(vod._validate_source(self.source)["ok"])
         broken = self.root / "broken.mp4"
