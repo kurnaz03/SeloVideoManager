@@ -25,6 +25,9 @@ _monitor_thread = None
 _monitor_state = {"error": "", "role": "starting"}
 _processes = {}
 _retry_after = {}
+_started_at = {}
+_copy_mode = {}
+_force_encode = set()
 
 
 def init_db(app):
@@ -138,6 +141,8 @@ def _playlist_text(root, videos):
 def _stop_process(channel_id):
     # Only the elected monitor owns and reaps FFmpeg processes.
     entry = _processes.pop(int(channel_id), None)
+    _started_at.pop(int(channel_id), None)
+    _copy_mode.pop(int(channel_id), None)
     if not entry:
         return
     process, log_handle, _revision, _position = entry
@@ -204,14 +209,18 @@ def _start_process(app, channel_id, position=0, reset=True):
                     for stale in output_dir.glob(pattern):
                         stale.unlink(missing_ok=True)
             log_handle = (output_dir / "ffmpeg.log").open("ab", buffering=0)
-            command = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "warning", "-re"]
+            progress_path = output_dir / "ffmpeg.progress"
+            progress_path.unlink(missing_ok=True)
+            command = ["ffmpeg", "-hide_banner", "-nostdin", "-nostats", "-loglevel", "warning",
+                       "-stats_period", "2", "-progress", str(progress_path), "-re"]
             if len(sources) == 1:
                 command += ["-stream_loop", "-1"]
             command += [
                 "-i", str(sources[position]),
                 "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn",
             ]
-            if _video_copy_supported(sources[position]):
+            copy_video = channel_id not in _force_encode and _video_copy_supported(sources[position])
+            if copy_video:
                 command += ["-c:v", "copy", "-bsf:v", "h264_mp4toannexb"]
             else:
                 command += [
@@ -236,6 +245,8 @@ def _start_process(app, channel_id, position=0, reset=True):
                 stderr=subprocess.STDOUT, start_new_session=True,
             )
             _processes[int(channel_id)] = (process, log_handle, channel["stream_revision"], position)
+            _started_at[int(channel_id)] = time.monotonic()
+            _copy_mode[int(channel_id)] = copy_video
             _set_error(db, channel_id, "")
         except Exception as exc:
             if log_handle is not None:
@@ -296,6 +307,16 @@ def _monitor(app, stop_event=None):
                                 if channel_id not in channels or revision != channels[channel_id]:
                                     _stop_process(channel_id)
                                     _retry_after.pop(channel_id, None)
+                                elif (process.poll() is None and _copy_mode.get(channel_id)
+                                      and time.monotonic() - _started_at.get(channel_id, 0) > 25):
+                                    _root, output_dir = _channel_output_dir(channel_id)
+                                    manifest = output_dir / "index.m3u8"
+                                    if not manifest.is_file():
+                                        # Stream copying cannot create keyframes. Retry with
+                                        # H.264 encoding when the first segment never arrives.
+                                        _force_encode.add(channel_id)
+                                        _stop_process(channel_id)
+                                        _start_process(app, channel_id, position=position, reset=True)
                                 elif process.poll() is not None:
                                     result = process.returncode
                                     _stop_process(channel_id)
@@ -672,7 +693,7 @@ def diagnostics(channel_id):
         abort(404)
     _root, output_dir = _channel_output_dir(channel_id)
     manifest = output_dir / "index.m3u8"
-    streams, error, age, log_tail = [], "", None, ""
+    streams, error, age, log_tail, progress = [], "", None, "", {}
     try:
         if manifest.is_file():
             age = max(0, int(time.time() - manifest.stat().st_mtime))
@@ -701,6 +722,15 @@ def diagnostics(channel_id):
             log_tail = log.read().decode("utf-8", errors="replace")
     except OSError:
         pass
+    try:
+        progress_file = output_dir / "ffmpeg.progress"
+        if progress_file.is_file():
+            for line in progress_file.read_text(encoding="utf-8").splitlines():
+                key, separator, value = line.partition("=")
+                if separator and key in {"frame", "out_time", "speed", "progress"}:
+                    progress[key] = value
+    except OSError:
+        pass
     monitor_status = {}
     try:
         monitor_status = json.loads(_monitor_status_path(current_app).read_text(encoding="utf-8"))
@@ -709,7 +739,7 @@ def diagnostics(channel_id):
     monitor_age = max(0, int(time.time() - monitor_status.get("updated", 0))) if monitor_status else None
     return render_template(
         "vod_channel_diagnostics.html", channel=channel, streams=streams,
-        monitor_age=monitor_age,
+        monitor_age=monitor_age, progress=progress,
         monitor_status=monitor_status, monitor_local=dict(_monitor_state),
         monitor_alive=bool(_monitor_thread and _monitor_thread.is_alive()),
         error=error, age=age, log_tail=log_tail,

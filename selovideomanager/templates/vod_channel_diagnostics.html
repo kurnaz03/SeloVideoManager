@@ -17,6 +17,11 @@
   <p>Bu kontrol son HLS segmentindeki akışları inceler. Görüntüyü oynatıcıda ayrıca doğrulayın.</p>
 </section>
 <section class="card">
+  <h2>FFmpeg ilerlemesi</h2>
+  {% if progress %}<p>Kare {{ progress.frame or '—' }} · Zaman {{ progress.out_time or '—' }} · Hız {{ progress.speed or '—' }}</p>
+  {% else %}<p>Henüz ilerleme kaydı yok.</p>{% endif %}
+</section>
+<section class="card">
   <h2>Yayın yöneticisi</h2>
   <p>Bu panel işçisindeki izleyici {{ 'çalışıyor' if monitor_alive else 'çalışmıyor' }} · {{ monitor_local.role }}</p>
   {% if monitor_local.error %}<p role="alert">{{ monitor_local.error }}</p>{% endif %}
