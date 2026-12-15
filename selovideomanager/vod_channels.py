@@ -164,6 +164,13 @@ def _start_process(app, channel_id):
         try:
             root, output_dir = _channel_output_dir(channel_id)
             output_dir.mkdir(parents=True, exist_ok=True)
+            # Do not let a restarted channel append to an old playlist or reuse cached
+            # segment URLs. Some players otherwise keep receiving stale audio/video
+            # segments after a stop/start.
+            for stale in output_dir.glob("segment_*.ts"):
+                stale.unlink(missing_ok=True)
+            for stale in output_dir.glob("index*.m3u8"):
+                stale.unlink(missing_ok=True)
             playlist = output_dir / "input.ffconcat"
             playlist.write_text(_playlist_text(root, videos), encoding="utf-8")
             if len(playlist.read_text(encoding="utf-8").splitlines()) < 2:
@@ -173,9 +180,12 @@ def _start_process(app, channel_id):
             command = [
                 "ffmpeg", "-hide_banner", "-loglevel", "warning", "-re",
                 "-stream_loop", "-1", "-f", "concat", "-safe", "0", "-i", str(playlist),
-                "-c", "copy", "-f", "hls", "-hls_time", "6", "-hls_list_size", "10",
-                "-hls_flags", "delete_segments+append_list+independent_segments+omit_endlist",
-                "-hls_segment_filename", str(output_dir / "segment_%06d.ts"),
+                "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn", "-c", "copy",
+                "-f", "hls", "-hls_time", "6", "-hls_list_size", "10",
+                "-hls_start_number_source", "epoch",
+                "-hls_flags", "delete_segments+independent_segments+omit_endlist+temp_file",
+                "-hls_segment_type", "mpegts",
+                "-hls_segment_filename", str(output_dir / "segment_%012d.ts"),
                 str(output_dir / "index.m3u8"),
             ]
             process = subprocess.Popen(
