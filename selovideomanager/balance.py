@@ -655,6 +655,154 @@ def server_gpu_repair(server_id):
     return redirect(url_for("main.servers", _anchor="balance-servers"))
 
 
+
+
+def _diagnose_nvidia_gpu_remote(app, server_id, password):
+    client = None
+    sftp = None
+    remote_script = None
+    with app.app_context():
+        db = get_db()
+        server = db.execute(
+            "SELECT name, ssh_host, ssh_port, ssh_username, ssh_fingerprint FROM balance_server WHERE id=?",
+            (server_id,),
+        ).fetchone()
+        if not server:
+            password = ""
+            return
+        try:
+            import paramiko
+
+            _install_log(db, server_id, "GPU tanısı için SSH bağlantısı kuruluyor.", "diagnosing_gpu", "")
+            client = paramiko.SSHClient()
+            client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+            client.connect(
+                hostname=server["ssh_host"],
+                port=server["ssh_port"],
+                username=server["ssh_username"],
+                password=password,
+                timeout=20,
+                banner_timeout=20,
+                auth_timeout=20,
+                allow_agent=False,
+                look_for_keys=False,
+            )
+            remote_key = client.get_transport().get_remote_server_key()
+            fingerprint = "SHA256:" + base64.b64encode(
+                hashlib.sha256(remote_key.asbytes()).digest()
+            ).decode("ascii").rstrip("=")
+            if not server["ssh_fingerprint"] or server["ssh_fingerprint"] != fingerprint:
+                raise RuntimeError("SSH sunucu parmak izi uyuşmuyor; GPU tanısı güvenlik nedeniyle durduruldu.")
+
+            local_script = Path(__file__).resolve().parent / "deploy" / "diagnose_nvidia_gpu.sh"
+            script_text = local_script.read_text(encoding="utf-8")
+            remote_script = f"/tmp/selovideomanager-gpu-diagnose-{server_id}-{secrets.token_hex(6)}.sh"
+            sftp = client.open_sftp()
+            with sftp.file(remote_script, "w") as remote_file:
+                remote_file.write(script_text)
+            sftp.chmod(remote_script, 0o700)
+
+            username = server["ssh_username"]
+            command = (
+                ("bash " if username == "root" else "sudo -S -p '' bash ")
+                + shlex.quote(remote_script)
+                + " 2>&1"
+            )
+            _install_log(db, server_id, "Çekirdek, Secure Boot, DKMS ve NVIDIA modül durumu okunuyor.", "diagnosing_gpu")
+            stdin, stdout, _stderr = client.exec_command(command, get_pty=username != "root")
+            if username != "root":
+                stdin.write(password + "\\n")
+                stdin.flush()
+            stdin.channel.shutdown_write()
+
+            log_buffer = []
+            for line in iter(stdout.readline, ""):
+                clean = line.rstrip().replace(password, "[gizli]")
+                if clean:
+                    log_buffer.append(clean)
+                if len(log_buffer) >= 20:
+                    _install_log(db, server_id, "\\n".join(log_buffer), "diagnosing_gpu")
+                    log_buffer.clear()
+            if log_buffer:
+                _install_log(db, server_id, "\\n".join(log_buffer), "diagnosing_gpu")
+            exit_code = stdout.channel.recv_exit_status()
+            if exit_code:
+                raise RuntimeError(f"GPU tanı komutu başarısız oldu (çıkış kodu {exit_code}).")
+            _install_log(db, server_id, "GPU tanısı tamamlandı; ayrıntılar bu sunucunun işlem günlüğünde.", "complete", "")
+        except Exception as error:
+            message = str(error).replace(password, "[gizli]")[:1000]
+            current_app.logger.exception("NVIDIA GPU diagnosis failed for server %s.", server_id)
+            _install_log(db, server_id, "GPU tanısı tamamlanamadı: " + message, "failed", message)
+        finally:
+            if sftp is not None:
+                try:
+                    if remote_script:
+                        sftp.remove(remote_script)
+                except OSError:
+                    pass
+                sftp.close()
+            if client is not None:
+                client.close()
+            password = ""
+
+
+
+@bp.post("/servers/balance/<int:server_id>/diagnose-gpu")
+@login_required
+def server_gpu_diagnose(server_id):
+    db = get_db()
+    row = db.execute(
+        """SELECT id, name, ssh_host, ssh_port, ssh_username, ssh_fingerprint,
+                  agent_token_hash, gpu_name, install_status, active_jobs
+           FROM balance_server WHERE id=?""",
+        (server_id,),
+    ).fetchone()
+    if not row or not row["agent_token_hash"]:
+        flash("GPU tanısı için eşleştirilmiş denge sunucusu bulunamadı.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+    if not row["ssh_host"] or not row["ssh_fingerprint"]:
+        flash("Kayıtlı SSH adresi veya güvenli sunucu parmak izi eksik.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+    if "nvidia" not in str(row["gpu_name"] or "").lower():
+        flash("Bu sunucuda NVIDIA GPU algılanmıyor.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+    busy_states = {"queued", "connecting", "installing", "updating", "repairing_gpu", "diagnosing_gpu", "restarting", "shutting_down"}
+    if row["install_status"] in busy_states:
+        flash("Sunucuda başka bir kurulum veya yönetim işlemi sürüyor.", "info")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+    active_downloads = db.execute(
+        """SELECT COUNT(*) FROM download_job
+           WHERE worker_server_id=? AND status IN ('downloading', 'paused', 'cancelling')""",
+        (server_id,),
+    ).fetchone()[0]
+    if row["active_jobs"] or active_downloads:
+        flash("Sunucuda aktif medya işi var. Önce işlerin bitmesini bekleyin.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+
+    password = request.form.get("ssh_password", "")
+    if not password:
+        return render_template("balance_gpu_diagnose.html", server_name=row["name"], server_id=server_id)
+    if len(password) > 4096:
+        flash("SSH parolası geçersiz.", "error")
+        return redirect(url_for("main.servers", _anchor="balance-servers"))
+
+    db.execute(
+        "UPDATE balance_server SET install_status='diagnosing_gpu', install_log='', last_error='' WHERE id=?",
+        (server_id,),
+    )
+    db.commit()
+    app = current_app._get_current_object()
+    threading.Thread(
+        target=_diagnose_nvidia_gpu_remote,
+        args=(app, server_id, password),
+        daemon=True,
+        name=f"balance-gpu-diagnose-{server_id}",
+    ).start()
+    password = ""
+    flash("GPU tanısı panel üzerinden başlatıldı. Sunucu yeniden başlatılmayacak.", "success")
+    return redirect(url_for("main.servers", _anchor="balance-servers"))
+
+
 @bp.post("/servers/balance/<int:server_id>/check")
 @login_required
 def server_check(server_id):
@@ -935,7 +1083,7 @@ def agent_heartbeat():
            ram_total_gib = ?, ram_used_percent = ?, disk_total_gib = ?, disk_free_gib = ?,
            gpu_name = ?, gpu_driver = ?, gpu_status = ?, active_jobs = ?,
            network_rx_mbps = ?, network_tx_mbps = ?,
-           install_status = CASE WHEN install_status IN ('waiting_agent', 'installing', 'connecting', 'repairing_gpu', 'restarting', 'shutting_down')
+           install_status = CASE WHEN install_status IN ('waiting_agent', 'installing', 'connecting', 'repairing_gpu', 'diagnosing_gpu', 'restarting', 'shutting_down')
                                  THEN 'complete' ELSE install_status END
            WHERE id = ?""",
         (

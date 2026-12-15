@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}{{ server_name }} · GPU tanısı{% endblock %}
+{% block content %}
+<header class="top">
+  <div><h1>{{ server_name }}</h1><span class="tag">NVIDIA GPU tanısı</span></div>
+  <a class="button-link" href="{{ url_for('main.servers', _anchor='balance-servers') }}">Sunuculara dön</a>
+</header>
+<section class="card">
+  <h2>GPU durumunu tanıla</h2>
+  <div class="notice info">Panel çalışan çekirdeği, Secure Boot, DKMS ve NVIDIA modülünü kontrol eder. Sistem paketleri değiştirilmez ve sunucu yeniden başlatılmaz. SSH parolan yalnızca bu bağlantıda kullanılır; kaydedilmez.</div>
+  <form method="post" action="{{ url_for('balance.server_gpu_diagnose', server_id=server_id) }}" class="balance-form" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="field">SSH parolası
+      <input name="ssh_password" type="password" autocomplete="new-password" required>
+    </label>
+    <button class="balance-action" type="submit">GPU tanısını başlat</button>
+  </form>
+</section>
+{% endblock %}
