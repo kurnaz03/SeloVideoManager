@@ -5,6 +5,7 @@ import math
 import re
 import shutil
 import time
+from functools import lru_cache
 
 
 def ready_dir(output, revision):
@@ -44,7 +45,11 @@ def write_schedule(stage, output, revision, segments, now=None):
         raise ValueError("Yayın için segment bulunamadı.")
     now = time.time() if now is None else now
     lead = sum(s["duration"] for s in segments[:min(3, len(segments))]) - 0.001
-    data = {"revision": int(revision), "start_at": now - max(0, lead), "segments": segments}
+    marker = stage / ".playback-start"
+    start_at = marker.stat().st_mtime - max(0, lead) if marker.exists() else now - max(0, lead)
+    data = {"revision": int(revision), "start_at": start_at, "segments": segments}
+    if marker.exists():
+        data["target_duration"] = 12
     (stage / "schedule.json").write_text(json.dumps(data), encoding="utf-8")
     destination = ready_dir(output, revision)
     if destination.exists():
@@ -69,7 +74,7 @@ def live_playlist(schedule, now=None, window=10):
     first_cycle, first_index = divmod(first, len(segments))
     boundaries = [i for i, s in enumerate(segments) if s.get("boundary") or i == 0]
     discontinuities = max(0, first_cycle * len(boundaries) + sum(b < first_index for b in boundaries) - 1)
-    target = max(1, math.ceil(max(float(s["duration"]) for s in segments)))
+    target = max(int(schedule.get("target_duration", 1)), math.ceil(max(float(s["duration"]) for s in segments)))
     lines = ["#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-TARGETDURATION:" + str(target),
              "#EXT-X-MEDIA-SEQUENCE:" + str(first),
              "#EXT-X-DISCONTINUITY-SEQUENCE:" + str(discontinuities)]
@@ -101,3 +106,59 @@ def schedule_needs_normalization(output, revision, schedule):
         except (OSError, KeyError, ValueError, TypeError):
             return True
     return False
+
+@lru_cache(maxsize=64)
+def _cached_part(stage, revision, position, modified_ns, size):
+    return read_part(stage, revision, position)
+
+
+def available_schedule(output, revision):
+    ready = load_schedule(output, revision)
+    if ready:
+        return ready
+    stage = output / (".build_" + str(int(revision)))
+    segments = []
+    position = 0
+    try:
+        while True:
+            playlist = stage / ("part_" + str(position) + ".m3u8")
+            if not playlist.is_file():
+                break
+            stat = playlist.stat()
+            segments.extend(_cached_part(stage, int(revision), position, stat.st_mtime_ns, stat.st_size))
+            position += 1
+        if len(segments) < 3:
+            return load_schedule(output, revision)
+        marker = stage / ".playback-start"
+        try:
+            marker.touch(exist_ok=False)
+        except FileExistsError:
+            pass
+        lead = sum(s["duration"] for s in segments[:3]) - 0.001
+        return {"revision": int(revision), "start_at": marker.stat().st_mtime - max(0, lead),
+                "segments": segments, "building": True, "target_duration": 12}
+    except (OSError, ValueError, TypeError):
+        return load_schedule(output, revision)
+
+
+def playlist_for_schedule(schedule, now=None):
+    now = time.time() if now is None else now
+    if schedule.get("building"):
+        end = float(schedule["start_at"]) + sum(float(s["duration"]) for s in schedule["segments"])
+        now = min(now, end - 0.001)
+    return live_playlist(schedule, now=now)
+
+
+def available_segment_directory(output, filename, revision):
+    directory = segment_directory(output, filename)
+    name = segment_file(filename)
+    if directory is None or name is None:
+        return None
+    if (directory / name).is_file():
+        return directory
+    match = re.fullmatch(r"segment_(\d+)_\d+_\d+\.ts", name)
+    if match and int(match.group(1)) == int(revision):
+        stage = output / (".build_" + str(int(revision)))
+        if (stage / name).is_file():
+            return stage
+    return None
