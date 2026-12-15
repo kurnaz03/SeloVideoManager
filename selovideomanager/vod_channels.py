@@ -21,6 +21,8 @@ bp = Blueprint("vod_channels", __name__, url_prefix="/vod-channels")
 
 _worker_guard = threading.Lock()
 _worker_started = False
+_monitor_thread = None
+_monitor_state = {"error": "", "role": "starting"}
 _processes = {}
 _retry_after = {}
 
@@ -242,70 +244,112 @@ def _start_process(app, channel_id, position=0, reset=True):
             _retry_after[int(channel_id)] = time.monotonic() + 15
 
 
-def _monitor(app):
-    # Gunicorn runs multiple workers. Only one may mutate HLS files or
-    # supervise channels. Other workers keep trying in case the owner exits.
+def _monitor_status_path(app):
+    return Path(app.config["DATABASE_PATH"]).parent / ".vod-monitor-status.json"
+
+
+def _write_monitor_status(app, error=""):
+    path = _monitor_status_path(app)
+    temporary = path.with_name(path.name + "." + str(os.getpid()) + ".tmp")
+    try:
+        temporary.write_text(json.dumps({
+            "pid": os.getpid(), "updated": time.time(), "error": str(error)[:800],
+            "channels": len(_processes),
+        }), encoding="utf-8")
+        temporary.replace(path)
+    except OSError:
+        app.logger.exception("VOD izleyici durumu yazılamadı")
+
+
+def _monitor(app, stop_event=None):
+    # Only the lock holder supervises streams across Gunicorn workers.
     lock_path = Path(app.config["DATABASE_PATH"]).parent / ".vod-monitor.lock"
-    with lock_path.open("a") as lease:
-        owned = False
-        while True:
-            try:
-                if not owned:
+    while stop_event is None or not stop_event.is_set():
+        try:
+            with lock_path.open("a") as lease:
+                owned = False
+                while stop_event is None or not stop_event.is_set():
                     try:
-                        fcntl.flock(lease.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                        owned = True
-                    except BlockingIOError:
+                        if not owned:
+                            try:
+                                fcntl.flock(lease.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                                owned = True
+                                _monitor_state.update(role="owner", error="")
+                            except BlockingIOError:
+                                _monitor_state.update(role="standby", error="")
+                                if stop_event:
+                                    stop_event.wait(2)
+                                else:
+                                    time.sleep(2)
+                                continue
+                        with app.app_context():
+                            db = get_db()
+                            channels = {
+                                int(row["id"]): row["stream_revision"]
+                                for row in db.execute(
+                                    "SELECT id, stream_revision FROM vod_live_channel WHERE is_enabled=1"
+                                )
+                            }
+                            next_positions = {}
+                            for channel_id, entry in list(_processes.items()):
+                                process, _handle, revision, position = entry
+                                if channel_id not in channels or revision != channels[channel_id]:
+                                    _stop_process(channel_id)
+                                    _retry_after.pop(channel_id, None)
+                                elif process.poll() is not None:
+                                    result = process.returncode
+                                    _stop_process(channel_id)
+                                    if result == 0:
+                                        next_positions[channel_id] = position + 1
+                                    else:
+                                        _set_error(db, channel_id, "FFmpeg durdu. Yayın günlüğünü kontrol edin. (Kod " + str(result) + ")")
+                                        _retry_after[channel_id] = time.monotonic() + 15
+                            for channel_id in channels:
+                                if channel_id not in _processes and time.monotonic() >= _retry_after.get(channel_id, 0):
+                                    position = next_positions.get(channel_id, 0)
+                                    _start_process(app, channel_id, position=position, reset=channel_id not in next_positions)
+                            for row in db.execute("SELECT channel_id FROM vod_channel_cleanup").fetchall():
+                                channel_id = int(row["channel_id"])
+                                if channel_id in _processes:
+                                    continue
+                                try:
+                                    _root, output_dir = _channel_output_dir(channel_id)
+                                    if output_dir.exists():
+                                        shutil.rmtree(output_dir)
+                                    db.execute("DELETE FROM vod_channel_cleanup WHERE channel_id=?", (channel_id,))
+                                    db.commit()
+                                except OSError:
+                                    app.logger.exception("VOD kanal HLS klasörü temizlenemedi")
+                        _monitor_state.update(role="owner", error="")
+                        _write_monitor_status(app)
+                    except Exception as exc:
+                        _monitor_state["error"] = str(exc)
+                        if owned:
+                            _write_monitor_status(app, exc)
+                        app.logger.exception("VOD kanal izleyicisi hata verdi")
+                    if stop_event:
+                        stop_event.wait(2)
+                    else:
                         time.sleep(2)
-                        continue
-                with app.app_context():
-                    db = get_db()
-                    channels = {
-                        int(row["id"]): row["stream_revision"]
-                        for row in db.execute(
-                            "SELECT id, stream_revision FROM vod_live_channel WHERE is_enabled=1"
-                        )
-                    }
-                    next_positions = {}
-                    for channel_id, entry in list(_processes.items()):
-                        process, _handle, revision, position = entry
-                        if channel_id not in channels or revision != channels[channel_id]:
-                            _stop_process(channel_id)
-                            _retry_after.pop(channel_id, None)
-                        elif process.poll() is not None:
-                            result = process.returncode
-                            _stop_process(channel_id)
-                            if result == 0:
-                                next_positions[channel_id] = position + 1
-                            else:
-                                _set_error(db, channel_id, "FFmpeg durdu. Yayın günlüğünü kontrol edin. (Kod " + str(result) + ")")
-                                _retry_after[channel_id] = time.monotonic() + 15
-                    for channel_id in channels:
-                        if channel_id not in _processes and time.monotonic() >= _retry_after.get(channel_id, 0):
-                            position = next_positions.get(channel_id, 0)
-                            _start_process(app, channel_id, position=position, reset=channel_id not in next_positions)
-                    for row in db.execute("SELECT channel_id FROM vod_channel_cleanup").fetchall():
-                        channel_id = int(row["channel_id"])
-                        if channel_id in _processes:
-                            continue
-                        try:
-                            _root, output_dir = _channel_output_dir(channel_id)
-                            if output_dir.exists():
-                                shutil.rmtree(output_dir)
-                            db.execute("DELETE FROM vod_channel_cleanup WHERE channel_id=?", (channel_id,))
-                            db.commit()
-                        except OSError:
-                            app.logger.exception("VOD kanal HLS klasörü temizlenemedi")
-            except Exception:
-                app.logger.exception("VOD kanal izleyicisi hata verdi")
-            time.sleep(2)
+                if owned:
+                    for channel_id in list(_processes):
+                        _stop_process(channel_id)
+        except OSError as exc:
+            _monitor_state.update(role="error", error=str(exc))
+            app.logger.exception("VOD izleyici kilidi açılamadı")
+            if stop_event:
+                stop_event.wait(2)
+            else:
+                time.sleep(2)
 
 
 def ensure_worker(app):
-    global _worker_started
+    global _worker_started, _monitor_thread
     with _worker_guard:
         if _worker_started:
             return
         thread = threading.Thread(target=_monitor, args=(app,), name="vod-channel-monitor", daemon=True)
+        _monitor_thread = thread
         thread.start()
         _worker_started = True
 
@@ -657,8 +701,17 @@ def diagnostics(channel_id):
             log_tail = log.read().decode("utf-8", errors="replace")
     except OSError:
         pass
+    monitor_status = {}
+    try:
+        monitor_status = json.loads(_monitor_status_path(current_app).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    monitor_age = max(0, int(time.time() - monitor_status.get("updated", 0))) if monitor_status else None
     return render_template(
         "vod_channel_diagnostics.html", channel=channel, streams=streams,
+        monitor_age=monitor_age,
+        monitor_status=monitor_status, monitor_local=dict(_monitor_state),
+        monitor_alive=bool(_monitor_thread and _monitor_thread.is_alive()),
         error=error, age=age, log_tail=log_tail,
         video_ok=any(s.get("codec_type") == "video" for s in streams),
         audio_ok=any(s.get("codec_type") == "audio" for s in streams),

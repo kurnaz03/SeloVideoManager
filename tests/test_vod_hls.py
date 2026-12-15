@@ -3,6 +3,7 @@ import json
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -70,6 +71,28 @@ class VodHlsTests(unittest.TestCase):
         self.assertTrue(any(s.get("codec_name") == "h264" and s.get("pix_fmt") == "yuv420p"
                             for s in streams if s.get("codec_type") == "video"))
         self.assertTrue(any(s.get("codec_name") == "aac" for s in streams if s.get("codec_type") == "audio"))
+
+    def test_monitor_starts_and_stops_channel(self):
+        stop = threading.Event()
+        thread = threading.Thread(target=vod._monitor, args=(self.app, stop), daemon=True)
+        thread.start()
+        manifest = self.media / "_vod_channels" / str(self.channel) / "index.m3u8"
+        try:
+            deadline = time.monotonic() + 40
+            while time.monotonic() < deadline and not manifest.exists():
+                time.sleep(0.5)
+            self.assertTrue(manifest.exists(), str(vod._monitor_state))
+            with self.app.app_context():
+                db = get_db()
+                db.execute("UPDATE vod_live_channel SET is_enabled=0 WHERE id=?", (self.channel,))
+                db.commit()
+            deadline = time.monotonic() + 10
+            while self.channel in vod._processes and time.monotonic() < deadline:
+                time.sleep(0.5)
+            self.assertNotIn(self.channel, vod._processes)
+        finally:
+            stop.set()
+            thread.join(timeout=15)
 
     def test_only_one_monitor_can_hold_lease(self):
         path = self.root / ".vod-monitor.lock"

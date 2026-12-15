@@ -17,6 +17,15 @@
   <p>Bu kontrol son HLS segmentindeki akışları inceler. Görüntüyü oynatıcıda ayrıca doğrulayın.</p>
 </section>
 <section class="card">
+  <h2>Yayın yöneticisi</h2>
+  <p>Bu panel işçisindeki izleyici {{ 'çalışıyor' if monitor_alive else 'çalışmıyor' }} · {{ monitor_local.role }}</p>
+  {% if monitor_local.error %}<p role="alert">{{ monitor_local.error }}</p>{% endif %}
+  {% if monitor_status %}
+    <p>Yönetici PID {{ monitor_status.pid }} · Son kontrol {{ monitor_age }} sn önce · {{ monitor_status.channels }} etkin işlem</p>
+    {% if monitor_status.error %}<p role="alert">{{ monitor_status.error }}</p>{% endif %}
+  {% else %}<p>Yönetici durum kaydı bulunamadı.</p>{% endif %}
+</section>
+<section class="card">
   <h2>FFmpeg günlüğü</h2>
   <pre style="white-space:pre-wrap;overflow-wrap:anywhere">{{ log_tail or 'Günlük henüz yok.' }}</pre>
 </section>
