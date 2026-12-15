@@ -195,26 +195,36 @@ def _launch_part(channel_id, build):
     video, audio = _probe_source(source)
     stage = build["stage"]
     revision = build["revision"]
-    command = ["ffmpeg", "-hide_banner", "-nostdin", "-nostats", "-xerror",
-               "-loglevel", "info", "-filter_threads", "1", "-threads", "2",
-               "-progress", str(build["output"] / ("prepare_" + str(revision) + ".progress")),
-               "-i", str(source), "-map", "0:" + str(video["index"])]
-    if audio:
-        command += ["-map", "0:" + str(audio["index"])]
-    command += ["-sn", "-dn"]
-    # Regular IDR frames make each HLS segment independently playable.
-    copy_video = False
-    command += ["-vf", "scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1,format=yuv420p",
-                "-c:v", "libx264", "-preset", "superfast", "-tune", "zerolatency", "-crf", "22",
-                "-profile:v", "main", "-pix_fmt", "yuv420p", "-threads", "2",
-                "-maxrate", "8M", "-bufsize", "16M",
-                "-force_key_frames", "expr:gte(t,n_forced*2)"]
-    if audio:
-        command += ["-c:a", "aac", "-b:a", "160k", "-ac", "2", "-ar", "48000"]
-    command += ["-f", "hls", "-hls_time", "6", "-hls_list_size", "0",
-                "-hls_playlist_type", "event", "-hls_flags", "independent_segments+temp_file",
-                "-hls_segment_filename", str(stage / ("segment_" + str(revision) + "_" + str(position) + "_%06d.ts")),
-                str(stage / ("part_" + str(position) + ".m3u8"))]
+    profile = build.get("overlays", {}).get(str(source))
+    if profile:
+        from . import transcodes
+        command = transcodes._ffmpeg_hls_command(
+            source, stage / ("part_" + str(position) + ".m3u8"), profile,
+            stage / ("segment_" + str(revision) + "_" + str(position) + "_%06d.ts"),
+            build["output"] / ("prepare_" + str(revision) + ".progress"),
+        )
+        copy_video = False
+    else:
+        command = ["ffmpeg", "-hide_banner", "-nostdin", "-nostats", "-xerror",
+                   "-loglevel", "info", "-filter_threads", "1", "-threads", "2",
+                   "-progress", str(build["output"] / ("prepare_" + str(revision) + ".progress")),
+                   "-i", str(source), "-map", "0:" + str(video["index"])]
+        if audio:
+            command += ["-map", "0:" + str(audio["index"])]
+        command += ["-sn", "-dn"]
+        # Regular IDR frames make each HLS segment independently playable.
+        copy_video = False
+        command += ["-vf", "scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1,format=yuv420p",
+                    "-c:v", "libx264", "-preset", "superfast", "-tune", "zerolatency", "-crf", "22",
+                    "-profile:v", "main", "-pix_fmt", "yuv420p", "-threads", "2",
+                    "-maxrate", "8M", "-bufsize", "16M",
+                    "-force_key_frames", "expr:gte(t,n_forced*2)"]
+        if audio:
+            command += ["-c:a", "aac", "-b:a", "160k", "-ac", "2", "-ar", "48000"]
+        command += ["-f", "hls", "-hls_time", "6", "-hls_list_size", "0",
+                    "-hls_playlist_type", "event", "-hls_flags", "independent_segments+temp_file",
+                    "-hls_segment_filename", str(stage / ("segment_" + str(revision) + "_" + str(position) + "_%06d.ts")),
+                    str(stage / ("part_" + str(position) + ".m3u8"))]
     log_handle = (build["output"] / "ffmpeg.log").open("ab", buffering=0)
     try:
         runner = [sys.executable, "-m", "selovideomanager.vod_ffmpeg_runner", str(os.getpid()), *command]
@@ -231,7 +241,7 @@ def _launch_part(channel_id, build):
 def _start_process(app, channel_id, position=0, reset=True):
     with app.app_context():
         db = get_db()
-        channel = db.execute("SELECT id, is_enabled, stream_revision FROM vod_live_channel WHERE id=?",
+        channel = db.execute("SELECT id, profile_id, is_enabled, stream_revision FROM vod_live_channel WHERE id=?",
                              (channel_id,)).fetchone()
         if not channel or not channel["is_enabled"]:
             return
@@ -249,11 +259,26 @@ def _start_process(app, channel_id, position=0, reset=True):
                 else:
                     _normalized_schedules.add(key)
                 return
-            sources = []
+            sources, overlays = [], {}
+            from . import transcodes
             for video in _channel_videos(db, channel_id):
                 source = (root / video["relative_path"]).resolve()
                 if not source.is_relative_to(root) or not source.is_file():
                     raise FileNotFoundError("Profil videosu bulunamadı: " + video["title"])
+                coverage = transcodes._video_coverage(source)
+                if transcodes._short_video_message(coverage):
+                    origin = _repair_origin(db, root, video, channel["profile_id"])
+                    if not origin:
+                        raise ValueError("Video izi erken bitiyor ve özgün video yedeği bulunamadı: " + video["title"])
+                    job, original = origin
+                    problem = transcodes._short_video_message(transcodes._video_coverage(original))
+                    if problem:
+                        raise ValueError("Özgün video yedeği de eksik: " + problem)
+                    profile = dict(transcodes._job_profile(job))
+                    if profile.get("logo_path"):
+                        profile["logo_path"] = str((root / profile["logo_path"]).resolve())
+                    source = original
+                    overlays[str(source)] = profile
                 if source not in sources:
                     sources.append(source)
             if not sources:
@@ -264,7 +289,7 @@ def _start_process(app, channel_id, position=0, reset=True):
                 shutil.rmtree(stage)
             stage.mkdir()
             _builds[channel_id] = {"stage": stage, "output": output, "revision": revision,
-                                   "sources": sources, "position": 0, "segments": []}
+                                   "sources": sources, "overlays": overlays, "position": 0, "segments": []}
             _launch_part(channel_id, _builds[channel_id])
             _set_error(db, channel_id, "")
         except Exception as exc:
