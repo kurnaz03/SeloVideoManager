@@ -219,7 +219,7 @@ def _start_process(app, channel_id, position=0, reset=True):
             progress_path = output_dir / "ffmpeg.progress"
             progress_path.unlink(missing_ok=True)
             rate = _video_rate(sources[position])
-            command = ["ffmpeg", "-hide_banner", "-nostdin", "-nostats", "-loglevel", "warning",
+            command = ["ffmpeg", "-hide_banner", "-nostdin", "-nostats", "-xerror", "-loglevel", "error",
                        "-stats_period", "2", "-progress", str(progress_path),
                        "-filter_threads", "2", "-threads", "2", "-fflags", "+genpts+discardcorrupt"]
             if len(sources) == 1:
@@ -695,7 +695,27 @@ def delete(channel_id):
     return redirect(url_for("vod_channels.index"))
 
 
-@bp.get("/<int:channel_id>/diagnostics")
+def _validate_source(source):
+    checks = [
+        ["-i", str(source), "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", "-f", "null", "-"],
+        ["-i", str(source), "-t", "5", "-map", "0:v:0", "-map", "0:a:0?", "-f", "null", "-"],
+    ]
+    for args in checks:
+        try:
+            result = subprocess.run(
+                ["ffmpeg", "-hide_banner", "-nostdin", "-v", "error", "-xerror", *args],
+                capture_output=True, text=True, timeout=90,
+            )
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "message": "Kontrol zaman aşımına uğradı. Dosya doğrulanamadı."}
+        except OSError as exc:
+            return {"ok": False, "message": str(exc)}
+        if result.returncode or result.stderr.strip():
+            return {"ok": False, "message": (result.stderr.strip() or "FFmpeg doğrulaması başarısız.")[-1800:]}
+    return {"ok": True, "message": "Paket taraması ve ilk 5 saniyenin çözülmesi başarılı."}
+
+
+@bp.route("/<int:channel_id>/diagnostics", methods=["GET", "POST"])
 @login_required
 def diagnostics(channel_id):
     channel = get_db().execute(
@@ -703,7 +723,22 @@ def diagnostics(channel_id):
     ).fetchone()
     if not channel:
         abort(404)
-    _root, output_dir = _channel_output_dir(channel_id)
+    root, output_dir = _channel_output_dir(channel_id)
+    videos = list({row["id"]: dict(row) for row in _channel_videos(get_db(), channel_id)}.values())
+    validation = None
+    if request.method == "POST":
+        try:
+            movie_id = int(request.form.get("movie_id", ""))
+        except (ValueError, TypeError):
+            abort(400)
+        video = next((v for v in videos if v["id"] == movie_id), None)
+        if not video:
+            abort(404)
+        source = (root / video["relative_path"]).resolve()
+        if not source.is_relative_to(root) or not source.is_file():
+            validation = {"ok": False, "message": "Kaynak dosya bulunamadı."}
+        else:
+            validation = _validate_source(source)
     manifest = output_dir / "index.m3u8"
     streams, error, age, log_tail, progress = [], "", None, "", {}
     try:
@@ -772,7 +807,7 @@ def diagnostics(channel_id):
     return render_template(
         "vod_channel_diagnostics.html", channel=channel, streams=streams,
         monitor_age=monitor_age, progress=progress, process_info=process_info,
-        process_state=process_state, progress_age=progress_age,
+        process_state=process_state, progress_age=progress_age, videos=videos, validation=validation,
         monitor_status=monitor_status, monitor_local=dict(_monitor_state),
         monitor_alive=bool(_monitor_thread and _monitor_thread.is_alive()),
         error=error, age=age, log_tail=log_tail,

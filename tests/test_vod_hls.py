@@ -108,6 +108,12 @@ class VodHlsTests(unittest.TestCase):
             stop.set()
             thread.join(timeout=15)
 
+    def test_source_validation_detects_truncation(self):
+        self.assertTrue(vod._validate_source(self.source)["ok"])
+        broken = self.root / "broken.mp4"
+        broken.write_bytes(self.source.read_bytes()[:1024])
+        self.assertFalse(vod._validate_source(broken)["ok"])
+
     def test_only_one_monitor_can_hold_lease(self):
         path = self.root / ".vod-monitor.lock"
         with path.open("a") as first, path.open("a") as second:

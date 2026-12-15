@@ -6,6 +6,24 @@
   <a class="button button-secondary" href="{{ url_for('vod_channels.index') }}">Kanallara dön</a>
 </header>
 <section class="card">
+  <h2>Kaynak video bütünlüğü</h2>
+  {% if videos %}
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="source-video">Video</label>
+    <select id="source-video" name="movie_id">
+      {% for video in videos %}<option value="{{ video.id }}">{{ video.title }}</option>{% endfor %}
+    </select>
+    <button class="button button-primary" type="submit">Kaynağı doğrula</button>
+  </form>
+  <p>Tüm paketler ve ilk 5 saniyenin video/ses çözülmesi kontrol edilir. Dosyalar değiştirilmez.</p>
+  {% else %}<p>Kaynak video bulunamadı.</p>{% endif %}
+  {% if validation %}
+  <p role="status">{{ 'Kontrol başarılı' if validation.ok else 'Kontrol başarısız' }}</p>
+  <pre style="white-space:pre-wrap;overflow-wrap:anywhere">{{ validation.message }}</pre>
+  {% endif %}
+</section>
+<section class="card">
   <h2>HLS akışı</h2>
   {% if age is not none %}<p>Oynatma listesi {{ age }} saniye önce güncellendi.</p>{% endif %}
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
