@@ -266,6 +266,14 @@ def _write_monitor_status(app, error=""):
         temporary.write_text(json.dumps({
             "pid": os.getpid(), "updated": time.time(), "error": str(error)[:800],
             "channels": len(_processes),
+            "processes": {
+                str(channel_id): {
+                    "pid": entry[0].pid, "mode": "copy" if _copy_mode.get(channel_id) else "encode",
+                    "age": max(0, int(time.monotonic() - _started_at.get(channel_id, time.monotonic()))),
+                    "position": entry[3],
+                }
+                for channel_id, entry in _processes.items()
+            },
         }), encoding="utf-8")
         temporary.replace(path)
     except OSError:
@@ -737,9 +745,30 @@ def diagnostics(channel_id):
     except (OSError, ValueError):
         pass
     monitor_age = max(0, int(time.time() - monitor_status.get("updated", 0))) if monitor_status else None
+    process_info = monitor_status.get("processes", {}).get(str(channel_id), {})
+    process_state = {}
+    if process_info.get("pid"):
+        try:
+            proc = Path("/proc") / str(int(process_info["pid"]))
+            for line in (proc / "status").read_text().splitlines():
+                if line.startswith(("State:", "Threads:", "VmRSS:")):
+                    key, _, value = line.partition(":")
+                    process_state[key] = value.strip()
+            process_state["wait"] = (proc / "wchan").read_text().strip()
+            command = (proc / "cmdline").read_bytes().split(b"\0")
+            process_state["program"] = Path(command[0].decode(errors="replace")).name if command else ""
+        except (OSError, ValueError):
+            pass
+    progress_age = None
+    try:
+        if (output_dir / "ffmpeg.progress").is_file():
+            progress_age = max(0, int(time.time() - (output_dir / "ffmpeg.progress").stat().st_mtime))
+    except OSError:
+        pass
     return render_template(
         "vod_channel_diagnostics.html", channel=channel, streams=streams,
-        monitor_age=monitor_age, progress=progress,
+        monitor_age=monitor_age, progress=progress, process_info=process_info,
+        process_state=process_state, progress_age=progress_age,
         monitor_status=monitor_status, monitor_local=dict(_monitor_state),
         monitor_alive=bool(_monitor_thread and _monitor_thread.is_alive()),
         error=error, age=age, log_tail=log_tail,

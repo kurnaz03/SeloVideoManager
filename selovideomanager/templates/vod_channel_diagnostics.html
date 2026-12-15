@@ -18,6 +18,11 @@
 </section>
 <section class="card">
   <h2>FFmpeg ilerlemesi</h2>
+  {% if process_info %}
+  <p>PID {{ process_info.pid }} · {{ process_info.mode }} · {{ process_info.age }} sn</p>
+  <p>Program {{ process_state.program or '—' }} · Durum {{ process_state.State or '—' }} · Bekleme {{ process_state.wait or '—' }}</p>
+  <p>İlerleme kaydı yaşı {{ progress_age if progress_age is not none else '—' }} sn</p>
+  {% endif %}
   {% if progress %}<p>Kare {{ progress.frame or '—' }} · Zaman {{ progress.out_time or '—' }} · Hız {{ progress.speed or '—' }}</p>
   {% else %}<p>Henüz ilerleme kaydı yok.</p>{% endif %}
 </section>
