@@ -206,7 +206,7 @@ def _launch_part(channel_id, build):
     if audio:
         command += ["-c:a", "aac", "-b:a", "160k", "-ac", "2", "-ar", "48000"]
     command += ["-f", "hls", "-hls_time", "6", "-hls_list_size", "0",
-                "-hls_playlist_type", "vod", "-hls_flags", "independent_segments+temp_file",
+                "-hls_playlist_type", "event", "-hls_flags", "independent_segments+temp_file",
                 "-hls_segment_filename", str(stage / ("segment_" + str(revision) + "_" + str(position) + "_%06d.ts")),
                 str(stage / ("part_" + str(position) + ".m3u8"))]
     log_handle = (build["output"] / "ffmpeg.log").open("ab", buffering=0)
@@ -521,7 +521,7 @@ def index():
         try:
             _root, output_dir = _channel_output_dir(item["id"])
             item["is_running"] = bool(item["is_enabled"] and
-                vod_hls.load_schedule(output_dir, item["stream_revision"]))
+                vod_hls.available_schedule(output_dir, item["stream_revision"]))
         except (OSError, ValueError):
             item["is_running"] = False
         items.append(item)
@@ -799,10 +799,13 @@ def diagnostics(channel_id):
                 validation = _validate_source(source)
     streams, error, age, log_tail, progress = [], "", None, "", {}
     try:
-        schedule = vod_hls.load_schedule(output_dir, channel["stream_revision"])
+        schedule = vod_hls.available_schedule(output_dir, channel["stream_revision"])
         if schedule:
-            _playlist, filename = vod_hls.live_playlist(schedule)
-            segment = vod_hls.ready_dir(output_dir, channel["stream_revision"]) / filename
+            _playlist, filename = vod_hls.playlist_for_schedule(schedule)
+            directory = vod_hls.available_segment_directory(output_dir, filename, channel["stream_revision"])
+            if directory is None:
+                raise ValueError("HLS segmenti bulunamadı.")
+            segment = directory / filename
             result = subprocess.run(
                 ["ffprobe", "-v", "error", "-show_entries",
                  "stream=codec_type,codec_name,width,height,pix_fmt",
@@ -881,13 +884,13 @@ def hls_file(access_token, filename):
     except ValueError:
         abort(404)
     if filename == "index.m3u8":
-        schedule = vod_hls.load_schedule(output, channel["stream_revision"])
+        schedule = vod_hls.available_schedule(output, channel["stream_revision"])
         if not schedule:
             return Response("Yayın hazırlanıyor.", status=503, headers={"Retry-After": "10"})
-        playlist, _segment = vod_hls.live_playlist(schedule)
+        playlist, _segment = vod_hls.playlist_for_schedule(schedule)
         return Response(playlist, mimetype="application/vnd.apple.mpegurl",
                         headers={"Cache-Control": "no-store, no-cache, must-revalidate"})
-    directory = vod_hls.segment_directory(output, filename)
+    directory = vod_hls.available_segment_directory(output, filename, channel["stream_revision"])
     if directory is None:
         abort(404)
     response = send_from_directory(directory, vod_hls.segment_file(filename), conditional=True)
