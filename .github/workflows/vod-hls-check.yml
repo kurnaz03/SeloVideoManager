@@ -2,8 +2,10 @@ name: VOD HLS checks
 on:
   push:
     branches:
+      - main
       - fix/vod-prepared-hls
     paths:
+      - 'selovideomanager/vod_hls.py'
       - 'selovideomanager/vod_channels.py'
       - 'selovideomanager/vod_ffmpeg_runner.py'
       - 'tests/test_vod_hls.py'
