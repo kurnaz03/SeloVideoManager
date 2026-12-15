@@ -492,17 +492,8 @@ def _version_tuple(value):
 
 
 def _latest_release():
-    github_request = Request(
-        GITHUB_LATEST_RELEASE,
-        headers={"Accept": "application/vnd.github+json", "User-Agent": "SeloVideoManager-Updater"},
-    )
-    with urlopen(github_request, timeout=8) as response:
-        payload = json.loads(response.read(1024 * 1024).decode("utf-8"))
-    if payload.get("draft") or payload.get("prerelease"):
-        raise ValueError("GitHub kararlı sürüm döndürmedi")
-    tag = payload.get("tag_name", "")
-    _version_tuple(tag)
-    return tag.removeprefix("v")
+    from .release_source import latest_version
+    return latest_version()
 
 
 
