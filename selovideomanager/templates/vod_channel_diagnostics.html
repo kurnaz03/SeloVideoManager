@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Yayın kontrolü · SeloVideoManager{% endblock %}
+{% block content %}
+<header class="page-intro">
+  <div><h1>Yayın kontrolü</h1><p>{{ channel.name }}</p></div>
+  <a class="button button-secondary" href="{{ url_for('vod_channels.index') }}">Kanallara dön</a>
+</header>
+<section class="card">
+  <h2>HLS akışı</h2>
+  {% if age is not none %}<p>Oynatma listesi {{ age }} saniye önce güncellendi.</p>{% endif %}
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  {% if channel.last_error %}<p role="alert">{{ channel.last_error }}</p>{% endif %}
+  <p>Video akışı {{ 'bulundu' if video_ok else 'bulunamadı' }} · Ses akışı {{ 'bulundu' if audio_ok else 'bulunamadı' }}</p>
+  {% for stream in streams %}
+  <p>{{ stream.codec_type }} · {{ stream.codec_name }}{% if stream.width %} · {{ stream.width }} × {{ stream.height }}{% endif %}{% if stream.pix_fmt %} · {{ stream.pix_fmt }}{% endif %}</p>
+  {% endfor %}
+  <p>Bu kontrol son HLS segmentindeki akışları inceler. Görüntüyü oynatıcıda ayrıca doğrulayın.</p>
+</section>
+<section class="card">
+  <h2>FFmpeg günlüğü</h2>
+  <pre style="white-space:pre-wrap;overflow-wrap:anywhere">{{ log_tail or 'Günlük henüz yok.' }}</pre>
+</section>
+{% endblock %}

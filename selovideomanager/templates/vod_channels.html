@@ -38,6 +38,7 @@
       </div>
       <div class="vod-channel-actions">
         <a class="button button-secondary" href="{{ url_for('vod_channels.edit', channel_id=channel.id) }}">Düzenle / Videolar</a>
+        <a class="button button-secondary" href="{{ url_for('vod_channels.diagnostics', channel_id=channel.id) }}">Yayın kontrolü</a>
         {% if channel.is_enabled %}
         <form method="post" action="{{ url_for('vod_channels.stop', channel_id=channel.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary" type="submit">Durdur</button></form>
         {% else %}

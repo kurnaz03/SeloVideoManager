@@ -618,6 +618,53 @@ def delete(channel_id):
     return redirect(url_for("vod_channels.index"))
 
 
+@bp.get("/<int:channel_id>/diagnostics")
+@login_required
+def diagnostics(channel_id):
+    channel = get_db().execute(
+        "SELECT id, name, is_enabled, last_error FROM vod_live_channel WHERE id=?", (channel_id,)
+    ).fetchone()
+    if not channel:
+        abort(404)
+    _root, output_dir = _channel_output_dir(channel_id)
+    manifest = output_dir / "index.m3u8"
+    streams, error, age, log_tail = [], "", None, ""
+    try:
+        if manifest.is_file():
+            age = max(0, int(time.time() - manifest.stat().st_mtime))
+            segments = [
+                line.strip() for line in manifest.read_text(encoding="utf-8").splitlines()
+                if re.fullmatch(r"segment_\d+\.ts", line.strip())
+            ]
+            if segments:
+                result = subprocess.run(
+                    ["ffprobe", "-v", "error", "-show_entries",
+                     "stream=codec_type,codec_name,width,height,pix_fmt",
+                     "-of", "json", str(output_dir / segments[-1])],
+                    capture_output=True, text=True, timeout=15, check=True,
+                )
+                streams = json.loads(result.stdout).get("streams", [])
+            else:
+                error = "HLS listesinde tamamlanmış segment bulunamadı."
+        else:
+            error = "HLS oynatma listesi henüz oluşturulmadı."
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        error = "HLS segmenti incelenemedi: " + str(exc)
+    try:
+        with (output_dir / "ffmpeg.log").open("rb") as log:
+            log.seek(0, os.SEEK_END)
+            log.seek(max(0, log.tell() - 8192))
+            log_tail = log.read().decode("utf-8", errors="replace")
+    except OSError:
+        pass
+    return render_template(
+        "vod_channel_diagnostics.html", channel=channel, streams=streams,
+        error=error, age=age, log_tail=log_tail,
+        video_ok=any(s.get("codec_type") == "video" for s in streams),
+        audio_ok=any(s.get("codec_type") == "audio" for s in streams),
+    )
+
+
 @bp.get("/stream/<access_token>/<path:filename>")
 def hls_file(access_token, filename):
     if filename != "index.m3u8" and not re.fullmatch(r"segment_\d+\.ts", filename):
