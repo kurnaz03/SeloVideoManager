@@ -1,4 +1,9 @@
+import fcntl
+import json
+import os
+import re
 import shutil
+import sys
 import sqlite3
 import subprocess
 import threading
@@ -16,8 +21,8 @@ bp = Blueprint("vod_channels", __name__, url_prefix="/vod-channels")
 
 _worker_guard = threading.Lock()
 _worker_started = False
-_process_guard = threading.RLock()
 _processes = {}
+_retry_after = {}
 
 
 def init_db(app):
@@ -55,6 +60,9 @@ def init_db(app):
             )"""
         )
         channel_columns = {row[1] for row in connection.execute("PRAGMA table_info(vod_live_channel)").fetchall()}
+        if "stream_revision" not in channel_columns:
+            connection.execute("ALTER TABLE vod_live_channel ADD COLUMN stream_revision INTEGER NOT NULL DEFAULT 0")
+        connection.execute("CREATE TABLE IF NOT EXISTS vod_channel_cleanup (channel_id INTEGER PRIMARY KEY)")
         if "live_category_id" not in channel_columns:
             connection.execute(
                 "ALTER TABLE vod_live_channel ADD COLUMN live_category_id INTEGER REFERENCES live_channel_category(id) ON DELETE SET NULL"
@@ -126,11 +134,11 @@ def _playlist_text(root, videos):
 
 
 def _stop_process(channel_id):
-    with _process_guard:
-        entry = _processes.pop(int(channel_id), None)
+    # Only the elected monitor owns and reaps FFmpeg processes.
+    entry = _processes.pop(int(channel_id), None)
     if not entry:
         return
-    process, log_handle = entry
+    process, log_handle, _revision, _position = entry
     if process.poll() is None:
         process.terminate()
         try:
@@ -138,96 +146,158 @@ def _stop_process(channel_id):
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait(timeout=3)
-    try:
-        log_handle.close()
-    except Exception:
-        pass
+    log_handle.close()
 
 
-def _start_process(app, channel_id):
+def _set_error(db, channel_id, message):
+    db.execute(
+        "UPDATE vod_live_channel SET last_error=? WHERE id=?",
+        (str(message)[:800], channel_id),
+    )
+    db.commit()
+
+
+def _video_copy_supported(source):
+    result = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0",
+         "-show_streams", "-of", "json", str(source)],
+        capture_output=True, text=True, timeout=30, check=True,
+    )
+    streams = json.loads(result.stdout).get("streams", [])
+    if not streams or streams[0].get("disposition", {}).get("attached_pic"):
+        raise ValueError("Kaynak dosyada oynatılabilir video akışı bulunamadı.")
+    video = streams[0]
+    return video.get("codec_name") == "h264" and video.get("pix_fmt") == "yuv420p"
+
+
+def _start_process(app, channel_id, position=0, reset=True):
     with app.app_context():
         db = get_db()
         channel = db.execute(
-            "SELECT id, name, access_token, is_enabled FROM vod_live_channel WHERE id=?",
+            "SELECT id, is_enabled, stream_revision FROM vod_live_channel WHERE id=?",
             (channel_id,),
         ).fetchone()
         if not channel or not channel["is_enabled"]:
             return
-        videos = _channel_videos(db, channel_id)
-        if not videos:
-            db.execute(
-                "UPDATE vod_live_channel SET last_error=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
-                ("Kanalın profilinde yayına uygun video bulunamadı.", channel_id),
-            )
-            db.commit()
-            return
+        log_handle = None
         try:
+            videos = _channel_videos(db, channel_id)
             root, output_dir = _channel_output_dir(channel_id)
+            sources = []
+            seen = set()
+            for video in videos:
+                if video["id"] in seen:
+                    continue
+                seen.add(video["id"])
+                source = (root / video["relative_path"]).resolve()
+                if not source.is_relative_to(root) or not source.is_file():
+                    raise FileNotFoundError("Profil videosu bulunamadı: " + video["title"])
+                sources.append(source)
+            if not sources:
+                raise ValueError("Kanalın profilinde yayına uygun video bulunamadı.")
+            position %= len(sources)
             output_dir.mkdir(parents=True, exist_ok=True)
-            # Do not let a restarted channel append to an old playlist or reuse cached
-            # segment URLs. Some players otherwise keep receiving stale audio/video
-            # segments after a stop/start.
-            for stale in output_dir.glob("segment_*.ts"):
-                stale.unlink(missing_ok=True)
-            for stale in output_dir.glob("index*.m3u8"):
-                stale.unlink(missing_ok=True)
-            playlist = output_dir / "input.ffconcat"
-            playlist.write_text(_playlist_text(root, videos), encoding="utf-8")
-            if len(playlist.read_text(encoding="utf-8").splitlines()) < 2:
-                raise FileNotFoundError("Profil videolarından erişilebilir medya dosyası bulunamadı.")
-            log_path = output_dir / "ffmpeg.log"
-            log_handle = log_path.open("ab")
-            command = [
-                "ffmpeg", "-hide_banner", "-loglevel", "warning", "-re",
-                "-stream_loop", "-1", "-f", "concat", "-safe", "0", "-i", str(playlist),
-                "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn", "-c", "copy",
+            if reset:
+                for pattern in ("segment_*.ts", "segment_*.ts.tmp", "index*.m3u8", "index*.m3u8.tmp"):
+                    for stale in output_dir.glob(pattern):
+                        stale.unlink(missing_ok=True)
+            log_handle = (output_dir / "ffmpeg.log").open("ab", buffering=0)
+            command = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "warning", "-re"]
+            if len(sources) == 1:
+                command += ["-stream_loop", "-1"]
+            command += [
+                "-i", str(sources[position]),
+                "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn",
+            ]
+            if _video_copy_supported(sources[position]):
+                command += ["-c:v", "copy", "-bsf:v", "h264_mp4toannexb"]
+            else:
+                command += [
+                    "-vf", "scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1,format=yuv420p",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+                    "-profile:v", "main", "-pix_fmt", "yuv420p", "-threads", "4",
+                    "-force_key_frames", "expr:gte(t,n_forced*2)",
+                ]
+            command += [
+                "-c:a", "aac", "-b:a", "160k", "-ac", "2", "-ar", "48000",
                 "-f", "hls", "-hls_time", "6", "-hls_list_size", "10",
-                "-hls_start_number_source", "epoch",
-                "-hls_flags", "delete_segments+independent_segments+omit_endlist+temp_file",
+                "-hls_delete_threshold", "3", "-hls_start_number_source", "epoch_us",
+                "-hls_flags", "append_list+delete_segments+omit_endlist+temp_file+discont_start",
                 "-hls_segment_type", "mpegts",
-                "-hls_segment_filename", str(output_dir / "segment_%012d.ts"),
+                "-hls_segment_filename", str(output_dir / "segment_%020d.ts"),
                 str(output_dir / "index.m3u8"),
             ]
+            # The runner terminates FFmpeg if its owning Gunicorn worker exits.
+            runner = [sys.executable, "-m", "selovideomanager.vod_ffmpeg_runner", str(os.getpid()), *command]
             process = subprocess.Popen(
-                command, stdin=subprocess.DEVNULL, stdout=log_handle,
+                runner, stdin=subprocess.DEVNULL, stdout=log_handle,
                 stderr=subprocess.STDOUT, start_new_session=True,
             )
-            with _process_guard:
-                _processes[int(channel_id)] = (process, log_handle)
-            db.execute(
-                "UPDATE vod_live_channel SET last_error='', updated_at=CURRENT_TIMESTAMP WHERE id=?",
-                (channel_id,),
-            )
-            db.commit()
+            _processes[int(channel_id)] = (process, log_handle, channel["stream_revision"], position)
+            _set_error(db, channel_id, "")
         except Exception as exc:
-            db.execute(
-                "UPDATE vod_live_channel SET last_error=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
-                (str(exc)[:800], channel_id),
-            )
-            db.commit()
+            if log_handle is not None:
+                log_handle.close()
+            _set_error(db, channel_id, exc)
+            _retry_after[int(channel_id)] = time.monotonic() + 15
 
 
 def _monitor(app):
-    while True:
-        try:
-            with app.app_context():
-                db = get_db()
-                enabled = {
-                    int(row["id"])
-                    for row in db.execute("SELECT id FROM vod_live_channel WHERE is_enabled=1")
-                }
-                with _process_guard:
-                    tracked = list(_processes.items())
-                for channel_id, (process, _handle) in tracked:
-                    if process.poll() is not None or channel_id not in enabled:
-                        _stop_process(channel_id)
-                with _process_guard:
-                    running = set(_processes)
-                for channel_id in enabled - running:
-                    _start_process(app, channel_id)
-        except Exception:
-            app.logger.exception("VOD kanal izleyicisi hata verdi")
-        time.sleep(5)
+    # Gunicorn runs multiple workers. Only one may mutate HLS files or
+    # supervise channels. Other workers keep trying in case the owner exits.
+    lock_path = Path(app.config["DATABASE_PATH"]).parent / ".vod-monitor.lock"
+    with lock_path.open("a") as lease:
+        owned = False
+        while True:
+            try:
+                if not owned:
+                    try:
+                        fcntl.flock(lease.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        owned = True
+                    except BlockingIOError:
+                        time.sleep(2)
+                        continue
+                with app.app_context():
+                    db = get_db()
+                    channels = {
+                        int(row["id"]): row["stream_revision"]
+                        for row in db.execute(
+                            "SELECT id, stream_revision FROM vod_live_channel WHERE is_enabled=1"
+                        )
+                    }
+                    next_positions = {}
+                    for channel_id, entry in list(_processes.items()):
+                        process, _handle, revision, position = entry
+                        if channel_id not in channels or revision != channels[channel_id]:
+                            _stop_process(channel_id)
+                            _retry_after.pop(channel_id, None)
+                        elif process.poll() is not None:
+                            result = process.returncode
+                            _stop_process(channel_id)
+                            if result == 0:
+                                next_positions[channel_id] = position + 1
+                            else:
+                                _set_error(db, channel_id, "FFmpeg durdu. Yayın günlüğünü kontrol edin. (Kod " + str(result) + ")")
+                                _retry_after[channel_id] = time.monotonic() + 15
+                    for channel_id in channels:
+                        if channel_id not in _processes and time.monotonic() >= _retry_after.get(channel_id, 0):
+                            position = next_positions.get(channel_id, 0)
+                            _start_process(app, channel_id, position=position, reset=channel_id not in next_positions)
+                    for row in db.execute("SELECT channel_id FROM vod_channel_cleanup").fetchall():
+                        channel_id = int(row["channel_id"])
+                        if channel_id in _processes:
+                            continue
+                        try:
+                            _root, output_dir = _channel_output_dir(channel_id)
+                            if output_dir.exists():
+                                shutil.rmtree(output_dir)
+                            db.execute("DELETE FROM vod_channel_cleanup WHERE channel_id=?", (channel_id,))
+                            db.commit()
+                        except OSError:
+                            app.logger.exception("VOD kanal HLS klasörü temizlenemedi")
+            except Exception:
+                app.logger.exception("VOD kanal izleyicisi hata verdi")
+            time.sleep(2)
 
 
 def ensure_worker(app):
@@ -357,9 +427,16 @@ def index():
             "vod_channels.hls_file", access_token=item["access_token"],
             filename="index.m3u8", _external=True,
         )
-        with _process_guard:
-            process_entry = _processes.get(item["id"])
-        item["is_running"] = bool(process_entry and process_entry[0].poll() is None)
+        try:
+            _root, output_dir = _channel_output_dir(item["id"])
+            manifest = output_dir / "index.m3u8"
+            item["is_running"] = bool(
+                item["is_enabled"] and manifest.is_file()
+                and time.time() - manifest.stat().st_mtime < 30
+                and "#EXTINF:" in manifest.read_text(encoding="utf-8")
+            )
+        except (OSError, ValueError):
+            item["is_running"] = False
         items.append(item)
     return render_template("vod_channels.html", channels=items, profiles=_profile_map(db))
 
@@ -476,7 +553,7 @@ def edit(channel_id):
         else:
             try:
                 db.execute(
-                    "UPDATE vod_live_channel SET name=?, live_category_id=?, last_error='', updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                    "UPDATE vod_live_channel SET name=?, live_category_id=?, last_error='', stream_revision=stream_revision+1, updated_at=CURRENT_TIMESTAMP WHERE id=?",
                     (name, live_category_id, channel_id),
                 )
                 db.execute("DELETE FROM vod_live_channel_item WHERE channel_id=?", (channel_id,))
@@ -485,7 +562,6 @@ def edit(channel_id):
                     [(channel_id, movie_id, pos) for pos, movie_id in enumerate(playlist_ids)],
                 )
                 db.commit()
-                _stop_process(channel_id)
                 flash("Kanal ve oynatma sırası kaydedildi.", "success")
                 return redirect(url_for("vod_channels.index"))
             except Exception as exc:
@@ -510,7 +586,7 @@ def start(channel_id):
         flash("Yayın için kanala en az bir video ekleyin.", "error")
     else:
         db.execute(
-            "UPDATE vod_live_channel SET is_enabled=1, last_error='', updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            "UPDATE vod_live_channel SET is_enabled=1, last_error='', stream_revision=stream_revision+1, updated_at=CURRENT_TIMESTAMP WHERE id=?",
             (channel_id,),
         )
         db.commit()
@@ -523,12 +599,11 @@ def start(channel_id):
 def stop(channel_id):
     db = get_db()
     db.execute(
-        "UPDATE vod_live_channel SET is_enabled=0, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        "UPDATE vod_live_channel SET is_enabled=0, stream_revision=stream_revision+1, updated_at=CURRENT_TIMESTAMP WHERE id=?",
         (channel_id,),
     )
     db.commit()
-    _stop_process(channel_id)
-    flash("Kanal yayını durduruldu.", "success")
+    flash("Kanal yayını durduruluyor.", "success")
     return redirect(url_for("vod_channels.index"))
 
 
@@ -537,19 +612,16 @@ def stop(channel_id):
 def delete(channel_id):
     db = get_db()
     db.execute("DELETE FROM vod_live_channel WHERE id=?", (channel_id,))
+    db.execute("INSERT OR IGNORE INTO vod_channel_cleanup(channel_id) VALUES(?)", (channel_id,))
     db.commit()
-    _stop_process(channel_id)
-    try:
-        _root, output_dir = _channel_output_dir(channel_id)
-        shutil.rmtree(output_dir, ignore_errors=True)
-    except Exception:
-        current_app.logger.exception("VOD kanal HLS klasörü temizlenemedi")
     flash("Kanal silindi. Kaynak profil videoları korunuyor.", "success")
     return redirect(url_for("vod_channels.index"))
 
 
 @bp.get("/stream/<access_token>/<path:filename>")
 def hls_file(access_token, filename):
+    if filename != "index.m3u8" and not re.fullmatch(r"segment_\d+\.ts", filename):
+        abort(404)
     channel = get_db().execute(
         "SELECT id, is_enabled FROM vod_live_channel WHERE access_token=?", (access_token,)
     ).fetchone()

@@ -1,0 +1,24 @@
+name: VOD HLS checks
+on:
+  push:
+    branches:
+      - fix/vod-hls-playback
+    paths:
+      - 'selovideomanager/vod_channels.py'
+      - 'selovideomanager/vod_ffmpeg_runner.py'
+      - 'tests/test_vod_hls.py'
+      - '.github/workflows/vod-hls-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -p test_vod_hls.py -v
