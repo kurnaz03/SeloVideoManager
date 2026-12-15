@@ -22,6 +22,12 @@
   <p role="status">{{ 'Kontrol başarılı' if validation.ok else 'Kontrol başarısız' }}</p>
   <pre style="white-space:pre-wrap;overflow-wrap:anywhere">{{ validation.message }}</pre>
   {% endif %}
+  {% if repair_video_id %}
+  <form method="post" action="{{ url_for('vod_channels.repair_source', channel_id=channel.id, movie_id=repair_video_id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="button button-primary" type="submit">Özgün videodan onar</button>
+  </form>
+  {% endif %}
 </section>
 <section class="card">
   <h2>HTTP oynatma testi</h2>
