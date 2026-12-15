@@ -9,6 +9,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+from fractions import Fraction
 from secrets import token_urlsafe
 
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, send_from_directory, url_for
@@ -164,7 +165,7 @@ def _set_error(db, channel_id, message):
     db.commit()
 
 
-def _video_copy_supported(source):
+def _video_rate(source):
     result = subprocess.run(
         ["ffprobe", "-v", "error", "-select_streams", "v:0",
          "-show_streams", "-of", "json", str(source)],
@@ -173,8 +174,14 @@ def _video_copy_supported(source):
     streams = json.loads(result.stdout).get("streams", [])
     if not streams or streams[0].get("disposition", {}).get("attached_pic"):
         raise ValueError("Kaynak dosyada oynatılabilir video akışı bulunamadı.")
-    video = streams[0]
-    return video.get("codec_name") == "h264" and video.get("pix_fmt") == "yuv420p"
+    for key in ("avg_frame_rate", "r_frame_rate"):
+        try:
+            rate = Fraction(streams[0].get(key, "0/1"))
+            if 10 <= rate <= 60:
+                return str(rate)
+        except (ValueError, ZeroDivisionError, TypeError):
+            pass
+    return "25"
 
 
 def _start_process(app, channel_id, position=0, reset=True):
@@ -211,24 +218,31 @@ def _start_process(app, channel_id, position=0, reset=True):
             log_handle = (output_dir / "ffmpeg.log").open("ab", buffering=0)
             progress_path = output_dir / "ffmpeg.progress"
             progress_path.unlink(missing_ok=True)
+            rate = _video_rate(sources[position])
             command = ["ffmpeg", "-hide_banner", "-nostdin", "-nostats", "-loglevel", "warning",
-                       "-stats_period", "2", "-progress", str(progress_path), "-re"]
+                       "-stats_period", "2", "-progress", str(progress_path),
+                       "-filter_threads", "2", "-threads", "2", "-fflags", "+genpts+discardcorrupt"]
             if len(sources) == 1:
                 command += ["-stream_loop", "-1"]
             command += [
                 "-i", str(sources[position]),
                 "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn",
             ]
-            copy_video = channel_id not in _force_encode and _video_copy_supported(sources[position])
-            if copy_video:
-                command += ["-c:v", "copy", "-bsf:v", "h264_mp4toannexb"]
-            else:
-                command += [
-                    "-vf", "scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1,format=yuv420p",
-                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
-                    "-profile:v", "main", "-pix_fmt", "yuv420p", "-threads", "4",
-                    "-force_key_frames", "expr:gte(t,n_forced*2)",
-                ]
+            # Rebuild timestamps from frame/sample counts. Some transcoded
+            # files have large DTS gaps that cause -re to wait indefinitely.
+            copy_video = False
+            video_filter = (
+                "setpts=N/((" + rate + ")*TB),"
+                "scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,"
+                "setsar=1,format=yuv420p,realtime"
+            )
+            command += [
+                "-vf", video_filter, "-af", "asetpts=N/SR/TB,arealtime",
+                "-r", rate, "-fps_mode", "cfr",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+                "-profile:v", "main", "-pix_fmt", "yuv420p", "-threads", "4",
+                "-force_key_frames", "expr:gte(t,n_forced*2)",
+            ]
             command += [
                 "-c:a", "aac", "-b:a", "160k", "-ac", "2", "-ar", "48000",
                 "-f", "hls", "-hls_time", "6", "-hls_list_size", "10",
@@ -315,16 +329,6 @@ def _monitor(app, stop_event=None):
                                 if channel_id not in channels or revision != channels[channel_id]:
                                     _stop_process(channel_id)
                                     _retry_after.pop(channel_id, None)
-                                elif (process.poll() is None and _copy_mode.get(channel_id)
-                                      and time.monotonic() - _started_at.get(channel_id, 0) > 25):
-                                    _root, output_dir = _channel_output_dir(channel_id)
-                                    manifest = output_dir / "index.m3u8"
-                                    if not manifest.is_file():
-                                        # Stream copying cannot create keyframes. Retry with
-                                        # H.264 encoding when the first segment never arrives.
-                                        _force_encode.add(channel_id)
-                                        _stop_process(channel_id)
-                                        _start_process(app, channel_id, position=position, reset=True)
                                 elif process.poll() is not None:
                                     result = process.returncode
                                     _stop_process(channel_id)

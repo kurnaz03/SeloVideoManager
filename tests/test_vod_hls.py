@@ -51,7 +51,7 @@ class VodHlsTests(unittest.TestCase):
         self.temp.cleanup()
 
     def test_incompatible_source_becomes_video_and_audio_hls(self):
-        self.assertFalse(vod._video_copy_supported(self.source))
+        self.assertEqual(vod._video_rate(self.source), "25")
         vod._start_process(self.app, self.channel)
         manifest = self.media / "_vod_channels" / str(self.channel) / "index.m3u8"
         deadline = time.monotonic() + 35
@@ -71,6 +71,20 @@ class VodHlsTests(unittest.TestCase):
         self.assertTrue(any(s.get("codec_name") == "h264" and s.get("pix_fmt") == "yuv420p"
                             for s in streams if s.get("codec_type") == "video"))
         self.assertTrue(any(s.get("codec_name") == "aac" for s in streams if s.get("codec_type") == "audio"))
+
+    def test_timestamp_gap_does_not_stall_hls(self):
+        subprocess.run([
+            "ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i",
+            "testsrc2=size=320x180:rate=25", "-frames:v", "225",
+            "-vf", r"setpts=PTS+gte(N\,1)*3600/TB", "-fps_mode", "vfr",
+            "-c:v", "mpeg4", str(self.source)
+        ], check=True, timeout=30)
+        vod._start_process(self.app, self.channel)
+        manifest = self.media / "_vod_channels" / str(self.channel) / "index.m3u8"
+        deadline = time.monotonic() + 35
+        while time.monotonic() < deadline and not manifest.exists():
+            time.sleep(0.5)
+        self.assertTrue(manifest.exists(), "Timestamp gap stalled HLS")
 
     def test_monitor_starts_and_stops_channel(self):
         stop = threading.Event()
