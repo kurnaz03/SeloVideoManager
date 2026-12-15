@@ -74,6 +74,10 @@ class VodHlsTests(unittest.TestCase):
         client = self.app.test_client()
         self.assertEqual(client.get("/vod-channels/stream/test-token/index.m3u8").status_code, 200)
         self.assertEqual(client.get("/vod-channels/stream/test-token/" + segment).status_code, 200)
+        alias = segment[:-3] + "_seq_123.ts"
+        response = client.get("/vod-channels/stream/test-token/" + alias)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.mimetype, "video/mp2t")
         self.assertEqual(client.get("/vod-channels/stream/test-token/ffmpeg.log").status_code, 404)
 
     def _db(self):
@@ -99,7 +103,7 @@ class VodHlsTests(unittest.TestCase):
         playlist, _ = live_playlist(schedule, now=125)
         urls = [line for line in playlist.splitlines() if line.startswith("segment_")]
         self.assertEqual(len(urls), len(set(urls)))
-        self.assertTrue(all("?seq=" in url for url in urls))
+        self.assertTrue(all("_seq_" in url and url.endswith(".ts") for url in urls))
 
     def test_source_validation_detects_truncation(self):
         self.assertTrue(vod._validate_source(self.source)["ok"])
