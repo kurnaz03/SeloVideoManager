@@ -8,6 +8,8 @@ import sqlite3
 import subprocess
 import threading
 import time
+import urllib.request
+import urllib.parse
 from pathlib import Path
 from fractions import Fraction
 from secrets import token_urlsafe
@@ -716,6 +718,46 @@ def _validate_source(source):
     return {"ok": True, "message": "Paket taraması ve ilk 5 saniyenin çözülmesi başarılı."}
 
 
+def _check_http_segment(url, token):
+    # Decode a bounded HTTP segment rather than waiting on an endless live playlist.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    def fetch(address, limit):
+        with opener.open(address, timeout=8) as response:
+            data = response.read(limit + 1)
+        if len(data) > limit:
+            raise ValueError("HTTP yanıtı boyut sınırını aştı.")
+        return data
+
+    try:
+        playlist = fetch(url, 1024 * 1024).decode("utf-8")
+        names = [line.strip() for line in playlist.splitlines()
+                 if line.strip() and not line.startswith("#")]
+        if not names:
+            return {"ok": False, "message": "Oynatma listesinde segment yok."}
+        errors = []
+        for name in reversed(names[-3:]):
+            address = urllib.parse.urljoin(url, name)
+            if urllib.parse.urlsplit(address).netloc != "127.0.0.1:5000":
+                continue
+            data = fetch(address, 64 * 1024 * 1024)
+            result = subprocess.run(
+                ["ffmpeg", "-hide_banner", "-nostdin", "-v", "error", "-xerror",
+                 "-f", "mpegts", "-i", "pipe:0", "-t", "1",
+                 "-map", "0:v:0", "-map", "0:a:0?", "-threads", "2",
+                 "-progress", "pipe:1", "-f", "null", "-"],
+                input=data, capture_output=True, timeout=15,
+            )
+            progress = result.stdout.decode("utf-8", errors="replace")
+            frames = [int(n) for n in re.findall(r"(?m)^frame=(\d+)", progress)]
+            if result.returncode == 0 and frames and max(frames) > 0:
+                return {"ok": True, "message": "HTTP segmentinden görüntü ve ses kontrol edildi. Video kareleri: " + str(max(frames))}
+            errors.append(result.stderr.decode("utf-8", errors="replace")[-800:])
+        detail = " ".join(errors).replace(token, "[gizli]")
+        return {"ok": False, "message": detail or "HTTP segmentinden video karesi çözülemedi."}
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        return {"ok": False, "message": ("HTTP segment kontrolü başarısız: " + str(exc)).replace(token, "[gizli]")}
+
+
 @bp.route("/<int:channel_id>/diagnostics", methods=["GET", "POST"])
 @login_required
 def diagnostics(channel_id):
@@ -734,24 +776,7 @@ def diagnostics(channel_id):
             else:
                 path = url_for("vod_channels.hls_file", access_token=channel["access_token"], filename="index.m3u8")
                 url = "http://127.0.0.1:5000" + path
-                try:
-                    result = subprocess.run(
-                        ["ffmpeg", "-hide_banner", "-nostdin", "-v", "error", "-xerror",
-                         "-rw_timeout", "10000000", "-i", url, "-t", "3",
-                         "-map", "0:v:0", "-map", "0:a:0?", "-threads", "2",
-                         "-progress", "pipe:1", "-f", "null", "-"],
-                        capture_output=True, text=True, timeout=45,
-                    )
-                    frames = [int(line.split("=", 1)[1]) for line in result.stdout.splitlines()
-                              if re.fullmatch(r"frame=\d+", line)]
-                    ok = result.returncode == 0 and bool(frames) and max(frames) > 0
-                    detail = result.stderr.replace(channel["access_token"], "[gizli]")[-1800:]
-                    validation = {"ok": ok, "message": (
-                        "HTTP yayını çözüldü. Video kareleri: " + str(max(frames))
-                        if ok else detail or "Video karesi çözülemedi."
-                    )}
-                except (OSError, subprocess.TimeoutExpired) as exc:
-                    validation = {"ok": False, "message": "HTTP oynatma testi tamamlanamadı: " + type(exc).__name__}
+                validation = _check_http_segment(url, channel["access_token"])
         else:
             try:
                 movie_id = int(request.form.get("movie_id", ""))
@@ -858,7 +883,7 @@ def hls_file(access_token, filename):
     directory = vod_hls.segment_directory(output, filename)
     if directory is None:
         abort(404)
-    response = send_from_directory(directory, filename, conditional=True)
+    response = send_from_directory(directory, vod_hls.segment_file(filename), conditional=True)
     response.headers["Cache-Control"] = "public, max-age=30"
     response.mimetype = "video/mp2t"
     return response
