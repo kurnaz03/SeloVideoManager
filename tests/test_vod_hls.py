@@ -93,6 +93,14 @@ class VodHlsTests(unittest.TestCase):
         self.assertIn("#EXT-X-DISCONTINUITY\n", after)
         self.assertNotEqual(before, after)
 
+    def test_segment_urls_are_unique_across_loops(self):
+        from selovideomanager.vod_hls import live_playlist
+        schedule = {"start_at": 100, "segments": [{"file": "segment_0_0_000000.ts", "duration": 6, "boundary": True}]}
+        playlist, _ = live_playlist(schedule, now=125)
+        urls = [line for line in playlist.splitlines() if line.startswith("segment_")]
+        self.assertEqual(len(urls), len(set(urls)))
+        self.assertTrue(all("?seq=" in url for url in urls))
+
     def test_source_validation_detects_truncation(self):
         self.assertTrue(vod._validate_source(self.source)["ok"])
         broken = self.root / "broken.mp4"

@@ -720,7 +720,7 @@ def _validate_source(source):
 @login_required
 def diagnostics(channel_id):
     channel = get_db().execute(
-        "SELECT id, name, is_enabled, last_error, stream_revision FROM vod_live_channel WHERE id=?", (channel_id,)
+        "SELECT id, name, is_enabled, last_error, stream_revision, access_token FROM vod_live_channel WHERE id=?", (channel_id,)
     ).fetchone()
     if not channel:
         abort(404)
@@ -728,18 +728,43 @@ def diagnostics(channel_id):
     videos = list({row["id"]: dict(row) for row in _channel_videos(get_db(), channel_id)}.values())
     validation = None
     if request.method == "POST":
-        try:
-            movie_id = int(request.form.get("movie_id", ""))
-        except (ValueError, TypeError):
-            abort(400)
-        video = next((v for v in videos if v["id"] == movie_id), None)
-        if not video:
-            abort(404)
-        source = (root / video["relative_path"]).resolve()
-        if not source.is_relative_to(root) or not source.is_file():
-            validation = {"ok": False, "message": "Kaynak dosya bulunamadı."}
+        if request.form.get("action") == "playback":
+            if not channel["is_enabled"]:
+                validation = {"ok": False, "message": "Önce kanalı başlatın."}
+            else:
+                path = url_for("vod_channels.hls_file", access_token=channel["access_token"], filename="index.m3u8")
+                url = "http://127.0.0.1:5000" + path
+                try:
+                    result = subprocess.run(
+                        ["ffmpeg", "-hide_banner", "-nostdin", "-v", "error", "-xerror",
+                         "-rw_timeout", "10000000", "-i", url, "-t", "3",
+                         "-map", "0:v:0", "-map", "0:a:0?", "-threads", "2",
+                         "-progress", "pipe:1", "-f", "null", "-"],
+                        capture_output=True, text=True, timeout=45,
+                    )
+                    frames = [int(line.split("=", 1)[1]) for line in result.stdout.splitlines()
+                              if re.fullmatch(r"frame=\d+", line)]
+                    ok = result.returncode == 0 and bool(frames) and max(frames) > 0
+                    detail = result.stderr.replace(channel["access_token"], "[gizli]")[-1800:]
+                    validation = {"ok": ok, "message": (
+                        "HTTP yayını çözüldü. Video kareleri: " + str(max(frames))
+                        if ok else detail or "Video karesi çözülemedi."
+                    )}
+                except (OSError, subprocess.TimeoutExpired) as exc:
+                    validation = {"ok": False, "message": "HTTP oynatma testi tamamlanamadı: " + type(exc).__name__}
         else:
-            validation = _validate_source(source)
+            try:
+                movie_id = int(request.form.get("movie_id", ""))
+            except (ValueError, TypeError):
+                abort(400)
+            video = next((v for v in videos if v["id"] == movie_id), None)
+            if not video:
+                abort(404)
+            source = (root / video["relative_path"]).resolve()
+            if not source.is_relative_to(root) or not source.is_file():
+                validation = {"ok": False, "message": "Kaynak dosya bulunamadı."}
+            else:
+                validation = _validate_source(source)
     streams, error, age, log_tail, progress = [], "", None, "", {}
     try:
         schedule = vod_hls.load_schedule(output_dir, channel["stream_revision"])

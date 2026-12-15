@@ -78,7 +78,7 @@ def live_playlist(schedule, now=None, window=10):
         segment = segments[segment_index]
         if sequence > 0 and segment_index in boundaries:
             lines.append("#EXT-X-DISCONTINUITY")
-        lines.extend(["#EXTINF:" + format(float(segment["duration"]), ".6f") + ",", segment["file"]])
+        lines.extend(["#EXTINF:" + format(float(segment["duration"]), ".6f") + ",", segment["file"] + "?seq=" + str(sequence)])
     return "\n".join(lines) + "\n", segments[index]["file"]
 
 

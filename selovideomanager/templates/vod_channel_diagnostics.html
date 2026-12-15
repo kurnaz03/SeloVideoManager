@@ -24,6 +24,15 @@
   {% endif %}
 </section>
 <section class="card">
+  <h2>HTTP oynatma testi</h2>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="playback">
+    <button class="button button-primary" type="submit">Yayını oynatarak doğrula</button>
+  </form>
+  <p>HLS adresinden 3 saniyelik video çözülerek kontrol edilir.</p>
+</section>
+<section class="card">
   <h2>HLS akışı</h2>
   {% if age is not none %}<p>Oynatma listesi {{ age }} saniye önce güncellendi.</p>{% endif %}
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
