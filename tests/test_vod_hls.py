@@ -139,6 +139,16 @@ class VodHlsTests(unittest.TestCase):
         coverage = transcodes._video_coverage(output)
         self.assertGreater(coverage["video"], 8)
         self.assertGreater(coverage["audio"], 8)
+        stage = self.root / "logo-hls"
+        stage.mkdir()
+        command = transcodes._ffmpeg_hls_command(
+            self.source, stage / "part_0.m3u8", profile,
+            stage / "segment_0_0_%06d.ts", stage / "progress.txt")
+        subprocess.run(command, capture_output=True, check=True, timeout=90)
+        from selovideomanager import vod_hls
+        parts = vod_hls.read_part(stage, 0, 0)
+        self.assertGreater(sum(part["duration"] for part in parts), 8)
+        self.assertGreater((stage / parts[0]["file"]).stat().st_size, 0)
 
     def test_partial_build_is_playable_and_preserves_clock(self):
         from selovideomanager import vod_hls
