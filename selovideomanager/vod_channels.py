@@ -739,17 +739,42 @@ def _validate_source(source):
     return {"ok": True, "message": "Paket taraması ve ilk 5 saniyenin çözülmesi başarılı."}
 
 
-def _repair_origin(db, root, video):
+def _repair_origin(db, root, video, profile_id):
+    from . import transcodes
     job = db.execute("""SELECT * FROM transcode_job WHERE output_path=? AND status='completed'
                         ORDER BY id DESC LIMIT 1""", (video["relative_path"],)).fetchone()
-    if not job:
-        return None
     directory = root / "_transcoded" / "originals"
-    candidates = [p for p in directory.glob(str(job["id"]) + "_*.original")
-                  if "_previous_" not in p.name and p.is_file() and p.resolve().is_relative_to(root)]
+    def safe_candidates(job_id):
+        return [p for p in directory.glob(str(job_id) + "_*.original")
+                if "_previous_" not in p.name and p.is_file() and p.resolve().is_relative_to(root)]
+    if job:
+        candidates = safe_candidates(job["id"])
+        if candidates:
+            return job, sorted(candidates, key=lambda p: p.stat().st_mtime, reverse=True)[0]
+    # Completed job records may have been cleared while the original backup remains.
+    name = Path(video["relative_path"]).name
+    match = re.fullmatch(r"(\d+)_(.+)_profile-(\d+)\.[^.]+", name, flags=re.IGNORECASE)
+    if not match or int(match.group(3)) != int(profile_id):
+        return None
+    job_id, source_stem = int(match.group(1)), match.group(2)
+    candidates = [p for p in safe_candidates(job_id)
+                  if p.name.startswith(str(job_id) + "_" + source_stem + ".")]
+    if not candidates:
+        identifier = re.search(r"_([A-Za-z0-9_-]{11})(?:_job\d+)?$", source_stem)
+        if identifier:
+            candidates = [p for p in directory.glob("*.original")
+                          if identifier.group(1) in p.name and "_previous_" not in p.name
+                          and p.is_file() and p.resolve().is_relative_to(root)]
     if not candidates:
         return None
-    return job, sorted(candidates, key=lambda p: p.stat().st_mtime, reverse=True)[0]
+    source = sorted(candidates, key=lambda p: p.stat().st_mtime, reverse=True)[0]
+    try:
+        profile = transcodes._snapshot_for_preset(db, "profile:" + str(profile_id))
+    except ValueError:
+        return None
+    recovered = {"id": job_id, "preset": "profile:" + str(profile_id),
+                 "profile_json": json.dumps(profile), "duration_seconds": None}
+    return recovered, source
 
 
 @bp.post("/<int:channel_id>/repair-source/<int:movie_id>")
@@ -761,7 +786,8 @@ def repair_source(channel_id, movie_id):
     if not video:
         abort(404)
     root, _output = _channel_output_dir(channel_id)
-    origin = _repair_origin(db, root, video)
+    profile_id = db.execute("SELECT profile_id FROM vod_live_channel WHERE id=?", (channel_id,)).fetchone()[0]
+    origin = _repair_origin(db, root, video, profile_id)
     if not origin:
         flash("Özgün video yedeği bulunamadı.", "error")
         return redirect(url_for("vod_channels.diagnostics", channel_id=channel_id))
@@ -838,7 +864,7 @@ def _check_http_segment(url, token):
 @login_required
 def diagnostics(channel_id):
     channel = get_db().execute(
-        "SELECT id, name, is_enabled, last_error, stream_revision, access_token FROM vod_live_channel WHERE id=?", (channel_id,)
+        "SELECT id, name, profile_id, is_enabled, last_error, stream_revision, access_token FROM vod_live_channel WHERE id=?", (channel_id,)
     ).fetchone()
     if not channel:
         abort(404)
@@ -868,7 +894,7 @@ def diagnostics(channel_id):
             else:
                 validation = _validate_source(source)
                 if not validation["ok"] and validation["message"].startswith("Video süresi"):
-                    if _repair_origin(get_db(), root, video):
+                    if _repair_origin(get_db(), root, video, channel["profile_id"]):
                         repair_video_id = movie_id
     streams, error, age, log_tail, progress = [], "", None, "", {}
     try:
