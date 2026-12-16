@@ -7,7 +7,7 @@
 </header>
 <section class="card">
   <h2>GPU sürücüsünü onar</h2>
-  <div class="notice info">Panel, Debian çekirdek başlıklarını ve NVIDIA sürücüsünü kurup DKMS modülünü hazırlar. İşlem sonunda sunucu otomatik yeniden başlar. SSH parolan yalnızca bu bağlantı için kullanılır; kaydedilmez. Aktif medya işi varsa işlem engellenir.</div>
+  <div class="notice info">Panel, Debian çekirdek başlıklarını ve NVIDIA sürücüsü, DKMS modülü ve nvidia-smi aracını kurar. GPU hazır olursa sunucu yeniden başlamaz; gerekirse işlem sonunda otomatik yeniden başlar. SSH parolan yalnızca bu bağlantı için kullanılır; kaydedilmez. Aktif medya işi varsa işlem engellenir.</div>
   <form method="post" action="{{ url_for('balance.server_gpu_repair', server_id=server_id) }}" class="balance-form" autocomplete="off">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label class="field">SSH parolası

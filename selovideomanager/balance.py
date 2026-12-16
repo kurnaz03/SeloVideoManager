@@ -558,9 +558,12 @@ def _repair_nvidia_gpu_remote(app, server_id, password):
                 stdin.flush()
             stdin.channel.shutdown_write()
 
+            gpu_ready = False
             log_buffer = []
             for line in iter(stdout.readline, ""):
                 clean = line.rstrip().replace(password, "[gizli]")
+                if "GPU_STATUS_READY=1" in clean:
+                    gpu_ready = True
                 if clean:
                     log_buffer.append(clean)
                 if len(log_buffer) >= 20:
@@ -572,11 +575,18 @@ def _repair_nvidia_gpu_remote(app, server_id, password):
             if exit_code:
                 raise RuntimeError(f"NVIDIA sürücü onarımı başarısız oldu (çıkış kodu {exit_code}). Ayrıntılar sunucu günlüğünde.")
 
-            _install_log(
-                db, server_id,
-                "Sürücü ve DKMS kurulumu tamamlandı; sunucu GPU modülünü yüklemek için yeniden başlatılıyor.",
-                "restarting", "",
-            )
+            if gpu_ready:
+                _install_log(
+                    db, server_id,
+                    "nvidia-smi GPU'yu doğruladı; sürücü hazır, yeniden başlatma gerekmedi.",
+                    "complete", "",
+                )
+            else:
+                _install_log(
+                    db, server_id,
+                    "GPU sürücüsü kuruldu; modülün etkinleşmesi için sunucu yeniden başlatılıyor.",
+                    "restarting", "",
+                )
         except Exception as error:
             message = str(error).replace(password, "[gizli]")[:1000]
             current_app.logger.exception("NVIDIA GPU repair failed for server %s.", server_id)
@@ -651,7 +661,7 @@ def server_gpu_repair(server_id):
         name=f"balance-gpu-repair-{server_id}",
     ).start()
     password = ""
-    flash("NVIDIA sürücü onarımı panelden başlatıldı. Kurulum tamamlanınca sunucu otomatik yeniden başlayacak.", "success")
+    flash("NVIDIA sürücü ve nvidia-smi kurulumu panelden başlatıldı. GPU hazır olursa yeniden başlatma gerekmez; gerekirse sunucu otomatik yeniden başlar.", "success")
     return redirect(url_for("main.servers", _anchor="balance-servers"))
 
 
