@@ -2,6 +2,15 @@
 
 Flask tabanlı video yönetim paneli.
 
+## v1.9.75
+
+- Denge ajanı NVIDIA, AMD ve Intel GPU’ları birlikte algılar ve gerekli Debian paketlerini kurar.
+- Ajan, NVENC ve VA-API için kısa FFmpeg kodlama testleri yapar. Sonuçlar sunucu bilgilerinde görünür.
+- Kayıtlı SSH parmak izi kimlik doğrulamadan önce kontrol edilir.
+- Ajanın GPU aygıtlarına erişimi için mevcut render ve video grupları kullanılır.
+
+Mevcut denge sunucularına yeni ajanı uygulamak için Sunucular sayfasından **Ajanı güncelle** seçeneğini kullanın. Sürücü kurulumu başarısız olursa işlem günlüğünü kontrol edin. NVIDIA sürücüsü için yeniden başlatma gerekebilir.
+
 ## v1.4.0
 
 - İndirici iki sütunlu düzene geçti: solda kaynak ve kayıt hedefi, sağda canlı indirme kuyruğu.
@@ -26,7 +35,7 @@ sudo bash /opt/selovideomanager/selovideomanager/deploy/install_youtube_session.
 
 Ardından panelde **Ayarlar → YouTube oturumu** sayfasını açın ve giriş yapın.
 
-- **Sürüm:** `1.4.0`
+- **Sürüm:** `1.9.75`
 - **Desteklenen sistemler:** Debian 12 ve Debian 13
 - **Teknoloji:** Python, Flask, SQLite, Gunicorn, Nginx ve FFmpeg
 - **Panel portu:** TCP 8091

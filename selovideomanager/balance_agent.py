@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Outbound-only worker agent for SeloVideoManager balance nodes."""
 
+import csv
 import json
 import os
 import platform
@@ -30,6 +31,7 @@ QUALITY_FORMATS = {
     "480": "bv*[vcodec^=avc1][width<=854][height<=480]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][width<=854][height<=480]",
 }
 ACTIVE = {"job_id": None, "lock": threading.Lock()}
+GPU_CHECK = {"lock": threading.Lock(), "key": None, "checked_at": 0, "running": False, "result": None}
 
 
 def load_config():
@@ -130,47 +132,116 @@ def _network_io_metrics(sample_seconds=0.25):
     )
 
 
+def _parse_gpu_devices(lines):
+    devices = []
+    for line in lines.splitlines():
+        if not re.search(r"VGA compatible controller|3D controller|Display controller", line, re.I):
+            continue
+        vendor = next((name for pattern, name in (
+            (r"NVIDIA|\[10de:", "NVIDIA"),
+            (r"\bAMD\b|\bATI\b|\[1002:", "AMD"),
+            (r"Intel|\[8086:", "Intel"),
+        ) if re.search(pattern, line, re.I)), None)
+        if vendor:
+            devices.append((vendor, line.partition(": ")[2].strip() or vendor))
+    return devices
+
+
+def _verify_gpu_encoders(devices, nvidia, render_devices):
+    """Check a single frame on each detected GPU using the agent's permissions."""
+    expected = {vendor: sum(item[0] == vendor for item in devices)
+                for vendor in ("NVIDIA", "AMD", "Intel")}
+
+    def encode(args):
+        try:
+            return subprocess.run(
+                ["ffmpeg", "-hide_banner", "-loglevel", "error", *args],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15, check=False,
+            ).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
+
+    source = ["-f", "lavfi", "-i", "color=c=black:s=128x128:r=1", "-frames:v", "1"]
+    if len(nvidia) < expected["NVIDIA"]:
+        return False, "NVIDIA sürücüsü hazır değil"
+    for index, _name, _driver in nvidia:
+        if not encode([*source, "-c:v", "h264_nvenc", "-gpu", index, "-f", "null", "-"]):
+            return False, "NVENC testi başarısız"
+    for vendor in ("AMD", "Intel"):
+        paths = [path for kind, path in render_devices if kind == vendor]
+        if len(paths) < expected[vendor]:
+            return False, vendor + " render aygıtı yok"
+        for path in paths:
+            if not encode(["-vaapi_device", path, *source, "-vf", "format=nv12,hwupload",
+                           "-c:v", "h264_vaapi", "-f", "null", "-"]):
+                return False, vendor + " VA-API testi başarısız"
+    tested = (["NVENC"] if nvidia else []) + (["VA-API"] if expected["AMD"] or expected["Intel"] else [])
+    return True, " / ".join(tested) + " testi başarılı"
+
+
 def _gpu_metrics():
     try:
-        result = subprocess.run(
-            ["nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader"],
-            capture_output=True, text=True, timeout=5, check=True,
-        )
-        line = result.stdout.strip().splitlines()[0]
-        name, _, version = line.partition(",")
-        return name.strip()[:160], version.strip()[:40], "ready"
-    except (OSError, subprocess.SubprocessError, IndexError):
-        pass
-    try:
-        result = subprocess.run(
-            ["lspci", "-nn"], capture_output=True, text=True, timeout=5, check=True,
-        )
-        for line in result.stdout.splitlines():
-            if re.search(r"VGA compatible controller|3D controller|Display controller", line, re.I):
-                name = line.split(":", 2)[-1].strip()[:160]
-                if re.search(r"NVIDIA", line, re.I):
-                    try:
-                        install_state = (DATA_DIR / "gpu-driver-state").read_text(encoding="utf-8")
-                    except OSError:
-                        install_state = ""
-                    if "install_failed" in install_state:
-                        return name, "kurulum başarısız", "install_failed"
-                    if "installed_reboot_recommended" in install_state:
-                        return name, "yeniden başlatma gerekli", "reboot_required"
-                    return name, "", "detected_driver_pending"
-                try:
-                    install_state = (DATA_DIR / "gpu-driver-state").read_text(encoding="utf-8")
-                except OSError:
-                    install_state = ""
-                if "firmware_install_failed" in install_state:
-                    return name, "firmware kurulumu başarısız", "install_failed"
-                if re.search(r"AMD|ATI", line, re.I):
-                    return name, "kernel/firmware", "ready"
-                if re.search(r"Intel", line, re.I):
-                    return name, "kernel/firmware", "ready"
+        pci = subprocess.run(["lspci", "-nn"], capture_output=True, text=True,
+                             timeout=5, check=True).stdout
     except (OSError, subprocess.SubprocessError):
-        pass
-    return "", "", "none"
+        return "", "PCI bilgisi alınamadı", "unknown"
+    devices = _parse_gpu_devices(pci)
+    if not devices:
+        return "", "", "none"
+    nvidia = []
+    if any(vendor == "NVIDIA" for vendor, _ in devices):
+        try:
+            output = subprocess.run(
+                ["nvidia-smi", "--query-gpu=index,name,driver_version", "--format=csv,noheader,nounits"],
+                capture_output=True, text=True, timeout=5, check=True,
+            ).stdout
+            nvidia = [tuple(part.strip() for part in row) for row in csv.reader(output.splitlines())
+                      if len(row) == 3]
+        except (OSError, subprocess.SubprocessError):
+            pass
+    render_devices = []
+    for node in sorted(Path("/sys/class/drm").glob("renderD*")):
+        try:
+            vendor = {"0x1002": "AMD", "0x8086": "Intel"}.get(
+                (node / "device/vendor").read_text(encoding="ascii").strip())
+            if vendor:
+                render_devices.append((vendor, "/dev/dri/" + node.name))
+        except OSError:
+            pass
+    name = " / ".join(item[1] for item in sorted(devices, key=lambda item: item[0] != "NVIDIA"))[:160]
+    if any(vendor == "NVIDIA" for vendor, _ in devices) and not nvidia:
+        try:
+            state = (DATA_DIR / "gpu-driver-state").read_text(encoding="utf-8")
+        except OSError:
+            state = ""
+        if "install_failed" in state:
+            return name, "Sürücü kurulumu başarısız", "install_failed"
+        if "installed_reboot_recommended" in state:
+            return name, "Yeniden başlatma gerekli", "reboot_required"
+        return name, "NVIDIA sürücüsü bekleniyor", "detected_driver_pending"
+
+    key = (tuple(devices), tuple(nvidia), tuple(render_devices))
+    with ACTIVE["lock"]:
+        busy = bool(ACTIVE["job_id"])
+    with GPU_CHECK["lock"]:
+        if GPU_CHECK["key"] == key and GPU_CHECK["result"] is not None:
+            ok, detail = GPU_CHECK["result"]
+            if time.monotonic() - GPU_CHECK["checked_at"] < 600 or busy:
+                version = nvidia[0][2] + " · " if nvidia else ""
+                return name, (version + detail)[:40], "ready" if ok else "test_failed"
+        if not GPU_CHECK["running"] and not busy:
+            GPU_CHECK.update(key=key, result=None, running=True)
+
+            def check():
+                try:
+                    result = _verify_gpu_encoders(devices, nvidia, render_devices)
+                except Exception:
+                    result = False, "GPU testi tamamlanamadı"
+                with GPU_CHECK["lock"]:
+                    GPU_CHECK.update(result=result, checked_at=time.monotonic(), running=False)
+
+            threading.Thread(target=check, name="selo-gpu-check", daemon=True).start()
+    return name, "GPU kodlama testi bekleniyor", "testing"
 
 
 def collect_metrics():
@@ -194,7 +265,7 @@ def collect_metrics():
     return {
         "hostname": socket.gethostname()[:120],
         "platform": platform.platform()[:200],
-        "agent_version": "3",
+        "agent_version": "4",
         "cpu_cores": cores,
         "load_1m": round(load_1m, 2) if load_1m is not None else None,
         "ram_total_gib": ram_total,

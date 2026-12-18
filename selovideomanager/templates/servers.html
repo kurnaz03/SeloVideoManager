@@ -137,7 +137,8 @@
               {% if server.cpu_cores %}<span>CPU {{ server.cpu_cores }} çekirdek</span>{% endif %}
               {% if server.ram_total_gib is not none %}<span>RAM {{ server.ram_total_gib }} GiB · %{{ server.ram_used_percent or 0 }}</span>{% endif %}
               {% if server.disk_total_gib is not none %}<span>Disk {{ server.disk_free_gib }} / {{ server.disk_total_gib }} GiB boş</span>{% endif %}
-              {% if server.gpu_name %}<span>GPU {{ server.gpu_name }}{% if server.gpu_driver %} · {{ server.gpu_driver }}{% endif %}</span>{% endif %}
+              <span data-balance-gpu {% if not server.gpu_name %}hidden{% endif %}>GPU {{ server.gpu_name or '' }}{% if server.gpu_driver %} · {{ server.gpu_driver }}{% endif %}</span>
+              <span data-balance-gpu-warning class="balance-server-error" {% if server.gpu_status not in ['test_failed', 'testing'] %}hidden{% endif %}>{% if server.gpu_status == "test_failed" %}GPU kodlama testi başarısız{% elif server.gpu_status == "testing" %}GPU kodlama testi sürüyor{% endif %}</span>
               {% if server.agent_token_hash %}<span>Ajan v{{ server.last_version or 'bilinmiyor' }}</span><span>Aktif iş: {{ server.active_jobs or 0 }}</span>{% endif %}
             </div></td>
             <td>{{ server.last_seen_at or 'Henüz alınmadı' }}</td>
@@ -217,6 +218,16 @@
         const state = card.querySelector("[data-balance-status]");
         const progress = card.querySelector("[data-install-state]");
         const log = card.querySelector("[data-install-log]");
+        const gpu = card.querySelector("[data-balance-gpu]");
+        const gpuWarning = card.querySelector("[data-balance-gpu-warning]");
+        if (gpu) {
+          gpu.hidden = !server.gpu_name;
+          gpu.textContent = server.gpu_name ? "GPU " + server.gpu_name + (server.gpu_driver ? " · " + server.gpu_driver : "") : "";
+        }
+        if (gpuWarning) {
+          gpuWarning.hidden = !["test_failed", "testing"].includes(server.gpu_status);
+          gpuWarning.textContent = server.gpu_status === "test_failed" ? "GPU kodlama testi başarısız" : server.gpu_status === "testing" ? "GPU kodlama testi sürüyor" : "";
+        }
         if (state && ["queued","connecting","installing","waiting_agent","updating","restarting","shutting_down"].includes(server.install_status)) {
           state.textContent = labels[server.install_status] || server.install_status;
           state.className = "balance-state unknown";
@@ -238,7 +249,7 @@
             error = document.createElement("p");
             error.className = "balance-server-error";
             error.dataset.installError = "";
-            card.insertBefore(error, card.querySelector(".balance-server-detail"));
+            card.querySelector(".balance-server-detail").prepend(error);
           }
           error.textContent = server.last_error;
         }

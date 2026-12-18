@@ -27,6 +27,10 @@ curl --fail --silent --show-error --location \
 chown "$AGENT_USER:$AGENT_USER" "$tmp"
 chmod 755 "$tmp"
 
+for group in render video; do
+  if getent group "$group" >/dev/null; then usermod -a -G "$group" "$AGENT_USER"; fi
+done
+
 log "Ajan dosyası yedekleniyor ve yenileniyor"
 cp -p "$APP_DIR/balance_agent.py" "$backup"
 install -o "$AGENT_USER" -g "$AGENT_USER" -m 755 "$tmp" "$APP_DIR/balance_agent.py"

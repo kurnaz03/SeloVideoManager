@@ -14,6 +14,7 @@ from flask_login import login_required
 from werkzeug.utils import secure_filename
 
 from . import csrf, get_db
+from .ssh_host_key import PinnedHostKeyPolicy
 
 bp = Blueprint("balance", __name__)
 MAX_CHUNK_BYTES = 8 * 1024 * 1024
@@ -49,7 +50,7 @@ def _provision_agent(app, server_id, host, port, username, password, enrollment_
 
             _install_log(db, server_id, "SSH bağlantısı kuruluyor.", "connecting", "")
             client = paramiko.SSHClient()
-            client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+            client.set_missing_host_key_policy(PinnedHostKeyPolicy(server["ssh_fingerprint"]))
             client.connect(
                 hostname=host,
                 port=port,
@@ -170,7 +171,7 @@ def _update_agent_remote(app, server_id, password):
 
             _install_log(db, server_id, "Ajan güncellemesi için SSH bağlantısı kuruluyor.", "connecting", "")
             client = paramiko.SSHClient()
-            client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+            client.set_missing_host_key_policy(PinnedHostKeyPolicy(server["ssh_fingerprint"]))
             client.connect(
                 hostname=server["ssh_host"],
                 port=server["ssh_port"],
@@ -518,7 +519,7 @@ def _repair_nvidia_gpu_remote(app, server_id, password):
 
             _install_log(db, server_id, "NVIDIA sürücü onarımı için SSH bağlantısı kuruluyor.", "repairing_gpu", "")
             client = paramiko.SSHClient()
-            client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+            client.set_missing_host_key_policy(PinnedHostKeyPolicy(server["ssh_fingerprint"]))
             client.connect(
                 hostname=server["ssh_host"],
                 port=server["ssh_port"],
@@ -685,7 +686,7 @@ def _diagnose_nvidia_gpu_remote(app, server_id, password):
 
             _install_log(db, server_id, "GPU tanısı için SSH bağlantısı kuruluyor.", "diagnosing_gpu", "")
             client = paramiko.SSHClient()
-            client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+            client.set_missing_host_key_policy(PinnedHostKeyPolicy(server["ssh_fingerprint"]))
             client.connect(
                 hostname=server["ssh_host"],
                 port=server["ssh_port"],
@@ -846,7 +847,7 @@ def _remote_power_action(app, server_id, action, password):
         try:
             import paramiko
             client = paramiko.SSHClient()
-            client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+            client.set_missing_host_key_policy(PinnedHostKeyPolicy(row["ssh_fingerprint"]))
             client.connect(
                 hostname=row["ssh_host"], port=row["ssh_port"], username=row["ssh_username"],
                 password=password, timeout=20, banner_timeout=20, auth_timeout=20,
@@ -1038,7 +1039,8 @@ def server_retry(server_id):
 @login_required
 def server_status():
     rows = get_db().execute(
-        """SELECT id, last_status, install_status, install_log, last_error, last_seen_at
+        """SELECT id, last_status, install_status, install_log, last_error, last_seen_at,
+                  gpu_name, gpu_driver, gpu_status
            FROM balance_server ORDER BY id"""
     ).fetchall()
     return jsonify(servers=[dict(row) for row in rows])

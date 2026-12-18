@@ -28,20 +28,22 @@ log "Ajan paketleri kuruluyor"
 apt-get update
 apt-get install -y ca-certificates curl ffmpeg pciutils python3 python3-venv
 
-GPU_KIND="none"
-if lspci -nn 2>/dev/null | grep -qi NVIDIA; then
-  GPU_KIND="nvidia"
-elif lspci -nn 2>/dev/null | grep -Ei 'VGA compatible controller|3D controller|Display controller' | grep -qiE 'AMD|ATI'; then
-  GPU_KIND="amd"
-elif lspci -nn 2>/dev/null | grep -Ei 'VGA compatible controller|3D controller|Display controller' | grep -qi Intel; then
-  GPU_KIND="intel"
-fi
+GPU_DEVICES="$(lspci -nn | grep -Ei 'VGA compatible controller|3D controller|Display controller' || true)"
+gpu_nvidia=0
+gpu_amd=0
+gpu_intel=0
+printf '%s\n' "$GPU_DEVICES" | grep -qiE 'NVIDIA|\[10de:' && gpu_nvidia=1 || true
+printf '%s\n' "$GPU_DEVICES" | grep -qiE '\bAMD\b|\bATI\b|\[1002:' && gpu_amd=1 || true
+printf '%s\n' "$GPU_DEVICES" | grep -qiE 'Intel|\[8086:' && gpu_intel=1 || true
 GPU_STATE="none"
+gpu_failed=0
+gpu_reboot=0
 install -d -m 755 "$DATA_DIR"
 
-if [ "$GPU_KIND" = nvidia ]; then
-  log "NVIDIA ekran kartı algılandı; resmî Debian nvidia-driver paketi kuruluyor"
-  python3 - <<'PY'
+if (( gpu_nvidia || gpu_amd || gpu_intel )); then
+  log "Algılanan GPU türleri: NVIDIA=$gpu_nvidia AMD=$gpu_amd Intel=$gpu_intel"
+  # Enable the official Debian components for firmware and proprietary drivers.
+python3 - <<'PY'
 from pathlib import Path
 import re
 from urllib.parse import urlsplit
@@ -126,19 +128,61 @@ if not any(source.is_file() for source in sources):
 print("Resmî Debian kaynakları sürücü paketleri için hazırlandı." if changed else "Debian sürücü paket bileşenleri zaten etkin.")
 PY
   apt-get update
-  if apt-get install -y linux-headers-amd64 nvidia-driver nvidia-smi; then
-    GPU_STATE="installed_reboot_recommended"
-  else
-    GPU_STATE="install_failed"
-    log "NVIDIA sürücüsü kaynaklarda bulunamadı veya bu GPU ile uyumlu değil; kurulum devam ediyor"
-  fi
-elif [ "$GPU_KIND" = amd ]; then
-  log "AMD ekran kartı algılandı; Debian firmware paketi kuruluyor"
-  if apt-get install -y firmware-amd-graphics; then GPU_STATE="firmware_installed"; else GPU_STATE="firmware_install_failed"; fi
-elif [ "$GPU_KIND" = intel ]; then
-  log "Intel ekran kartı algılandı; Debian firmware ve VA-API paketleri kuruluyor"
-  if apt-get install -y firmware-intel-graphics intel-media-va-driver; then GPU_STATE="firmware_installed"; else GPU_STATE="firmware_install_failed"; fi
 fi
+
+if (( gpu_nvidia )); then
+  if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
+    log "Çalışan NVIDIA sürücüsü korunuyor."
+    if dpkg-query -W -f='${db:Status-Status}' nvidia-driver 2>/dev/null | grep -qx installed; then
+      apt-get install -y --no-remove libnvidia-encode1 || gpu_failed=1
+    fi
+  elif [ -e /usr/bin/nvidia-uninstall ]; then
+    log "Debian dışı NVIDIA kurulumu algılandı; sürücü otomatik değiştirilmiyor."
+    gpu_failed=1
+  else
+    log "NVIDIA sürücüsü, NVENC ve nvidia-smi kuruluyor."
+    headers="linux-headers-$(uname -r)"
+    if ! apt-cache show "$headers" >/dev/null 2>&1; then
+      case "$(dpkg --print-architecture)" in
+        amd64) headers=linux-headers-amd64 ;;
+        arm64) headers=linux-headers-arm64 ;;
+        *) fail "Bu mimari için çekirdek başlık paketi belirlenemedi." ;;
+      esac
+    fi
+    if apt-get install -y --no-remove "$headers" nvidia-driver nvidia-smi libnvidia-encode1; then
+      if ! nvidia-smi -L >/dev/null 2>&1; then gpu_reboot=1; fi
+    else
+      gpu_failed=1
+      log "NVIDIA sürücüsü kurulamadı; paket ve çekirdek uyumluluğunu kontrol edin."
+    fi
+  fi
+fi
+
+if (( gpu_amd )); then
+  log "AMD firmware ve VA-API paketleri kuruluyor."
+  apt-get install -y --no-remove firmware-amd-graphics mesa-va-drivers vainfo || gpu_failed=1
+fi
+
+if (( gpu_intel )); then
+  log "Intel VA-API paketleri kuruluyor."
+  intel_packages=(intel-media-va-driver mesa-va-drivers vainfo)
+  if apt-cache show firmware-intel-graphics >/dev/null 2>&1; then
+    intel_packages+=(firmware-intel-graphics)
+  elif apt-cache show firmware-misc-nonfree >/dev/null 2>&1; then
+    intel_packages+=(firmware-misc-nonfree)
+  fi
+  if apt-cache show i965-va-driver >/dev/null 2>&1; then intel_packages+=(i965-va-driver); fi
+  apt-get install -y --no-remove "${intel_packages[@]}" || gpu_failed=1
+fi
+
+if (( gpu_failed )); then
+  GPU_STATE="install_failed"
+elif (( gpu_reboot )); then
+  GPU_STATE="installed_reboot_recommended"
+elif (( gpu_nvidia || gpu_amd || gpu_intel )); then
+  GPU_STATE="firmware_installed"
+fi
+
 printf 'GPU_DRIVER_STATE=%s\n' "$GPU_STATE" > "$DATA_DIR/gpu-driver-state"
 
 log "Ajan yazılımı indiriliyor"
@@ -158,6 +202,9 @@ python3 -m venv "$APP_DIR/venv"
 if ! id "$AGENT_USER" >/dev/null 2>&1; then
   useradd --system --home-dir "$DATA_DIR" --create-home --shell /usr/sbin/nologin "$AGENT_USER"
 fi
+for group in render video; do
+  if getent group "$group" >/dev/null; then usermod -a -G "$group" "$AGENT_USER"; fi
+done
 chown -R "$AGENT_USER:$AGENT_USER" "$APP_DIR" "$DATA_DIR"
 
 log "Sunucu panelde eşleştiriliyor"
@@ -202,4 +249,4 @@ systemctl enable --now selovideomanager-agent.service
 log "Kurulum tamamlandı"
 printf 'Servis: systemctl status selovideomanager-agent --no-pager\n'
 printf 'Günlük: journalctl -u selovideomanager-agent -f\n'
-[ "$GPU_KIND" != nvidia ] || printf 'NVIDIA sürücüsü kurulduysa etkinleşmesi için sunucuyu yeniden başlatın.\n'
+[ "$gpu_reboot" -ne 1 ] || printf 'NVIDIA sürücüsü kurulduysa etkinleşmesi için sunucuyu yeniden başlatın.\n'
