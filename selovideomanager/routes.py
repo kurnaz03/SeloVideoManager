@@ -18,6 +18,7 @@ from flask_login import UserMixin, current_user, login_required, login_user, log
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import get_db, login_manager
+from .air_schedule import schedule_rows, today_weekday, WEEKDAYS
 from .tmdb import TMDBError, get_tmdb_api_key, get_tmdb_language, get_tmdb_language_options, tmdb_request
 
 bp = Blueprint("main", __name__)
@@ -258,6 +259,8 @@ def dashboard():
     db = get_db()
     movie_count = db.execute("SELECT COUNT(*) FROM movie WHERE present = 1").fetchone()[0]
     category_count = db.execute("SELECT COUNT(*) FROM movie_category").fetchone()[0]
+    today_day = today_weekday()
+    today_series = schedule_rows(db, today_day)
     online_cutoff = (datetime.now(timezone.utc) - timedelta(minutes=2)).isoformat()
     online_users = db.execute(
         """SELECT DISTINCT u.id, u.expires_at
@@ -417,6 +420,9 @@ def dashboard():
 
     return render_template(
         "dashboard.html",
+        today_series_count=len(today_series),
+        today_series=today_series[:8],
+        today_series_day=WEEKDAYS[today_day],
         version=current_app.config["APP_VERSION"],
         media_path=media_path,
         media_info=media_info,
