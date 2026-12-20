@@ -575,16 +575,16 @@ def _run_job(app, row):
             destination = _download_direct(app, row, target_dir)
         else:
             output_template = str(target_dir / f"%(title).180B [%(id)s] [job{job_id}].%(ext)s")
-            # Select AVC/H.264 video plus AAC audio only. Never fall back to AV1/Opus.
-            format_value = {
-                "best": "bv*[vcodec^=avc1]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a]",
-                "1080": "bv*[vcodec^=avc1][width=1920][height=1080]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][width=1920][height=1080]/bv*[vcodec^=avc1][width<=1920][height<=1080]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][width<=1920][height<=1080]",
-                "720": "bv*[vcodec^=avc1][width=1280][height=720]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][width=1280][height=720]/bv*[vcodec^=avc1][width<=1280][height<=720]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][width<=1280][height<=720]",
-                "480": "bv*[vcodec^=avc1][width<=854][height<=480]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][width<=854][height<=480]",
-            }[quality]
+            # Prefer resolution first. YouTube often offers HD only as VP9 or AV1.
+            # Keep H.264/AAC as a preference at the selected resolution.
+            format_value = (
+                "bv*+ba/b" if quality == "best"
+                else f"bv*[height<={int(quality)}]+ba/b[height<={int(quality)}]"
+            )
             command = [
                 sys.executable, "-m", "yt_dlp", "--no-playlist", "--newline",
-                "--progress", "--format", format_value, "--format-sort", "res,codec:avc:m4a", "--merge-output-format", "mp4",
+                "--progress", "--format", format_value, "--format-sort-force",
+                "--format-sort", "res,codec:avc:m4a", "--merge-output-format", "mp4",
                 "--output", output_template, "--print", "after_move:filepath",
                 row["url"],
             ]
