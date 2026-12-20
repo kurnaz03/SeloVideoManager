@@ -77,12 +77,18 @@
       <select id="download-source" name="source_type" data-download-source>
         <option value="youtube">YouTube</option>
         <option value="direct">Doğrudan indirme bağlantısı</option>
+        <option value="hls">HLS (m3u8) / ayrı ses ve video</option>
       </select>
 
       <label for="download-url">Video bağlantısı</label>
       <input id="download-url" name="url" type="url" inputmode="url" maxlength="4096"
              placeholder="https://www.youtube.com/watch?v=..." required>
 
+      <div data-hls-audio hidden>
+        <label for="download-audio-url">Ses m3u8 bağlantısı (isteğe bağlı)</label>
+        <input id="download-audio-url" name="audio_url" type="url" maxlength="4096" placeholder="https://.../audio.m3u8">
+        <p class="muted">Video bağlantısına m3u8 adresini girin. Ayrı ses varsa aşağıya ekleyin.</p>
+      </div>
       <div data-quality-field>
         <label for="download-quality">Video kalitesi</label>
         <select id="download-quality" name="quality">
@@ -173,5 +179,6 @@
   <p data-report-error class="error"></p>
   <pre data-report-content></pre>
 </dialog>
-<script src="{{ url_for('static', filename='js/downloader.js', v='1.4.11') }}" defer></script>
+<script src="{{ url_for('static', filename='js/downloader.js', v='1.9.77') }}" defer></script>
 {% endblock %}
+

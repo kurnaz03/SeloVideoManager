@@ -1,0 +1,29 @@
+name: Test HLS downloads
+on:
+  push:
+    paths:
+      - 'selovideomanager/downloader.py'
+      - 'selovideomanager/hls_proxy.py'
+      - 'selovideomanager/static/js/downloader.js'
+      - 'selovideomanager/templates/downloader.html'
+      - 'tests/test_hls_*.py'
+      - '.github/workflows/test-hls.yml'
+  pull_request:
+    paths:
+      - 'selovideomanager/downloader.py'
+      - 'selovideomanager/hls_proxy.py'
+      - 'tests/test_hls_*.py'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Test HLS relay and separate audio
+        run: |
+          python3 -m unittest discover -s tests -p 'test_hls_*.py' -v
+          python3 -m compileall -q selovideomanager/downloader.py selovideomanager/hls_proxy.py
+          node --check selovideomanager/static/js/downloader.js

@@ -28,7 +28,7 @@ from .tmdb import TMDBError, tmdb_request
 bp = Blueprint("downloader", __name__, url_prefix="/downloader")
 ALLOWED_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}
 QUALITIES = {"best", "1080", "720", "480"}
-SOURCE_TYPES = {"youtube", "direct"}
+SOURCE_TYPES = {"youtube", "direct", "hls"}
 TARGET_TYPES = {"movie", "series"}
 _worker_thread = None
 _worker_lock = threading.Lock()
@@ -64,6 +64,7 @@ def init_db(app):
         columns = {row["name"] for row in db.execute("PRAGMA table_info(download_job)").fetchall()}
         for name, declaration in (
             ("source_type", "TEXT NOT NULL DEFAULT 'youtube'"),
+            ("audio_url", "TEXT NOT NULL DEFAULT ''"),
             ("target_type", "TEXT NOT NULL DEFAULT 'movie'"),
             ("category_id", "INTEGER"),
             ("series_id", "INTEGER"),
@@ -269,6 +270,60 @@ def _wait_job_control(app, job_id, process_pid=None):
                     pass
             _update(app, job_id, status="downloading")
         return
+
+
+def _download_hls(app, row, target_dir, report_lines):
+    """Remux authorized HLS video and optional separate audio with FFmpeg."""
+    urls = [row["url"]]
+    if row["audio_url"]:
+        urls.append(row["audio_url"])
+    from .hls_proxy import relay
+    with relay(urls, _validate_public_url, _PublicRedirectHandler) as local_urls:
+        return _download_hls_relayed(app, row, target_dir, report_lines, local_urls)
+
+
+def _download_hls_relayed(app, row, target_dir, report_lines, urls):
+    job_id = int(row["id"])
+    destination = _unique_path(target_dir / f"HLS [job{job_id}].mp4")
+    temporary = destination.with_name("." + destination.name + ".part.mp4")
+    command = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y"]
+    for url in urls:
+        command += ["-protocol_whitelist", "http,tcp,crypto", "-f", "hls", "-allowed_extensions", "ALL", "-i", url]
+    command += ["-map", "0:v:0", "-map", "1:a:0" if len(urls) == 2 else "0:a:0?",
+                "-c", "copy", "-movflags", "+faststart", "-progress", "pipe:1", str(temporary)]
+    process = None
+    try:
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   text=True, encoding="utf-8", errors="replace",
+                                   start_new_session=True)
+        _update(app, job_id, process_pid=process.pid)
+        assert process.stdout is not None
+        for line in process.stdout:
+            _wait_job_control(app, job_id, process.pid)
+            key, _, value = line.strip().partition("=")
+            if key == "total_size" and value.isdigit():
+                _update(app, job_id, downloaded_bytes=int(value))
+            elif key not in {"frame", "fps", "bitrate", "total_size", "out_time_us",
+                             "out_time_ms", "out_time", "dup_frames", "drop_frames",
+                             "speed", "progress"}:
+                report_lines.append(line.rstrip())
+        if process.wait() != 0 or not temporary.is_file() or not temporary.stat().st_size:
+            raise RuntimeError("HLS akışı indirilemedi; bağlantıları ve FFmpeg günlüğünü kontrol edin.")
+        _wait_job_control(app, job_id, process.pid)
+        temporary.replace(destination)
+        return destination
+    finally:
+        if process and process.poll() is None:
+            try:
+                _signal_process_group(process.pid, signal.SIGCONT)
+                _signal_process_group(process.pid, signal.SIGTERM)
+                process.wait(timeout=5)
+            except Exception:
+                try:
+                    _signal_process_group(process.pid, signal.SIGKILL)
+                except Exception:
+                    pass
+        temporary.unlink(missing_ok=True)
 
 
 def _download_direct(app, row, target_dir):
@@ -508,6 +563,8 @@ def _run_job(app, row):
         if len(existing_files) == 1:
             # A prior download may have completed before catalog registration failed.
             destination = existing_files[0]
+        elif row["source_type"] == "hls":
+            destination = _download_hls(app, row, target_dir, report_lines)
         elif row["source_type"] == "direct":
             destination = _download_direct(app, row, target_dir)
         else:
@@ -644,6 +701,8 @@ def _run_job(app, row):
 
 def _choose_worker_server(db, source_type):
     # Saved YouTube cookies remain on the main server; remote agents never receive them.
+    if source_type == "hls":
+        return None
     if source_type == "youtube":
         try:
             from .youtube_session import get_saved_cookie_text
@@ -904,6 +963,18 @@ def create_job():
     if source_type == "direct" and not _valid_direct_url(url):
         return jsonify(error="Geçerli bir HTTP veya HTTPS doğrudan video bağlantısı girin."), 400
 
+    audio_url = data.get("audio_url", "")
+    audio_url = audio_url.strip() if isinstance(audio_url, str) else ""
+    if source_type == "hls":
+        try:
+            _validate_public_url(url)
+            if audio_url:
+                _validate_public_url(audio_url)
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
+    else:
+        audio_url = ""
+
     table = "series_category" if target_type == "series" else "movie_category"
     db = get_db()
     if not db.execute(f"SELECT 1 FROM {table} WHERE id = ?", (category_id,)).fetchone():
@@ -971,11 +1042,11 @@ def create_job():
         """INSERT INTO download_job
            (url, quality, source_type, target_type, category_id, series_id, season_id,
             episode_number, episode_name, tmdb_id, movie_title, movie_overview,
-            movie_poster_path, movie_release_year, status, worker_server_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            movie_poster_path, movie_release_year, status, worker_server_id, audio_url)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (url, quality, source_type, target_type, category_id, series_id, season_id,
          episode_number, episode_name, tmdb_id, movie_title, movie_overview,
-         movie_poster_path, movie_release_year, "pending_confirmation", worker_server_id),
+         movie_poster_path, movie_release_year, "pending_confirmation", worker_server_id, audio_url),
     )
     db.commit()
     ensure_worker(current_app._get_current_object())
@@ -1133,4 +1204,5 @@ def jobs():
         } for row in rows],
         active_job=active["id"] if active else None,
     )
+
 

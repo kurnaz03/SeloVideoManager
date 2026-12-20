@@ -36,6 +36,7 @@
   };
   function updateFormOptions() {
     const source = sourceSelect.value;
+    document.querySelector("[data-hls-audio]").hidden = source !== "hls";
     const target = targetSelect.value;
     const seriesTarget = target === "series";
     qualityField.hidden = source !== "youtube";
@@ -281,7 +282,7 @@
         return;
       }
       body.innerHTML = data.jobs.map(job => {
-        const source = job.source_type === "direct" ? "Doğrudan indirme" : "YouTube";
+        const source = job.source_type === "hls" ? "HLS" : job.source_type === "direct" ? "Doğrudan indirme" : "YouTube";
         const hierarchy = job.target_type === "series"
           ? [job.category_name, job.series_name, job.season_name,
              job.episode_name ? "Bölüm " + (job.episode_number || "") + " · " + job.episode_name : ""]
@@ -338,7 +339,7 @@
     const url = form.elements.url;
     url.placeholder = sourceSelect.value === "youtube"
       ? "https://www.youtube.com/watch?v=..."
-      : "https://site.com/video.mp4";
+      : sourceSelect.value === "hls" ? "https://site.com/video.m3u8" : "https://site.com/video.mp4";
     updateFormOptions();
   });
   targetSelect.addEventListener("change", () => {
@@ -381,6 +382,7 @@
     const payload = {
       url: form.elements.url.value.trim(),
       source_type: sourceSelect.value,
+      audio_url: form.elements.audio_url.value.trim(),
       target_type: targetSelect.value,
       category_id: categorySelect.value,
       quality: qualitySelect.value
@@ -482,3 +484,4 @@
   refresh();
   setInterval(refresh, 3000);
 })();
+
