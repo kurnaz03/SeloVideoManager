@@ -1,6 +1,18 @@
 {% extends "base.html" %}
 {% block title %}Dizi yayın takvimi · SeloVideoManager{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/air-schedule.css') }}">{% endblock %}
+{% block head_extra %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/air-schedule.css') }}">
+<style>
+  .schedule-covers { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 130px)); gap: 1rem; margin-top: 1rem; }
+  .schedule-cover { min-width: 0; color: inherit; text-decoration: none; }
+  .schedule-poster { display: grid; place-items: center; aspect-ratio: 2 / 3; overflow: hidden; border-radius: 9px; background: linear-gradient(145deg, #17394a, #087e91); color: white; }
+  .schedule-poster img { width: 100%; height: 100%; object-fit: cover; }
+  .schedule-cover strong, .schedule-cover small { display: block; overflow-wrap: anywhere; }
+  .schedule-cover strong { margin-top: .45rem; line-height: 1.3; }
+  .schedule-cover small { margin-top: .2rem; color: var(--muted, #64748b); }
+  .schedule-cover:focus-visible { outline: 2px solid #087e91; outline-offset: 3px; border-radius: 9px; }
+</style>
+{% endblock %}
 {% block content %}
 <header class="page-intro">
   <div><h1>{% if selected == today %}Bugünkü diziler{% else %}Dizi yayın takvimi{% endif %}</h1>
@@ -15,22 +27,25 @@
     {% endfor %}
     <a href="{{ url_for('series.schedule', day='all') }}" {% if selected is none %}aria-current="page"{% endif %}>Tümü</a>
   </nav>
-  <div class="air-table-wrap">
-    <table class="air-table">
-      <thead><tr><th>Dizi</th><th>Kanal</th><th>Yayın günü</th><th>Kategori</th></tr></thead>
-      <tbody>
-      {% for entry in entries %}
-      <tr>
-        <td><a href="{{ url_for('series.detail', series_id=entry.id) }}">{{ entry.name }}</a></td>
-        <td>{{ entry.broadcast_channel }}</td>
-        <td>{{ weekdays[entry.weekday] }}</td>
-        <td>{{ entry.category_name or 'Kategorisiz' }}</td>
-      </tr>
-      {% else %}
-      <tr><td colspan="4">Bu gün için yayın kaydı bulunamadı. Dizi detayından yayın bilgisi ekleyebilirsin.</td></tr>
-      {% endfor %}
-      </tbody>
-    </table>
+  {% if entries %}
+  <div class="schedule-covers">
+    {% for entry in entries %}
+    <a class="schedule-cover" href="{{ url_for('series.detail', series_id=entry.id) }}">
+      <span class="schedule-poster">
+        {% if entry.poster_path %}
+        <img src="https://image.tmdb.org/t/p/w342{{ entry.poster_path }}" alt="" loading="lazy" decoding="async">
+        {% else %}
+        <span aria-hidden="true">▤</span>
+        {% endif %}
+      </span>
+      <strong>{{ entry.name }}</strong>
+      <small>{{ entry.broadcast_channel }}</small>
+      <small>{{ weekdays[entry.weekday] }}</small>
+    </a>
+    {% endfor %}
   </div>
+  {% else %}
+  <p class="muted">Bu gün için yayın kaydı bulunamadı. Dizi detayından yayın bilgisi ekleyebilirsin.</p>
+  {% endif %}
 </section>
 {% endblock %}
