@@ -5,12 +5,18 @@
   .ep-head, .ep-tools, .ep-filters, .ep-pages { display:flex; align-items:center; gap:.55rem; flex-wrap:wrap; }
   .ep-head { justify-content:space-between; margin-bottom:1.2rem; }
   .ep-head h1 { margin:0; font-size:1.4rem; }
-  .ep-tools button, .ep-tools a, .ep-action { display:inline-grid; place-items:center; border:0; border-radius:3px; padding:.45rem .65rem; color:white; background:#344354; text-decoration:none; cursor:pointer; font-size:.8rem; }
-  .ep-tools .ep-filter-btn { background:#dcae40; }
-  .ep-tools .ep-search-btn { background:#35a8bc; }
-  .ep-tools .ep-add { background:#20a88c; }
-  .ep-tools button[aria-pressed="true"] { background:#178d76; }
-  .ep-tools svg, .ep-action svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+  .ep-tools { gap:.45rem; }
+  .ep-tools button, .ep-tools a {
+    display:inline-flex; align-items:center; justify-content:center; gap:.4rem;
+    min-height:36px; padding:.45rem .8rem; border:1px solid #d5e0e8; border-radius:8px;
+    background:var(--surface,#fff); color:#42566c; text-decoration:none; cursor:pointer;
+    font-size:.8rem; font-weight:600; line-height:1.2; box-shadow:0 1px 2px #172b4d0c;
+  }
+  .ep-tools button:hover, .ep-tools a:hover { background:#edf5f8; border-color:#a6c8d3; }
+  .ep-tools .ep-add { background:#158b76; border-color:#158b76; color:#fff; }
+  .ep-tools .ep-add:hover { background:#107361; border-color:#107361; }
+  .ep-tools button[aria-pressed="true"], .ep-tools button[aria-expanded="false"] { background:#e4f4ef; border-color:#9bd3c4; color:#126c59; }
+  .ep-tools svg, .ep-action svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
   .ep-filters { display:grid; grid-template-columns:minmax(150px,1fr) minmax(130px,1.3fr) minmax(130px,1.3fr) minmax(115px,1fr) auto; gap:.8rem; margin-bottom:1rem; }
   .ep-filters[hidden] { display:none; }
   .ep-filters input, .ep-filters select { width:100%; min-width:0; font-size:.85rem; }
@@ -25,14 +31,25 @@
   .ep-name strong, .ep-name small, .ep-stream small { display:block; }
   .ep-name small { color:#718399; margin-top:.25rem; }
   .ep-cover { display:block; width:60px; height:90px; border-radius:3px; object-fit:cover; background:#e6ecf0; margin:auto; }
-  .ep-actions { display:inline-flex; align-items:center; gap:0; }
+  .ep-actions { display:inline-flex; align-items:center; gap:5px; }
   .ep-actions form { margin:0; display:inline-flex; }
-  .ep-action { width:28px; height:27px; padding:0; border-radius:0; }
-  .ep-action:hover { background:#167d90; }
-  .ep-ready, .ep-missing, .ep-play { display:inline-grid; place-items:center; width:32px; height:28px; border-radius:3px; }
-  .ep-ready { background:#20a88c; color:white; }
-  .ep-missing { background:#c85b62; color:white; }
-  .ep-play { color:#158a9b; border:1px solid #91cbd4; text-decoration:none; }
+  .ep-action {
+    display:inline-grid; place-items:center; width:32px; height:32px; min-height:0;
+    padding:0; border:1px solid #d9e3eb; border-radius:8px; background:#f6f9fb;
+    color:#52697d; cursor:pointer; text-decoration:none; box-shadow:none;
+  }
+  .ep-action.ep-refresh { color:#147d80; background:#eaf7f5; border-color:#bce2db; }
+  .ep-action.ep-edit { color:#3269b0; background:#edf4ff; border-color:#c8daf3; }
+  .ep-action.ep-delete { color:#b54450; background:#fff1f2; border-color:#f1cbd0; }
+  .ep-action:hover { filter:brightness(.95); border-color:currentColor; }
+  .ep-action:focus-visible, .ep-tools button:focus-visible, .ep-tools a:focus-visible, .ep-play:focus-visible {
+    outline:2px solid #168b9d; outline-offset:2px;
+  }
+  .ep-ready, .ep-missing, .ep-play { display:inline-grid; place-items:center; width:34px; height:30px; border-radius:7px; }
+  .ep-ready { background:#e1f4ec; color:#147a58; }
+  .ep-missing { background:#fff0f1; color:#b54450; }
+  .ep-play { color:#148577; border:1px solid #9ed5ca; background:#f1faf7; text-decoration:none; }
+  .ep-play:hover { background:#dff3ed; }
   .ep-stream { min-width:125px; }
   .ep-stream small { color:#667b8f; margin-top:.2rem; }
   .ep-info-dialog { max-width:min(500px,90vw); border:1px solid var(--border,#d9e1ea); border-radius:12px; padding:1.2rem; text-align:left; overflow-wrap:anywhere; }
@@ -60,10 +77,10 @@
 <header class="ep-head">
   <h1>Bölümler</h1>
   <div class="ep-tools">
-    <button class="ep-filter-btn" type="button" id="toggle-filters" aria-label="Filtreleri göster veya gizle" aria-expanded="true">{{ icon('filter') }}</button>
-    <button class="ep-search-btn" type="button" id="focus-search" aria-label="Arama alanına git">{{ icon('search') }}</button>
-    <button type="button" id="auto-refresh" aria-pressed="false">{{ icon('refresh') }} Auto-Refresh</button>
-    <a class="ep-add" href="{{ url_for('series.library_add') }}">+ Add Episode</a>
+    <button class="ep-filter-btn" type="button" id="toggle-filters" aria-label="Filtreleri göster veya gizle" aria-expanded="true">{{ icon('filter') }} Filtreler</button>
+    <button class="ep-search-btn" type="button" id="focus-search" aria-label="Arama alanına git">{{ icon('search') }} Ara</button>
+    <button type="button" id="auto-refresh" aria-pressed="false">{{ icon('refresh') }} Otomatik yenile</button>
+    <a class="ep-add" href="{{ url_for('series.library_add') }}"><span aria-hidden="true">＋</span> Bölüm ekle</a>
   </div>
 </header>
 <section class="card">
@@ -110,11 +127,11 @@
         <td><div class="ep-actions">
           <button type="button" class="ep-action" data-info="episode-info-{{ ep.id }}" title="Bölüm bilgileri" aria-label="Bölüm bilgileri">{{ icon('file') }}</button>
           <form method="post" action="{{ url_for('series.library_refresh_episode', episode_id=ep.id) }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="ep-action" title="Akış bilgisini yenile" aria-label="Akış bilgisini yenile">{{ icon('refresh') }}</button>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="ep-action ep-refresh" title="Akış bilgisini yenile" aria-label="Akış bilgisini yenile">{{ icon('refresh') }}</button>
           </form>
-          <a class="ep-action" href="{{ url_for('series.library_edit_episode', episode_id=ep.id) }}" title="Düzenle" aria-label="Düzenle">{{ icon('edit') }}</a>
+          <a class="ep-action ep-edit" href="{{ url_for('series.library_edit_episode', episode_id=ep.id) }}" title="Düzenle" aria-label="Düzenle">{{ icon('edit') }}</a>
           <form method="post" action="{{ url_for('series.library_delete_episode', episode_id=ep.id) }}" onsubmit="return confirm('Bu bölüm ve sunucudaki bağlı video dosyası kalıcı olarak silinsin mi?')">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="ep-action" title="Sunucudan sil" aria-label="Sunucudan sil">{{ icon('delete') }}</button>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="ep-action ep-delete" title="Sunucudan sil" aria-label="Sunucudan sil">{{ icon('delete') }}</button>
           </form>
           <dialog id="episode-info-{{ ep.id }}" class="ep-info-dialog">
             <h2>{{ ep.series_name }} · {{ ep.name }}</h2>
