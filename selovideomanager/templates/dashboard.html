@@ -6,6 +6,22 @@
   <div class="dashboard-health"><span class="status-dot"></span>Sistem çalışıyor <span class="dashboard-version">v{{ version }}</span></div>
 </header>
 
+<section class="card" style="margin-bottom:1rem">
+  <div class="dashboard-section-heading">
+    <div><h2>Bugünkü diziler</h2><p>{{ today_series_day }} · {{ today_series_count }} dizi · Türkiye saati</p></div>
+    <a class="dashboard-small-link" href="{{ url_for('series.schedule') }}">Yayın listesini aç <span aria-hidden="true">→</span></a>
+  </div>
+  {% if today_series %}
+  <ul style="padding-left:1.3rem; margin:.6rem 0">
+    {% for entry in today_series %}
+    <li><a href="{{ url_for('series.detail', series_id=entry.id) }}">{{ entry.name }}</a> · {{ entry.broadcast_channel }}</li>
+    {% endfor %}
+  </ul>
+  {% if today_series_count > 8 %}<a href="{{ url_for('series.schedule') }}">Tüm {{ today_series_count }} diziyi göster</a>{% endif %}
+  {% else %}
+  <p class="muted">Bugün için yayın kaydı yok.</p>
+  {% endif %}
+</section>
 <section class="dashboard-kpis" aria-label="Genel özet">
   <article class="dashboard-kpi dashboard-kpi-movies">
     <span class="summary-label">Film kayıtları</span>
