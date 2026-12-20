@@ -6,4 +6,5 @@ paramiko
 websocket-client
 yt-dlp[default]
 gunicorn==25.2.0
-
+pyzipper
+rarfile

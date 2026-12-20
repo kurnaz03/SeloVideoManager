@@ -28,7 +28,7 @@ from .tmdb import TMDBError, tmdb_request
 bp = Blueprint("downloader", __name__, url_prefix="/downloader")
 ALLOWED_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}
 QUALITIES = {"best", "1080", "720", "480"}
-SOURCE_TYPES = {"youtube", "direct", "hls"}
+SOURCE_TYPES = {"youtube", "direct", "hls", "ddownload", "archive"}
 TARGET_TYPES = {"movie", "series"}
 _worker_thread = None
 _worker_lock = threading.Lock()
@@ -560,7 +560,13 @@ def _run_job(app, row):
             and ".part" not in candidate.name
             and not candidate.name.endswith(".ytdl")
         ]
-        if len(existing_files) == 1:
+        outputs = None
+        if row["source_type"] in {"ddownload", "archive"}:
+            from . import download_archive
+            with app.app_context():
+                outputs = download_archive.run(app, row, target_dir)
+            destination = outputs[0][0]
+        elif len(existing_files) == 1:
             # A prior download may have completed before catalog registration failed.
             destination = existing_files[0]
         elif row["source_type"] == "hls":
@@ -647,8 +653,20 @@ def _run_job(app, row):
                 raise RuntimeError("YouTube videosu indirilemedi. Hata raporunu inceleyin.")
             destination = Path(result_path)
 
-        _register_media_file(app, row, destination)
-        _register_series_episode(app, row, destination)
+        if outputs:
+            for path, number in outputs:
+                item = dict(row)
+                if number is not None:
+                    item["episode_number"] = number
+                    item["episode_name"] = ""
+                _register_media_file(app, item, path)
+                _register_series_episode(app, item, path)
+            from . import download_archive
+            with app.app_context():
+                download_archive.cleanup(job_id)
+        else:
+            _register_media_file(app, row, destination)
+            _register_series_episode(app, row, destination)
         _update(
             app, job_id, status="completed", progress=100, file_path=str(destination),
             error="", process_pid=None, worker_active=0, speed="", eta_seconds=0,
@@ -701,7 +719,7 @@ def _run_job(app, row):
 
 def _choose_worker_server(db, source_type):
     # Saved YouTube cookies remain on the main server; remote agents never receive them.
-    if source_type == "hls":
+    if source_type in {"hls", "ddownload", "archive"}:
         return None
     if source_type == "youtube":
         try:
@@ -855,8 +873,14 @@ def page():
     series_categories = db.execute(
         "SELECT id, name FROM series_category ORDER BY name COLLATE NOCASE"
     ).fetchall()
+    from . import ddownload
+    try:
+        dd_connected = bool(ddownload.get_secret("ddownload_api_key"))
+    except ValueError:
+        dd_connected = False
     return render_template(
         "downloader.html",
+        dd_connected=dd_connected,
         movie_categories=movie_categories,
         series_categories=series_categories,
     )
@@ -944,8 +968,23 @@ def create_job():
     raw_url = data.get("url", "")
     url = raw_url.strip() if isinstance(raw_url, str) else ""
     source_type = data.get("source_type", "youtube")
+    if not isinstance(source_type, str):
+        return jsonify(error="İndirme kaynağı geçersiz."), 400
     target_type = data.get("target_type", "movie")
     quality = data.get("quality", "best")
+    from . import ddownload
+    try:
+        dd_code = ddownload.identify(url) if source_type in {"direct", "ddownload"} else None
+        url_suffix = Path(urlsplit(url).path).suffix.lower() if source_type == "direct" else ""
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    if source_type == "direct" and dd_code:
+        source_type = "ddownload"
+    elif source_type == "direct" and url_suffix in {".zip", ".rar"}:
+        source_type = "archive"
+    password = data.get("archive_password", "")
+    if not isinstance(password, str) or len(password) > 256 or any(ord(c) in (0, 10, 13) for c in password):
+        return jsonify(error="Arşiv şifresi geçersiz."), 400
     try:
         category_id = int(data.get("category_id"))
     except (TypeError, ValueError):
@@ -960,8 +999,12 @@ def create_job():
         return jsonify(error="Video kalite seçimini kontrol edin."), 400
     if source_type == "youtube" and not _valid_youtube_url(url):
         return jsonify(error="Geçerli bir YouTube video bağlantısı girin."), 400
-    if source_type == "direct" and not _valid_direct_url(url):
+    if source_type in {"direct", "archive"} and not _valid_direct_url(url):
         return jsonify(error="Geçerli bir HTTP veya HTTPS doğrudan video bağlantısı girin."), 400
+    if source_type == "ddownload" and not dd_code:
+        return jsonify(error="Ddownload dosya paylaşım bağlantısını girin."), 400
+    if source_type == "archive" and Path(urlsplit(url).path).suffix.lower() not in {".zip", ".rar"}:
+        return jsonify(error="RAR veya ZIP bağlantısı girin."), 400
 
     audio_url = data.get("audio_url", "")
     audio_url = audio_url.strip() if isinstance(audio_url, str) else ""
@@ -1049,8 +1092,53 @@ def create_job():
          movie_poster_path, movie_release_year, "pending_confirmation", worker_server_id, audio_url),
     )
     db.commit()
+    if password and source_type in {"ddownload", "archive"}:
+        ddownload.save_secret(f"archive_password_{cursor.lastrowid}", password)
     ensure_worker(current_app._get_current_object())
     return jsonify(ok=True, id=cursor.lastrowid), 202
+
+
+@bp.route("/ddownload-account", methods=["POST"])
+@login_required
+def ddownload_account():
+    from . import ddownload
+    data = request.get_json(silent=True) or {}
+    action = data.get("action")
+    try:
+        if action == "connect":
+            key = data.get("key", "")
+            if not isinstance(key, str):
+                raise ValueError("API anahtarı geçersiz.")
+            expiry = ddownload.check_key(key.strip())
+            ddownload.save_secret("ddownload_api_key", key.strip())
+        elif action == "test":
+            expiry = ddownload.check_key(ddownload.get_secret("ddownload_api_key"))
+        elif action == "disconnect":
+            ddownload.save_secret("ddownload_api_key", "")
+            db = get_db()
+            db.execute("DELETE FROM app_setting WHERE key GLOB 'ddownload_import_*'")
+            db.commit()
+            return jsonify(ok=True, connected=False)
+        else:
+            return jsonify(error="Geçersiz işlem."), 400
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    return jsonify(ok=True, connected=True, expires=expiry)
+
+
+@bp.post("/jobs/<int:job_id>/archive-password")
+@login_required
+def archive_password(job_id):
+    from . import ddownload
+    row = get_db().execute("SELECT status, source_type FROM download_job WHERE id = ?", (job_id,)).fetchone()
+    if not row or row["source_type"] not in {"ddownload", "archive"} or row["status"] not in {"failed", "pending_confirmation", "cancelled"}:
+        return jsonify(error="Bu kayıt için arşiv şifresi değiştirilemez."), 409
+    data = request.get_json(silent=True) or {}
+    value = data.get("password", "")
+    if not isinstance(value, str) or len(value) > 256 or any(ord(c) in (0, 10, 13) for c in value):
+        return jsonify(error="Arşiv şifresi geçersiz."), 400
+    ddownload.save_secret(f"archive_password_{job_id}", value)
+    return jsonify(ok=True)
 
 
 @bp.post("/jobs/<int:job_id>/action")
@@ -1143,6 +1231,9 @@ def job_action(job_id):
             return jsonify(error="Önce indirmeyi durdurun veya iptal edin."), 409
         db.execute("DELETE FROM download_job WHERE id = ?", (job_id,))
         db.commit()
+        if job["source_type"] in {"ddownload", "archive"}:
+            from . import download_archive
+            download_archive.cleanup(job_id)
         return jsonify(ok=True)
 
     return jsonify(error="Geçersiz kuyruk işlemi."), 400
@@ -1204,5 +1295,6 @@ def jobs():
         } for row in rows],
         active_job=active["id"] if active else None,
     )
+
 
 

@@ -72,12 +72,25 @@
 <div class="download-layout">
   <section class="card download-form-card">
     <div class="section-heading"><div><h2>İndirme bilgileri</h2><p class="muted">Eklenen indirmeler onayını bekler; onayladığın iş sıraya alınır.</p></div></div>
+    <details class="download-account">
+      <summary>Ddownload Premium hesabı · {{ 'Bağlantı kayıtlı' if dd_connected else 'Bağlı değil' }}</summary>
+      <p class="muted">API anahtarı şifreli saklanır. Gerekirse dosya Ddownload hesabındaki indirme klasörüne hazırlanır ve hesabın trafiğini kullanır.</p>
+      <label for="ddownload-key">API anahtarı</label>
+      <input id="ddownload-key" type="password" autocomplete="off" placeholder="Ddownload API anahtarı">
+      <div>
+        <button type="button" data-dd-action="connect">Bağla</button>
+        <button type="button" data-dd-action="test">Bağlantıyı test et</button>
+        <button type="button" data-dd-action="disconnect">Bağlantıyı kaldır</button>
+      </div>
+      <p data-dd-status role="status" aria-live="polite"></p>
+    </details>
     <form data-download-form data-csrf="{{ csrf_token() }}" class="download-form">
       <label for="download-source">İndirme kaynağı</label>
       <select id="download-source" name="source_type" data-download-source>
         <option value="youtube">YouTube</option>
         <option value="direct">Doğrudan indirme bağlantısı</option>
         <option value="hls">HLS (m3u8) / ayrı ses ve video</option>
+        <option value="ddownload">Ddownload Premium</option>
       </select>
 
       <label for="download-url">Video bağlantısı</label>
@@ -89,6 +102,12 @@
         <input id="download-audio-url" name="audio_url" type="url" maxlength="4096" placeholder="https://.../audio.m3u8">
         <p class="muted">Video bağlantısına m3u8 adresini girin. Ayrı ses varsa aşağıya ekleyin.</p>
       </div>
+      <details data-archive-options hidden>
+        <summary>RAR / ZIP seçenekleri</summary>
+        <label for="archive-password">Arşiv şifresi (isteğe bağlı)</label>
+        <input id="archive-password" name="archive_password" type="password" maxlength="256" autocomplete="new-password">
+        <p class="muted">Tek parça arşivler otomatik açılır. Filmde part1/part2 video parçaları birleştirilir, dizide S01E02 veya E02 adlı bölümler kullanılır. Parçalı ve iç içe arşivler desteklenmez.</p>
+      </details>
       <div data-quality-field>
         <label for="download-quality">Video kalitesi</label>
         <select id="download-quality" name="quality">
@@ -174,6 +193,14 @@
     </div>
   </section>
 </div>
+<dialog data-archive-password-dialog>
+  <form data-archive-password-form>
+    <h3>Arşiv şifresini değiştir</h3>
+    <label>Yeni şifre <input type="password" name="password" maxlength="256" autocomplete="new-password"></label>
+    <button type="submit">Kaydet</button>
+    <button type="button" data-archive-password-close>Vazgeç</button>
+  </form>
+</dialog>
 <dialog class="download-report-dialog" data-download-report-dialog>
   <div class="section-heading"><h2>İndirme hata raporu</h2><button type="button" class="button button-light" data-report-close>Kapat</button></div>
   <p data-report-error class="error"></p>
@@ -181,4 +208,5 @@
 </dialog>
 <script src="{{ url_for('static', filename='js/downloader.js', v='1.9.77') }}" defer></script>
 {% endblock %}
+
 

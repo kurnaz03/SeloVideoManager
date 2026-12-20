@@ -37,6 +37,8 @@
   function updateFormOptions() {
     const source = sourceSelect.value;
     document.querySelector("[data-hls-audio]").hidden = source !== "hls";
+    document.querySelector("[data-archive-options]").hidden = !["direct", "ddownload"].includes(source);
+    form.elements.archive_password.disabled = !["direct", "ddownload"].includes(source);
     const target = targetSelect.value;
     const seriesTarget = target === "series";
     qualityField.hidden = source !== "youtube";
@@ -243,6 +245,9 @@
       actions.push('<small>İptal ediliyor…</small>');
     } else if (job.status === "failed" || job.status === "cancelled") {
       actions.push('<button type="button" class="button button-light" data-job-report="' + job.id + '">Hata raporu</button>');
+      if (["ddownload", "archive"].includes(job.source_type)) {
+        actions.push('<button type="button" class="button button-light" data-archive-password="' + job.id + '">Arşiv şifresi</button>');
+      }
       actions.push(actionButton("start", "Yeniden dene", job.id, "button-primary"));
       actions.push(actionButton("delete", "Sil", job.id));
     } else if (job.status === "completed") {
@@ -282,7 +287,8 @@
         return;
       }
       body.innerHTML = data.jobs.map(job => {
-        const source = job.source_type === "hls" ? "HLS" : job.source_type === "direct" ? "Doğrudan indirme" : "YouTube";
+        const source = job.source_type === "hls" ? "HLS" : job.source_type === "ddownload" ? "Ddownload Premium"
+          : job.source_type === "archive" ? "RAR / ZIP" : job.source_type === "direct" ? "Doğrudan indirme" : "YouTube";
         const hierarchy = job.target_type === "series"
           ? [job.category_name, job.series_name, job.season_name,
              job.episode_name ? "Bölüm " + (job.episode_number || "") + " · " + job.episode_name : ""]
@@ -383,6 +389,7 @@
       url: form.elements.url.value.trim(),
       source_type: sourceSelect.value,
       audio_url: form.elements.audio_url.value.trim(),
+      archive_password: form.elements.archive_password.value,
       target_type: targetSelect.value,
       category_id: categorySelect.value,
       quality: qualitySelect.value
@@ -413,6 +420,7 @@
       message.className = "notice success";
       message.textContent = "İndirme onayını bekliyor. Başlatmak için kuyruktaki “Onayla ve başlat” düğmesine bas.";
       form.elements.url.value = "";
+      form.elements.archive_password.value = "";
       refresh();
     } catch (error) {
       message.className = "notice error";
@@ -420,6 +428,13 @@
     }
   });
   body.addEventListener("click", async event => {
+    const passwordButton = event.target.closest("[data-archive-password]");
+    if (passwordButton) {
+      passwordJob = passwordButton.dataset.archivePassword;
+      passwordForm.reset();
+      passwordDialog.showModal();
+      return;
+    }
     const reportButton = event.target.closest("[data-job-report]");
     if (reportButton) {
       const id = reportButton.dataset.jobReport;
@@ -476,6 +491,43 @@
       button.disabled = false;
     }
   });
+  let passwordJob = null;
+  const passwordDialog = document.querySelector("[data-archive-password-dialog]");
+  const passwordForm = document.querySelector("[data-archive-password-form]");
+  document.querySelector("[data-archive-password-close]").addEventListener("click", () => passwordDialog.close());
+  passwordForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    try {
+      const response = await fetch("/downloader/jobs/" + encodeURIComponent(passwordJob) + "/archive-password", {
+        method: "POST", headers: {"Content-Type": "application/json", "X-CSRFToken": csrf},
+        body: JSON.stringify({password: passwordForm.elements.password.value})
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error);
+      passwordForm.reset();
+      passwordDialog.close();
+      showMessage("Arşiv şifresi kaydedildi.");
+    } catch (error) { showMessage(error.message || "Şifre kaydedilemedi.", true); }
+  });
+  document.querySelectorAll("[data-dd-action]").forEach(button => button.addEventListener("click", async () => {
+    const status = document.querySelector("[data-dd-status]");
+    const key = document.querySelector("#ddownload-key");
+    const action = button.dataset.ddAction;
+    button.disabled = true;
+    try {
+      const response = await fetch("/downloader/ddownload-account", {
+        method: "POST", headers: {"Content-Type": "application/json", "X-CSRFToken": csrf},
+        body: JSON.stringify({action, key: action === "connect" ? key.value : ""})
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Bağlantı başarısız.");
+      key.value = "";
+      status.textContent = data.connected ? "Premium hesap doğrulandı. " + (data.expires || "") : "Bağlantı kaldırıldı.";
+      document.querySelector(".download-account summary").textContent = "Ddownload Premium hesabı · " +
+        (data.connected ? "Bağlantı kayıtlı" : "Bağlı değil");
+    } catch (error) { status.textContent = error.message || "Bağlantı başarısız."; }
+    finally { button.disabled = false; }
+  }));
   document.querySelector("[data-report-close]").addEventListener("click", () => {
     document.querySelector("[data-download-report-dialog]").close();
   });
@@ -484,4 +536,5 @@
   refresh();
   setInterval(refresh, 3000);
 })();
+
 

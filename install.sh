@@ -27,7 +27,7 @@ export DEBIAN_FRONTEND=noninteractive
 
 log "Debian ${VERSION_ID} sistem paketleri kuruluyor"
 apt-get update
-apt-get install -y ca-certificates curl ffmpeg git iproute2 nginx openssl python3 python3-dev python3-pip python3-venv rsync sqlite3 unzip
+apt-get install -y ca-certificates curl ffmpeg git iproute2 nginx openssl python3 python3-dev python3-pip python3-venv rsync sqlite3 unar unzip
 
 if ss -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "(^|:)${NGINX_PORT}$"; then
   fail "TCP ${NGINX_PORT} portu zaten kullanımda. NGINX_PORT ile başka bir port seçin."
