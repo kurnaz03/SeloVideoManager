@@ -973,6 +973,15 @@ def create_job():
     target_type = data.get("target_type", "movie")
     quality = data.get("quality", "best")
     from . import ddownload
+    dlc_parts = None
+    if data.get("dlc_selection"):
+        from . import download_dlc
+        try:
+            dlc_parts = download_dlc.selection(data["dlc_selection"])
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
+        url = dlc_parts[0]["url"]
+        source_type = "ddownload"
     try:
         dd_code = ddownload.identify(url) if source_type in {"direct", "ddownload"} else None
         url_suffix = Path(urlsplit(url).path).suffix.lower() if source_type == "direct" else ""
@@ -1092,10 +1101,39 @@ def create_job():
          movie_poster_path, movie_release_year, "pending_confirmation", worker_server_id, audio_url),
     )
     db.commit()
+    if dlc_parts:
+        from . import download_dlc
+        download_dlc.save_parts(cursor.lastrowid, dlc_parts)
     if password and source_type in {"ddownload", "archive"}:
         ddownload.save_secret(f"archive_password_{cursor.lastrowid}", password)
     ensure_worker(current_app._get_current_object())
     return jsonify(ok=True, id=cursor.lastrowid), 202
+
+
+@bp.post("/dlc-preview")
+@login_required
+def dlc_preview():
+    from . import download_dlc
+    upload = request.files.get("dlc_file")
+    container_url = (request.form.get("container_url") or "").strip()
+    has_file = bool(upload and upload.filename)
+    if request.form.get("dlc_consent") != "1":
+        return jsonify(error="Bağlantıların ilgili servislere gönderilmesi için onay gerekli."), 400
+    if has_file == bool(container_url):
+        return jsonify(error="Bir .dlc dosyası veya Hide.cx bağlantısı girin."), 400
+    if has_file and not upload.filename.lower().endswith(".dlc"):
+        return jsonify(error="Bir .dlc dosyası seçin."), 400
+    try:
+        groups = (download_dlc.resolve(upload.read(download_dlc.MAX_BYTES + 1)) if has_file
+                  else download_dlc.public_container(container_url))
+        signer = download_dlc.signer()
+        return jsonify(groups=[{
+            "title": group["title"], "url": group["parts"][0]["url"],
+            "count": len(group["parts"]), "error": group.get("error", ""),
+            "selection": signer.dumps(group["parts"]) if not group.get("error") else "",
+        } for group in groups])
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
 
 
 @bp.route("/ddownload-account", methods=["POST"])

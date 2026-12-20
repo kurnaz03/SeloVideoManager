@@ -25,6 +25,48 @@
   let movieSearchTimer = null;
   let movieSearchSequence = 0;
   const csrf = form.dataset.csrf || "";
+  let dlcSelection = "";
+  const dlcForm = document.querySelector("[data-dlc-form]");
+  const dlcResults = document.querySelector("[data-dlc-results]");
+  const dlcGroup = document.querySelector("#dlc-group");
+  const dlcStatus = document.querySelector("[data-dlc-status]");
+  let dlcGroups = [];
+  dlcForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    dlcResults.hidden = true;
+    dlcStatus.textContent = "DLC bağlantıları okunuyor…";
+    try {
+      const response = await fetch("/downloader/dlc-preview", {
+        method: "POST", headers: {"X-CSRFToken": csrf}, body: new FormData(dlcForm)
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "DLC okunamadı.");
+      dlcGroups = data.groups;
+      dlcGroup.replaceChildren();
+      dlcGroups.forEach((group, index) => {
+        const option = new Option(group.title + (group.count > 1 ? " · " + group.count + " parça" : "") +
+          (group.error ? " · Eksik parça" : ""), String(index));
+        option.disabled = !!group.error;
+        dlcGroup.add(option);
+      });
+      const valid = dlcGroups.findIndex(group => !group.error);
+      if (valid < 0) throw new Error("İndirilebilir tam bir dosya grubu bulunamadı.");
+      dlcGroup.value = String(valid);
+      dlcResults.hidden = false;
+      dlcStatus.textContent = dlcGroups.length + " dosya grubu bulundu.";
+    } catch (error) { dlcStatus.textContent = error.message || "DLC okunamadı."; }
+  });
+  document.querySelector("[data-dlc-use]").addEventListener("click", () => {
+    const group = dlcGroups[Number(dlcGroup.value)];
+    if (!group || !group.selection || group.error) return;
+    sourceSelect.value = "ddownload";
+    form.elements.url.value = group.url;
+    dlcSelection = group.selection;
+    updateFormOptions();
+    dlcStatus.textContent = "Seçim aktarıldı. Hedefi seçip kuyruğa ekleyin.";
+    targetSelect.focus();
+  });
+  form.elements.url.addEventListener("input", () => { dlcSelection = ""; });
   const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[char]);
@@ -342,6 +384,7 @@
     }
   }
   sourceSelect.addEventListener("change", () => {
+    dlcSelection = "";
     const url = form.elements.url;
     url.placeholder = sourceSelect.value === "youtube"
       ? "https://www.youtube.com/watch?v=..."
@@ -390,6 +433,7 @@
       source_type: sourceSelect.value,
       audio_url: form.elements.audio_url.value.trim(),
       archive_password: form.elements.archive_password.value,
+      dlc_selection: dlcSelection,
       target_type: targetSelect.value,
       category_id: categorySelect.value,
       quality: qualitySelect.value
@@ -420,6 +464,7 @@
       message.className = "notice success";
       message.textContent = "İndirme onayını bekliyor. Başlatmak için kuyruktaki “Onayla ve başlat” düğmesine bas.";
       form.elements.url.value = "";
+      dlcSelection = "";
       form.elements.archive_password.value = "";
       refresh();
     } catch (error) {

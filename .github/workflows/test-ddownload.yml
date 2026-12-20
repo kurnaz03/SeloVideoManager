@@ -23,5 +23,6 @@ jobs:
           python -m unittest discover -s tests -p 'test_ddownload.py' -v
           python -m unittest discover -s tests -p 'test_download_archive.py' -v
           python -m unittest discover -s tests -p 'test_archive_import.py' -v
+          python -m unittest discover -s tests -p 'test_download_dlc.py' -v
           python -m compileall -q selovideomanager
           node --check selovideomanager/static/js/downloader.js

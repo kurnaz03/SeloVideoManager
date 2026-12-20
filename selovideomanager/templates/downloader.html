@@ -84,6 +84,25 @@
       </div>
       <p data-dd-status role="status" aria-live="polite"></p>
     </details>
+    <details class="download-account">
+      <summary>Hide.cx / DLC bağlantı paketi</summary>
+      <form data-dlc-form enctype="multipart/form-data">
+        <label for="container-url">Hide.cx bağlantısı</label>
+        <input id="container-url" type="url" name="container_url" placeholder="https://hide.cx/container/…">
+        <p class="muted">Veya DLC dosyası seçin.</p>
+        <label for="dlc-file">DLC dosyası (en fazla 2 MB)</label>
+        <input id="dlc-file" type="file" name="dlc_file" accept=".dlc">
+        <label><input type="checkbox" name="dlc_consent" value="1" required> Hide.cx bağlantısının Hide.cx’e ve dosya kodları veya DLC içeriğinin Ddownload’a gönderilmesini onaylıyorum.</label>
+        <button type="submit">Bağlantıları göster</button>
+      </form>
+      <p class="muted">Ddownload Premium hesabı bağlı olmalı. Açık bağlantılar okunur. Doğrulama gerektiren sayfalarda varsa DLC dosyasını kullanın. RAR parçaları tek grup olarak indirilir.</p>
+      <p data-dlc-status role="status" aria-live="polite"></p>
+      <div data-dlc-results hidden>
+        <label for="dlc-group">İndirilecek dosya veya RAR grubu</label>
+        <select id="dlc-group"></select>
+        <button type="button" data-dlc-use>İndirme formuna aktar</button>
+      </div>
+    </details>
     <form data-download-form data-csrf="{{ csrf_token() }}" class="download-form">
       <label for="download-source">İndirme kaynağı</label>
       <select id="download-source" name="source_type" data-download-source>
@@ -106,7 +125,7 @@
         <summary>RAR / ZIP seçenekleri</summary>
         <label for="archive-password">Arşiv şifresi (isteğe bağlı)</label>
         <input id="archive-password" name="archive_password" type="password" maxlength="256" autocomplete="new-password">
-        <p class="muted">Tek parça arşivler otomatik açılır. Filmde part1/part2 video parçaları birleştirilir, dizide S01E02 veya E02 adlı bölümler kullanılır. Parçalı ve iç içe arşivler desteklenmez.</p>
+        <p class="muted">RAR/ZIP otomatik açılır. DLC içindeki part1/part2 RAR parçaları birlikte indirilir. Filmde video parçaları birleştirilir, dizide S01E02 veya E02 adlı bölümler kullanılır. İç içe arşivler desteklenmez.</p>
       </details>
       <div data-quality-field>
         <label for="download-quality">Video kalitesi</label>

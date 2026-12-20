@@ -31,6 +31,7 @@ def cleanup(job_id):
     path = workspace(job_id)
     shutil.rmtree(path, ignore_errors=True)
     ddownload.save_secret(f"archive_password_{int(job_id)}", "")
+    ddownload.save_secret(f"download_parts_{int(job_id)}", "")
 
 
 def member_path(name):
@@ -50,7 +51,10 @@ def open_archive(path, password):
         raise ValueError("RAR desteği için Python bağımlılıklarını güncelleyin.") from None
     if not any(shutil.which(x) for x in ("unrar", "unar", "7zz", "7z")):
         raise ValueError("RAR açmak için ana sunucuda unar veya unrar kurulu olmalı.")
-    return rarfile.RarFile(path)
+    archive = rarfile.RarFile(path)
+    if password:
+        archive.setpassword(password)
+    return archive
 
 
 def videos(archive, compressed_size):
@@ -158,7 +162,10 @@ def import_archive(app, row, source, target_dir):
     try:
         try:
             with open_archive(source, password) as archive:
-                entries = videos(archive, source.stat().st_size)
+                compressed_size = source.stat().st_size
+                if source.name == "source.part0001.rar":
+                    compressed_size = sum(p.stat().st_size for p in source.parent.glob("source.part[0-9][0-9][0-9][0-9].rar"))
+                entries = videos(archive, compressed_size)
                 season = None
                 if row["target_type"] == "series":
                     with app.app_context():
@@ -243,27 +250,30 @@ def import_archive(app, row, source, target_dir):
         shutil.rmtree(staged, ignore_errors=True)
 
 
-def download_source(app, row, url, name, expected):
+def download_source(app, row, url, name, expected, part_index=None, part_count=1, completed=0, part_identity=None):
     from .downloader import _wait_job_control, _update, _format_rate
     from . import download_transport
     private = row["source_type"] == "ddownload"
     download_transport.validate(url, https_only=private)
     root = workspace(row["id"])
     suffix = Path(name).suffix.lower()
-    if re.search(r"(?i)\.(?:part\d+\.rar|r\d\d|zip\.\d+)$", name):
+    if not part_index and re.search(r"(?i)\.(?:part\d+\.rar|r\d\d|zip\.\d+)$", name):
         raise ValueError("Parçalı arşiv desteklenmiyor. Tek parça RAR/ZIP kullanın.")
     from .movies import VIDEO_EXTENSIONS
     if suffix not in ARCHIVES | set(VIDEO_EXTENSIONS):
         raise ValueError("Ddownload dosyası video veya RAR/ZIP değil.")
-    destination = root / ("source" + suffix)
+    if part_index and suffix != ".rar":
+        raise ValueError("Parçalı arşiv RAR olmalı.")
+    stem = f"source.part{part_index:04d}" if part_index else "source"
+    destination = root / (stem + suffix)
     # Retry a previously completed download for the same source.
-    marker = root / "source.sha256"
-    identity = hashlib.sha256(row["url"].encode()).hexdigest()
-    if destination.is_file() and marker.is_file() and marker.read_text() == identity:
+    marker = root / (stem + ".sha256")
+    identity = hashlib.sha256((part_identity if part_index else row["url"]).encode()).hexdigest()
+    if destination.is_file() and not destination.is_symlink() and marker.is_file() and marker.read_text() == identity:
         return destination
     if expected and (expected > MAX_FILE or shutil.disk_usage(root).free < expected + 64 * 1024**2):
         raise ValueError("Arşiv boyutu veya boş disk alanı yetersiz.")
-    part = root / "source.part"
+    part = root / (stem + ".partial")
     count, started, last = 0, time.monotonic(), 0
     try:
         opener = download_transport.opener(https_only=private)
@@ -277,13 +287,14 @@ def download_source(app, row, url, name, expected):
                 if not chunk:
                     break
                 count += len(chunk)
-                if count > MAX_FILE or shutil.disk_usage(root).free < len(chunk) + 64 * 1024**2:
+                if count > MAX_FILE or completed + count > MAX_TOTAL or shutil.disk_usage(root).free < len(chunk) + 64 * 1024**2:
                     raise ValueError("Arşiv boyutu veya boş disk sınırını aşıyor.")
                 dst.write(chunk)
                 now = time.monotonic()
                 if now - last >= 1:
-                    _update(app, row["id"], progress=min(85, count * 85 / total) if total else 0,
-                            downloaded_bytes=count, speed=_format_rate(count / max(.01, now - started)))
+                    progress = 85 * ((part_index - 1 if part_index else 0) + (count / total if total else 0)) / part_count
+                    _update(app, row["id"], progress=min(85, progress),
+                            downloaded_bytes=completed + count, speed=_format_rate(count / max(.01, now - started)))
                     last = now
             if not count or (total and count != total):
                 raise ValueError("Arşiv indirmesi eksik.")
@@ -303,6 +314,35 @@ def download_source(app, row, url, name, expected):
 def run(app, row, target_dir):
     from .downloader import _safe_component, _unique_path
     with app.app_context():
+        from .download_dlc import load_parts, groups
+        parts = load_parts(row["id"])
+        if parts:
+            grouped = groups(parts)
+            if (len(grouped) != 1 or grouped[0].get("error") or len(parts) < 2
+                    or grouped[0]["parts"] != parts or parts[0]["url"] != row["url"]):
+                raise ValueError("Arşiv parça listesi geçersiz. DLC dosyasını yeniden seçin.")
+            from html import unescape
+            from urllib.parse import unquote
+            completed = 0
+            for index, part in enumerate(parts, 1):
+                root = workspace(row["id"])
+                cached = root / f"source.part{index:04d}.rar"
+                marker = root / f"source.part{index:04d}.sha256"
+                identity = hashlib.sha256(part["url"].encode()).hexdigest()
+                if (cached.is_file() and not cached.is_symlink() and cached.stat().st_size
+                        and marker.is_file() and marker.read_text() == identity):
+                    completed += cached.stat().st_size
+                    if completed > MAX_TOTAL:
+                        raise ValueError("Arşiv toplam boyut sınırını aşıyor.")
+                    continue
+                url, name, expected = ddownload.resolve(part["url"])
+                if unescape(unquote(name)).casefold() != part["name"].casefold():
+                    raise ValueError("Arşiv parçasının adı değişti. DLC dosyasını yeniden seçin.")
+                local = download_source(app, row, url, name, expected, index, len(parts), completed, part["url"])
+                completed += local.stat().st_size
+                if completed > MAX_TOTAL:
+                    raise ValueError("Arşiv toplam boyut sınırını aşıyor.")
+            return import_archive(app, row, workspace(row["id"]) / "source.part0001.rar", target_dir)
         root = workspace(row["id"])
         marker = root / "source.sha256"
         identity = hashlib.sha256(row["url"].encode()).hexdigest()
