@@ -8,6 +8,7 @@ from flask import Blueprint, current_app, flash, jsonify, redirect, render_templ
 from flask_login import login_required
 
 from . import get_db
+from .air_schedule import WEEKDAYS, parse_schedule, save_schedule, schedule_rows, today_weekday
 from .movies import VIDEO_EXTENSIONS, _human_duration, _human_size, _media_root, _start_scan_if_due
 from .tmdb import TMDBError, get_tmdb_api_key, tmdb_request
 
@@ -141,6 +142,7 @@ def category(category_id):
         query=query,
         search_results=search_results,
         search_error=search_error,
+        weekdays=WEEKDAYS,
     )
 
 
@@ -191,6 +193,12 @@ def add_from_tmdb(category_id):
         return redirect(url_for("series.categories"))
 
     try:
+        channel, air_days = parse_schedule(request.form)
+    except ValueError as error:
+        flash(str(error), "error")
+        return redirect(url_for("series.category", category_id=category_id))
+
+    try:
         tmdb_id = int(request.form.get("tmdb_id", ""))
         if tmdb_id <= 0:
             raise ValueError
@@ -223,6 +231,7 @@ def add_from_tmdb(category_id):
             ),
         )
         series_id = cursor.lastrowid
+        save_schedule(db, series_id, channel, air_days)
         seasons = details.get("seasons") or []
         imported = 0
         for season in seasons:
@@ -672,5 +681,45 @@ def detail(series_id):
         series=show,
         seasons=seasons,
         categories=categories,
+        weekdays=WEEKDAYS,
+        air_days=[str(row[0]) for row in db.execute("SELECT weekday FROM series_air_day WHERE series_id = ?", (series_id,))],
         poster_url=_image_url(show["poster_path"], "w500"),
+    )
+
+
+@bp.post("/<int:series_id>/schedule")
+@login_required
+def update_schedule(series_id):
+    db = get_db()
+    if not db.execute("SELECT 1 FROM tv_series WHERE id = ?", (series_id,)).fetchone():
+        flash("Dizi bulunamadı.", "error")
+        return redirect(url_for("series.categories"))
+    try:
+        channel, days = parse_schedule(request.form)
+    except ValueError as error:
+        flash(str(error), "error")
+    else:
+        save_schedule(db, series_id, channel, days)
+        db.commit()
+        flash("Yayın bilgileri kaydedildi.", "success")
+    return redirect(url_for("series.detail", series_id=series_id))
+
+
+@bp.get("/schedule")
+@login_required
+def schedule():
+    today = today_weekday()
+    selected = request.args.get("day", str(today))
+    if selected == "all":
+        day = None
+    else:
+        try:
+            day = int(selected)
+            if day not in range(7):
+                raise ValueError
+        except ValueError:
+            day = today
+    return render_template(
+        "series_schedule.html", weekdays=WEEKDAYS, today=today, selected=day,
+        entries=schedule_rows(get_db(), day),
     )
