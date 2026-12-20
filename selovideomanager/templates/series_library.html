@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Diziler · SeloVideoManager{% endblock %}
+{% block head_extra %}
+<style>
+  .series-library-wrap { overflow-x: auto; }
+  .series-library-table { width: 100%; border-collapse: collapse; text-align: left; }
+  .series-library-table th, .series-library-table td { padding: .65rem; border-bottom: 1px solid var(--border, #d9e1ea); vertical-align: middle; white-space: nowrap; }
+  .series-library-table th { color: var(--muted, #64748b); font-size: .8rem; }
+  .library-cover { width: 46px; height: 69px; border-radius: 6px; object-fit: cover; display: block; background: #dce5eb; }
+  .library-actions, .library-search, .library-pages { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+  .library-actions form { margin: 0; }
+  .library-stream-info { white-space: normal; min-width: 180px; max-width: 320px; }
+  .library-stream-info summary { cursor: pointer; }
+  .library-stream-info li { margin: .4rem 0; }
+</style>
+{% endblock %}
+{% block content %}
+<header class="page-intro">
+  <div><h1>Diziler</h1><p>Kayıtlı diziler, bölüm dosyaları ve aktif istemciler.</p></div>
+  <a class="action-link button-secondary" href="{{ url_for('series.categories') }}">Dizi kategorileri</a>
+</header>
+<section class="card">
+  <form class="library-search" method="get" action="{{ url_for('series.library') }}">
+    <label for="library-query">Dizi ara</label>
+    <input id="library-query" name="q" value="{{ query }}" placeholder="Dizi adı">
+    <button type="submit">Ara</button>
+  </form>
+  <p class="muted">{{ total }} dizi</p>
+  <div class="series-library-wrap">
+    <table class="series-library-table">
+      <thead><tr><th>ID</th><th>Cover</th><th>Name</th><th>Server</th><th>Clients</th><th>Status</th><th>Actions</th><th>Player</th><th>Added</th><th>Duration</th><th>Stream info</th></tr></thead>
+      <tbody>
+      {% for entry in entries %}
+      <tr>
+        <td>{{ entry.id }}</td>
+        <td>{% if entry.poster_path %}<img class="library-cover" src="https://image.tmdb.org/t/p/w185{{ entry.poster_path }}" alt="" loading="lazy">{% else %}<span class="library-cover"></span>{% endif %}</td>
+        <td><a href="{{ url_for('series.detail', series_id=entry.id) }}">{{ entry.name }}</a></td>
+        <td>{{ server_name }}</td>
+        <td>{{ entry.clients }}</td>
+        <td>{% if not entry.episodes %}Bölüm yok{% elif entry.ready_count == entry.episodes|length %}Hazır{% elif entry.ready_count %}Eksik dosya{% else %}Dosya yok{% endif %}</td>
+        <td><div class="library-actions">
+          <a class="action-link button-secondary" href="{{ url_for('series.detail', series_id=entry.id) }}">Düzenle</a>
+          <form method="post" action="{{ url_for('series.delete_series', series_id=entry.id) }}" onsubmit="return confirm('Dizi, sezon kayıtları ve sunucudaki bağlı bölüm dosyaları kalıcı olarak silinsin mi?')">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="return_to_library" value="1">
+            <button type="submit">Sil</button>
+          </form>
+        </div></td>
+        <td>{% if entry.ready_count %}<a class="action-link" href="{{ url_for('series.library_player', series_id=entry.id) }}">▶ Oynat</a>{% else %}—{% endif %}</td>
+        <td>{{ entry.created_at }}</td>
+        <td>{{ entry.duration_label }}</td>
+        <td>
+          <details class="library-stream-info">
+            <summary>{{ entry.episodes|length }} bölüm</summary>
+            <ul>
+              {% for ep in entry.episodes %}
+              <li>S{{ "%02d"|format(ep.season_number) }}E{{ "%02d"|format(ep.episode_number) }} · {{ ep.name }}<br>
+                {{ ep.width or '—' }} × {{ ep.height or '—' }} · {{ ep.video_codec or '—' }} / {{ ep.audio_codec or '—' }}
+                {% if ep.ready %}
+                <a href="{{ url_for('series.library_player', series_id=entry.id, episode=ep.id) }}">Oynat</a>
+                · <a href="{{ url_for('series.play_episode', episode_id=ep.id) }}">Yönetici akışı</a>
+                {% else %} · Dosya yok{% endif %}
+              </li>
+              {% else %}<li>Bölüm eklenmedi.</li>{% endfor %}
+            </ul>
+          </details>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="11">Dizi bulunamadı.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <nav class="library-pages" aria-label="Sayfalar">
+    {% if page > 1 %}<a href="{{ url_for('series.library', q=query, page=page-1) }}">← Önceki</a>{% endif %}
+    <span>Sayfa {{ page }}</span>
+    {% if page * 50 < total %}<a href="{{ url_for('series.library', q=query, page=page+1) }}">Sonraki →</a>{% endif %}
+  </nav>
+</section>
+{% endblock %}
