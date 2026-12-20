@@ -8,7 +8,7 @@
   .ep-tools { gap:.45rem; }
   .ep-tools button, .ep-tools a {
     display:inline-flex; align-items:center; justify-content:center; gap:.4rem;
-    min-height:36px; padding:.45rem .8rem; border:1px solid #d5e0e8; border-radius:8px;
+    min-height:36px; padding:.45rem .8rem; border:1px solid #cbd3da; border-radius:4px;
     background:var(--surface,#fff); color:#42566c; text-decoration:none; cursor:pointer;
     font-size:.8rem; font-weight:600; line-height:1.2; box-shadow:0 1px 2px #172b4d0c;
   }
@@ -35,17 +35,18 @@
   .ep-actions form { margin:0; display:inline-flex; }
   .ep-action {
     display:inline-grid; place-items:center; width:32px; height:32px; min-height:0;
-    padding:0; border:1px solid #d9e3eb; border-radius:8px; background:#f6f9fb;
+    padding:0; border:1px solid #cbd3da; border-radius:4px; background:#fff;
     color:#52697d; cursor:pointer; text-decoration:none; box-shadow:none;
   }
-  .ep-action.ep-refresh { color:#147d80; background:#eaf7f5; border-color:#bce2db; }
-  .ep-action.ep-edit { color:#3269b0; background:#edf4ff; border-color:#c8daf3; }
-  .ep-action.ep-delete { color:#b54450; background:#fff1f2; border-color:#f1cbd0; }
-  .ep-action:hover { filter:brightness(.95); border-color:currentColor; }
+  .ep-action.ep-refresh { color:#52697d; background:#fff; border-color:#cbd3da; }
+  .ep-action.ep-edit { color:#2868a8; background:#fff; border-color:#b7cde2; }
+  .ep-action.ep-delete { display:inline-flex; gap:4px; width:auto; padding:0 8px; color:#fff; background:#dc3545; border-color:#c82333; }
+  .ep-action:hover { background:#edf2f6; border-color:#9cabb8; }
+  .ep-action.ep-delete:hover { background:#c82333; border-color:#bd2130; color:#fff; }
   .ep-action:focus-visible, .ep-tools button:focus-visible, .ep-tools a:focus-visible, .ep-play:focus-visible {
     outline:2px solid #168b9d; outline-offset:2px;
   }
-  .ep-ready, .ep-missing, .ep-play { display:inline-grid; place-items:center; width:34px; height:30px; border-radius:7px; }
+  .ep-ready, .ep-missing, .ep-play { display:inline-grid; place-items:center; width:34px; height:30px; border-radius:4px; }
   .ep-ready { background:#e1f4ec; color:#147a58; }
   .ep-missing { background:#fff0f1; color:#b54450; }
   .ep-play { color:#148577; border:1px solid #9ed5ca; background:#f1faf7; text-decoration:none; }
@@ -67,7 +68,7 @@
 {% elif kind == 'file' %}<path d="M6 3h8l5 5v13H6zM14 3v6h5"/>
 {% elif kind == 'refresh' %}<path d="M20 8a8 8 0 1 0 1 8M20 3v6h-6"/>
 {% elif kind == 'edit' %}<path d="m4 20 4-1L20 7l-4-4L4 15zM13 6l4 4"/>
-{% elif kind == 'delete' %}<path d="m6 6 12 12M18 6 6 18"/>
+{% elif kind == 'delete' %}<path d="M4 7h16M9 7V4h6v3m3 0-1 14H7L6 7m4 4v6m4-6v6"/>
 {% elif kind == 'check' %}<path d="m5 12 4 4L19 6"/>
 {% endif %}
 </svg>
@@ -131,7 +132,7 @@
           </form>
           <a class="ep-action ep-edit" href="{{ url_for('series.library_edit_episode', episode_id=ep.id) }}" title="Düzenle" aria-label="Düzenle">{{ icon('edit') }}</a>
           <form method="post" action="{{ url_for('series.library_delete_episode', episode_id=ep.id) }}" onsubmit="return confirm('Bu bölüm ve sunucudaki bağlı video dosyası kalıcı olarak silinsin mi?')">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="ep-action ep-delete" title="Sunucudan sil" aria-label="Sunucudan sil">{{ icon('delete') }}</button>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="ep-action ep-delete" title="Sunucudan sil" aria-label="Sunucudan sil">{{ icon('delete') }} Sil</button>
           </form>
           <dialog id="episode-info-{{ ep.id }}" class="ep-info-dialog">
             <h2>{{ ep.series_name }} · {{ ep.name }}</h2>
