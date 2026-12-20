@@ -8,6 +8,7 @@ from flask import Blueprint, current_app, flash, jsonify, redirect, render_templ
 from flask_login import login_required
 
 from . import get_db
+from .series_library_storage import delete_series_media, library_entries, media_file
 from .air_schedule import WEEKDAYS, parse_schedule, save_schedule, schedule_rows, today_weekday
 from .movies import VIDEO_EXTENSIONS, _human_duration, _human_size, _media_root, _start_scan_if_due
 from .tmdb import TMDBError, get_tmdb_api_key, tmdb_request
@@ -639,19 +640,66 @@ def delete_series(series_id):
     show = db.execute(
         "SELECT id, name, category_id FROM tv_series WHERE id = ?", (series_id,)
     ).fetchone()
+    library_return = request.form.get("return_to_library") == "1"
     if not show:
         flash("Dizi bulunamadı.", "error")
-        return redirect(url_for("series.categories"))
-
-    category_id = show["category_id"]
-    db.execute("DELETE FROM tv_series WHERE id = ?", (series_id,))
-    db.commit()
-    flash(f"“{show['name']}” dizisi ve bağlı sezon kayıtları silindi.", "success")
-    if category_id and db.execute(
-        "SELECT 1 FROM series_category WHERE id = ?", (category_id,)
-    ).fetchone():
-        return redirect(url_for("series.category", category_id=category_id))
+        return redirect(url_for("series.library" if library_return else "series.categories"))
+    try:
+        removed = delete_series_media(db, _media_root(), series_id)
+    except (ValueError, OSError, sqlite3.Error) as error:
+        flash(f"Silme tamamlanamadı: {error}", "error")
+        return redirect(url_for("series.library" if library_return else "series.detail",
+                                **({} if library_return else {"series_id": series_id})))
+    flash(f"“{show['name']}” ve sunucudaki {removed} bölüm dosyası silindi.", "success")
+    if library_return:
+        return redirect(url_for("series.library"))
+    if show["category_id"]:
+        return redirect(url_for("series.category", category_id=show["category_id"]))
     return redirect(url_for("series.categories"))
+
+
+@bp.get("/library")
+@login_required
+def library():
+    import socket
+    query = request.args.get("q", "").strip()[:100]
+    page = max(1, request.args.get("page", 1, type=int) or 1)
+    entries, total = library_entries(get_db(), _media_root(), query, page)
+    for entry in entries:
+        entry["duration_label"] = _human_duration(entry["duration"])
+    return render_template("series_library.html", entries=entries, total=total,
+                           page=page, query=query, server_name=socket.gethostname())
+
+
+@bp.get("/library/<int:series_id>/player")
+@login_required
+def library_player(series_id):
+    db = get_db()
+    show = db.execute("SELECT id, name FROM tv_series WHERE id=?", (series_id,)).fetchone()
+    if not show:
+        flash("Dizi bulunamadı.", "error")
+        return redirect(url_for("series.library"))
+    rows = db.execute(
+        """SELECT ep.id, ep.name, ep.episode_number, ep.relative_path, se.season_number
+           FROM series_episode ep JOIN series_season se ON se.id=ep.season_id
+           WHERE ep.series_id=? ORDER BY se.season_number, ep.episode_number""", (series_id,)
+    ).fetchall()
+    root = _media_root()
+    episodes = []
+    for row in rows:
+        try:
+            if media_file(root, row["relative_path"]).is_file():
+                episodes.append(row)
+        except (ValueError, OSError):
+            continue
+    chosen = request.args.get("episode", type=int)
+    current = next((ep for ep in episodes if ep["id"] == chosen), None)
+    if chosen is not None and current is None:
+        flash("Bölüm dosyası bulunamadı.", "error")
+    if current is None and episodes:
+        current = episodes[0]
+    return render_template("series_library_player.html", series=show, episodes=episodes, current=current)
+
 
 @bp.get("/<int:series_id>")
 @login_required
