@@ -62,6 +62,17 @@ class LibraryStorageTest(unittest.TestCase):
             storage.delete_series_media(self.db, self.root, 1)
         self.assertTrue((self.root / "episode.mp4").exists())
 
+    def test_episode_table_and_single_delete(self):
+        self.db.execute("ALTER TABLE series_season ADD COLUMN name TEXT DEFAULT 'Sezon 1'")
+        self.db.execute("ALTER TABLE series_episode ADD COLUMN name TEXT DEFAULT 'Bölüm'")
+        self.db.execute("INSERT INTO series_episode (id,series_id,season_id,episode_number,relative_path,duration_seconds) VALUES (2,1,1,2,'other.mp4',60)")
+        self.db.commit()
+        entries, total = storage.episode_table(self.db, self.root, status="ready", size=10)
+        self.assertEqual((total, entries[0]["id"]), (1, 1))
+        self.assertEqual(storage.delete_series_media(self.db, self.root, 1, 1), 1)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM tv_series").fetchone()[0], 1)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM series_episode").fetchone()[0], 1)
+
     def test_path_escape_is_rejected(self):
         with self.assertRaises(ValueError):
             storage.media_file(self.root, "../outside.mp4")
