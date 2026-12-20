@@ -1,81 +1,177 @@
 {% extends "base.html" %}
-{% block title %}Diziler · SeloVideoManager{% endblock %}
+{% block title %}Bölümler · SeloVideoManager{% endblock %}
 {% block head_extra %}
 <style>
-  .series-library-wrap { overflow-x: auto; }
-  .series-library-table { width: 100%; border-collapse: collapse; text-align: left; }
-  .series-library-table th, .series-library-table td { padding: .65rem; border-bottom: 1px solid var(--border, #d9e1ea); vertical-align: middle; white-space: nowrap; }
-  .series-library-table th { color: var(--muted, #64748b); font-size: .8rem; }
-  .library-cover { width: 46px; height: 69px; border-radius: 6px; object-fit: cover; display: block; background: #dce5eb; }
-  .library-actions, .library-search, .library-pages { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
-  .library-actions form { margin: 0; }
-  .library-stream-info { white-space: normal; min-width: 180px; max-width: 320px; }
-  .library-stream-info summary { cursor: pointer; }
-  .library-stream-info li { margin: .4rem 0; }
+  .ep-head, .ep-tools, .ep-filters, .ep-pages { display:flex; align-items:center; gap:.55rem; flex-wrap:wrap; }
+  .ep-head { justify-content:space-between; margin-bottom:1.2rem; }
+  .ep-head h1 { margin:0; font-size:1.4rem; }
+  .ep-tools button, .ep-tools a, .ep-action { display:inline-grid; place-items:center; border:0; border-radius:3px; padding:.45rem .65rem; color:white; background:#344354; text-decoration:none; cursor:pointer; font-size:.8rem; }
+  .ep-tools .ep-filter-btn { background:#dcae40; }
+  .ep-tools .ep-search-btn { background:#35a8bc; }
+  .ep-tools .ep-add { background:#20a88c; }
+  .ep-tools button[aria-pressed="true"] { background:#178d76; }
+  .ep-tools svg, .ep-action svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+  .ep-filters { display:grid; grid-template-columns:minmax(150px,1fr) minmax(130px,1.3fr) minmax(130px,1.3fr) minmax(115px,1fr) auto; gap:.8rem; margin-bottom:1rem; }
+  .ep-filters[hidden] { display:none; }
+  .ep-filters input, .ep-filters select { width:100%; min-width:0; font-size:.85rem; }
+  .ep-size { display:flex; align-items:center; gap:.5rem; font-size:.8rem; }
+  .ep-size select { width:76px; }
+  .ep-wrap { overflow-x:auto; border:1px solid #dce5eb; }
+  .ep-grid { width:100%; min-width:1180px; border-collapse:collapse; text-align:center; font-size:.78rem; background:var(--surface,#fff); }
+  .ep-grid th, .ep-grid td { border:1px solid #e0e7ed; padding:.55rem .5rem; vertical-align:middle; }
+  .ep-grid th { background:#f4f7f9; color:#65778a; font-size:.68rem; font-weight:600; text-transform:uppercase; white-space:nowrap; }
+  .ep-grid th a { color:inherit; text-decoration:none; }
+  .ep-grid .ep-name { text-align:left; min-width:215px; }
+  .ep-name strong, .ep-name small, .ep-stream small { display:block; }
+  .ep-name small { color:#718399; margin-top:.25rem; }
+  .ep-cover { display:block; width:60px; height:90px; border-radius:3px; object-fit:cover; background:#e6ecf0; margin:auto; }
+  .ep-actions { display:inline-flex; align-items:center; gap:0; }
+  .ep-actions form { margin:0; display:inline-flex; }
+  .ep-action { width:28px; height:27px; padding:0; border-radius:0; }
+  .ep-action:hover { background:#167d90; }
+  .ep-ready, .ep-missing, .ep-play { display:inline-grid; place-items:center; width:32px; height:28px; border-radius:3px; }
+  .ep-ready { background:#20a88c; color:white; }
+  .ep-missing { background:#c85b62; color:white; }
+  .ep-play { color:#158a9b; border:1px solid #91cbd4; text-decoration:none; }
+  .ep-stream { min-width:125px; }
+  .ep-stream small { color:#667b8f; margin-top:.2rem; }
+  .ep-info-dialog { max-width:min(500px,90vw); border:1px solid var(--border,#d9e1ea); border-radius:12px; padding:1.2rem; text-align:left; overflow-wrap:anywhere; }
+  .ep-info-dialog::backdrop { background:#172b4d66; }
+  .ep-pages { justify-content:flex-end; margin-top:1rem; font-size:.85rem; }
+  .ep-pages a { padding:.3rem .6rem; border:1px solid var(--border,#d9e1ea); border-radius:4px; }
+  @media(max-width:850px) { .ep-filters { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+  @media(max-width:480px) { .ep-filters { grid-template-columns:1fr; } }
 </style>
 {% endblock %}
+{% macro icon(kind) %}
+<svg viewBox="0 0 24 24" aria-hidden="true">
+{% if kind == 'filter' %}<path d="M3 5h18l-7 8v6l-4-2v-4z"/>
+{% elif kind == 'search' %}<circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/>
+{% elif kind == 'file' %}<path d="M6 3h8l5 5v13H6zM14 3v6h5"/>
+{% elif kind == 'refresh' %}<path d="M20 8a8 8 0 1 0 1 8M20 3v6h-6"/>
+{% elif kind == 'edit' %}<path d="m4 20 4-1L20 7l-4-4L4 15zM13 6l4 4"/>
+{% elif kind == 'delete' %}<path d="m6 6 12 12M18 6 6 18"/>
+{% elif kind == 'check' %}<path d="m5 12 4 4L19 6"/>
+{% endif %}
+</svg>
+{% endmacro %}
+{% macro page_url(p, order=sort, way=direction) %}{{ url_for('series.library', q=query, series=selected_series or '', status=status, size=size, page=p, sort=order, direction=way) }}{% endmacro %}
 {% block content %}
-<header class="page-intro">
-  <div><h1>Diziler</h1><p>Kayıtlı diziler, bölüm dosyaları ve aktif istemciler.</p></div>
-  <a class="action-link button-secondary" href="{{ url_for('series.categories') }}">Dizi kategorileri</a>
+<header class="ep-head">
+  <h1>Bölümler</h1>
+  <div class="ep-tools">
+    <button class="ep-filter-btn" type="button" id="toggle-filters" aria-label="Filtreleri göster veya gizle" aria-expanded="true">{{ icon('filter') }}</button>
+    <button class="ep-search-btn" type="button" id="focus-search" aria-label="Arama alanına git">{{ icon('search') }}</button>
+    <button type="button" id="auto-refresh" aria-pressed="false">{{ icon('refresh') }} Auto-Refresh</button>
+    <a class="ep-add" href="{{ url_for('series.library_add') }}">+ Add Episode</a>
+  </div>
 </header>
 <section class="card">
-  <form class="library-search" method="get" action="{{ url_for('series.library') }}">
-    <label for="library-query">Dizi ara</label>
-    <input id="library-query" name="q" value="{{ query }}" placeholder="Dizi adı">
-    <button type="submit">Ara</button>
+  <form class="ep-filters" id="ep-filters" method="get" action="{{ url_for('series.library') }}">
+    <input id="ep-query" name="q" type="search" value="{{ query }}" placeholder="Search Episodes..." aria-label="Bölüm ara">
+    <select name="server" aria-label="Sunucu" onchange="this.form.submit()">
+      <option value="all">All Servers</option><option value="local" {% if server_filter == 'local' %}selected{% endif %}>{{ server_name }}</option>
+    </select>
+    <select name="series" aria-label="Dizi" onchange="this.form.submit()">
+      <option value="">All Series</option>
+      {% for show in shows %}<option value="{{ show.id }}" {% if selected_series == show.id %}selected{% endif %}>{{ show.name }}</option>{% endfor %}
+    </select>
+    <select name="status" aria-label="Durum" onchange="this.form.submit()">
+      <option value="all" {% if status == 'all' %}selected{% endif %}>No Filter</option>
+      <option value="ready" {% if status == 'ready' %}selected{% endif %}>Hazır</option>
+      <option value="missing" {% if status == 'missing' %}selected{% endif %}>Eksik</option>
+    </select>
+    <label class="ep-size">Show
+      <select name="size" onchange="this.form.submit()">
+        {% for n in [10,25,50,100] %}<option value="{{ n }}" {% if size == n %}selected{% endif %}>{{ n }}</option>{% endfor %}
+      </select>
+    </label>
+    <button type="submit" hidden>Uygula</button>
   </form>
-  <p class="muted">{{ total }} dizi</p>
-  <div class="series-library-wrap">
-    <table class="series-library-table">
-      <thead><tr><th>ID</th><th>Cover</th><th>Name</th><th>Server</th><th>Clients</th><th>Status</th><th>Actions</th><th>Player</th><th>Added</th><th>Duration</th><th>Stream info</th></tr></thead>
+  <div class="ep-wrap">
+    <table class="ep-grid">
+      <thead><tr>
+        {% for label, key in [('ID','id'),('Cover',''),('Name','name'),('Server',''),('Clients','clients'),('Status',''),('Actions',''),('Player',''),('Added','added'),('Duration','duration'),('Stream info','stream')] %}
+        <th>{% if key %}<a href="{{ page_url(1, key, 'asc' if sort == key and direction == 'desc' else 'desc') }}">{{ label }} ↕</a>{% else %}{{ label }}{% endif %}</th>
+        {% endfor %}
+      </tr></thead>
       <tbody>
-      {% for entry in entries %}
+      {% for ep in entries %}
       <tr>
-        <td>{{ entry.id }}</td>
-        <td>{% if entry.poster_path %}<img class="library-cover" src="https://image.tmdb.org/t/p/w185{{ entry.poster_path }}" alt="" loading="lazy">{% else %}<span class="library-cover"></span>{% endif %}</td>
-        <td><a href="{{ url_for('series.detail', series_id=entry.id) }}">{{ entry.name }}</a></td>
-        <td>{{ server_name }}</td>
-        <td>{{ entry.clients }}</td>
-        <td>{% if not entry.episodes %}Bölüm yok{% elif entry.ready_count == entry.episodes|length %}Hazır{% elif entry.ready_count %}Eksik dosya{% else %}Dosya yok{% endif %}</td>
-        <td><div class="library-actions">
-          <a class="action-link button-secondary" href="{{ url_for('series.detail', series_id=entry.id) }}">Düzenle</a>
-          <form method="post" action="{{ url_for('series.delete_series', series_id=entry.id) }}" onsubmit="return confirm('Dizi, sezon kayıtları ve sunucudaki bağlı bölüm dosyaları kalıcı olarak silinsin mi?')">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <input type="hidden" name="return_to_library" value="1">
-            <button type="submit">Sil</button>
+        <td>{{ ep.id }}</td>
+        <td>{% set cover = ep.still_path or ep.poster_path %}
+          {% if cover %}<img class="ep-cover" src="https://image.tmdb.org/t/p/w185{{ cover }}" alt="" loading="lazy">{% else %}<span class="ep-cover"></span>{% endif %}
+        </td>
+        <td class="ep-name"><strong>{{ ep.series_name }} - S{{ "%02d"|format(ep.season_number) }}E{{ "%02d"|format(ep.episode_number) }} - {{ ep.name }}</strong>
+          <small><a href="{{ url_for('series.detail', series_id=ep.series_id) }}">{{ ep.series_name }} - {{ ep.season_name }}</a></small>
+        </td>
+        <td>{{ server_name }}</td><td>{{ ep.clients }}</td>
+        <td><span class="{{ 'ep-ready' if ep.ready else 'ep-missing' }}" title="{{ 'Hazır' if ep.ready else 'Eksik' }}" aria-label="{{ 'Hazır' if ep.ready else 'Eksik' }}">{% if ep.ready %}✓{% else %}×{% endif %}</span></td>
+        <td><div class="ep-actions">
+          <button type="button" class="ep-action" data-info="episode-info-{{ ep.id }}" title="Bölüm bilgileri" aria-label="Bölüm bilgileri">{{ icon('file') }}</button>
+          <form method="post" action="{{ url_for('series.library_refresh_episode', episode_id=ep.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="ep-action" title="Akış bilgisini yenile" aria-label="Akış bilgisini yenile">{{ icon('refresh') }}</button>
           </form>
+          <a class="ep-action" href="{{ url_for('series.library_edit_episode', episode_id=ep.id) }}" title="Düzenle" aria-label="Düzenle">{{ icon('edit') }}</a>
+          <form method="post" action="{{ url_for('series.library_delete_episode', episode_id=ep.id) }}" onsubmit="return confirm('Bu bölüm ve sunucudaki bağlı video dosyası kalıcı olarak silinsin mi?')">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="ep-action" title="Sunucudan sil" aria-label="Sunucudan sil">{{ icon('delete') }}</button>
+          </form>
+          <dialog id="episode-info-{{ ep.id }}" class="ep-info-dialog">
+            <h2>{{ ep.series_name }} · {{ ep.name }}</h2>
+            <p>{{ ep.relative_path }}</p>
+            <p>{{ ep.width or '—' }} × {{ ep.height or '—' }} · {{ ep.video_codec or '—' }} · {{ ep.audio_codec or '—' }}</p>
+            <p>{{ ep.video_rate }} video · {{ ep.audio_rate }} ses · {{ ep.duration_label }}</p>
+            {% if ep.ready %}<a href="{{ url_for('series.play_episode', episode_id=ep.id) }}">Yönetici akışını aç</a>{% endif %}
+            <form method="dialog"><button>Kapat</button></form>
+          </dialog>
         </div></td>
-        <td>{% if entry.ready_count %}<a class="action-link" href="{{ url_for('series.library_player', series_id=entry.id) }}">▶ Oynat</a>{% else %}—{% endif %}</td>
-        <td>{{ entry.created_at }}</td>
-        <td>{{ entry.duration_label }}</td>
-        <td>
-          <details class="library-stream-info">
-            <summary>{{ entry.episodes|length }} bölüm</summary>
-            <ul>
-              {% for ep in entry.episodes %}
-              <li>S{{ "%02d"|format(ep.season_number) }}E{{ "%02d"|format(ep.episode_number) }} · {{ ep.name }}<br>
-                {{ ep.width or '—' }} × {{ ep.height or '—' }} · {{ ep.video_codec or '—' }} / {{ ep.audio_codec or '—' }}
-                {% if ep.ready %}
-                <a href="{{ url_for('series.library_player', series_id=entry.id, episode=ep.id) }}">Oynat</a>
-                · <a href="{{ url_for('series.play_episode', episode_id=ep.id) }}">Yönetici akışı</a>
-                {% else %} · Dosya yok{% endif %}
-              </li>
-              {% else %}<li>Bölüm eklenmedi.</li>{% endfor %}
-            </ul>
-          </details>
+        <td>{% if ep.ready %}<a class="ep-play" href="{{ url_for('series.library_player', series_id=ep.series_id, episode=ep.id) }}" title="Oynat" aria-label="Bölümü oynat">▶</a>{% else %}—{% endif %}</td>
+        <td>{{ ep.added_at }}</td>
+        <td>◷ {{ ep.duration_label }}</td>
+        <td class="ep-stream">{{ ep.video_rate }} {{ ep.width or '—' }}×{{ ep.height or '—' }}
+          <small>{{ ep.video_codec or '—' }} · {{ ep.audio_rate }} {{ ep.audio_codec or '—' }}</small>
         </td>
       </tr>
-      {% else %}
-      <tr><td colspan="11">Dizi bulunamadı.</td></tr>
-      {% endfor %}
+      {% else %}<tr><td colspan="11">Uygun bölüm bulunamadı.</td></tr>{% endfor %}
       </tbody>
     </table>
   </div>
-  <nav class="library-pages" aria-label="Sayfalar">
-    {% if page > 1 %}<a href="{{ url_for('series.library', q=query, page=page-1) }}">← Önceki</a>{% endif %}
-    <span>Sayfa {{ page }}</span>
-    {% if page * 50 < total %}<a href="{{ url_for('series.library', q=query, page=page+1) }}">Sonraki →</a>{% endif %}
+  <nav class="ep-pages" aria-label="Sayfalar">
+    <span>{{ total }} bölüm · Sayfa {{ page }}</span>
+    {% if page > 1 %}<a href="{{ page_url(page-1) }}">← Önceki</a>{% endif %}
+    {% if page * size < total %}<a href="{{ page_url(page+1) }}">Sonraki →</a>{% endif %}
   </nav>
 </section>
+<script>
+(() => {
+  const filters = document.getElementById("ep-filters");
+  const toggle = document.getElementById("toggle-filters");
+  toggle.addEventListener("click", () => {
+    filters.hidden = !filters.hidden;
+    toggle.setAttribute("aria-expanded", String(!filters.hidden));
+  });
+  document.getElementById("focus-search").addEventListener("click", () => {
+    filters.hidden = false;
+    toggle.setAttribute("aria-expanded", "true");
+    document.getElementById("ep-query").focus();
+  });
+  document.querySelectorAll("[data-info]").forEach(button => {
+    button.addEventListener("click", () => document.getElementById(button.dataset.info).showModal());
+  });
+  const button = document.getElementById("auto-refresh");
+  let timer;
+  const setRefresh = (enabled) => {
+    clearInterval(timer);
+    button.setAttribute("aria-pressed", String(enabled));
+    try { sessionStorage.setItem("episode-auto-refresh", String(enabled)); } catch (_) {}
+    if (enabled) timer = setInterval(() => {
+      if (!document.hidden && !document.querySelector("dialog[open]") && !filters.contains(document.activeElement)) location.reload();
+    }, 30000);
+  };
+  let enabled = false;
+  try { enabled = sessionStorage.getItem("episode-auto-refresh") === "true"; } catch (_) {}
+  button.addEventListener("click", () => setRefresh(button.getAttribute("aria-pressed") !== "true"));
+  setRefresh(enabled);
+})();
+</script>
 {% endblock %}
