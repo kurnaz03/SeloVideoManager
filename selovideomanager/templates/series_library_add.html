@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Bölüm ekle · SeloVideoManager{% endblock %}
+{% block content %}
+<header class="page-intro"><h1>Bölüm ekle</h1><a class="action-link button-secondary" href="{{ url_for('series.library') }}">Bölümlere dön</a></header>
+<section class="card">
+  <form method="get" action="{{ url_for('series.library_add') }}">
+    <label for="add-series">Dizi</label>
+    <select id="add-series" name="series" required>
+      <option value="">Dizi seçin</option>
+      {% for show in shows %}<option value="{{ show.id }}" {% if selected_series == show.id %}selected{% endif %}>{{ show.name }}</option>{% endfor %}
+    </select>
+    <button type="submit">Sezonları göster</button>
+  </form>
+  {% if selected_series %}
+  <h2>Sezon seçin</h2>
+  <ul>{% for season in seasons %}
+    <li><a href="{{ url_for('series.season_detail', series_id=selected_series, season_id=season.id) }}">Sezon {{ season.season_number }} · {{ season.name }}</a></li>
+  {% else %}<li>Bu dizide sezon bulunamadı.</li>{% endfor %}</ul>
+  {% endif %}
+</section>
+{% endblock %}
