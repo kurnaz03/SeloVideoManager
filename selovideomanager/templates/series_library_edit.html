@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Bölümü düzenle · SeloVideoManager{% endblock %}
+{% block content %}
+<header class="page-intro"><div><h1>Bölümü düzenle</h1><p>{{ episode.series_name }} · S{{ "%02d"|format(episode.season_number) }}E{{ "%02d"|format(episode.episode_number) }}</p></div>
+  <a class="action-link button-secondary" href="{{ url_for('series.library') }}">Bölümlere dön</a>
+</header>
+<section class="card">
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Bölüm adı<input name="name" maxlength="250" required value="{{ episode.name }}"></label>
+    <label>Yayın tarihi<input type="date" name="air_date" value="{{ episode.air_date or '' }}"></label>
+    <button type="submit">Kaydet</button>
+  </form>
+</section>
+{% endblock %}
