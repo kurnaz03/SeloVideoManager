@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}{{ series.name }} · Player{% endblock %}
+{% block content %}
+<header class="page-intro">
+  <div><h1>{{ series.name }}</h1><p>Bölüm oynatıcı</p></div>
+  <a class="action-link button-secondary" href="{{ url_for('series.library') }}">Dizilere dön</a>
+</header>
+<section class="card">
+  {% if current %}
+  <video controls preload="metadata" style="width:100%;max-height:70vh;background:#111;border-radius:10px"
+         src="{{ url_for('series.play_episode', episode_id=current.id) }}">
+    Tarayıcınız bu video biçimini desteklemiyor.
+  </video>
+  <h2>S{{ "%02d"|format(current.season_number) }}E{{ "%02d"|format(current.episode_number) }} · {{ current.name }}</h2>
+  {% else %}<p>Oynatılabilir bölüm dosyası bulunamadı.</p>{% endif %}
+  <h2>Bölümler</h2>
+  <ul>
+    {% for ep in episodes %}
+    <li><a href="{{ url_for('series.library_player', series_id=series.id, episode=ep.id) }}">S{{ "%02d"|format(ep.season_number) }}E{{ "%02d"|format(ep.episode_number) }} · {{ ep.name }}</a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endblock %}
