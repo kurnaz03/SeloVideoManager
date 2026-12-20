@@ -8,6 +8,7 @@
   <div class="settings-tabs" data-settings-tabs role="tablist" aria-label="Ayar kategorileri">
     <button class="settings-tab" id="settings-tab-tmdb" type="button" role="tab" aria-selected="true" aria-controls="settings-panel-tmdb" data-settings-tab="tmdb">TMDB API</button>
     <button class="settings-tab" id="settings-tab-youtube" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-youtube" data-settings-tab="youtube" tabindex="-1">YouTube Çerezleri</button>
+    <button class="settings-tab" id="settings-tab-ddownload" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-ddownload" data-settings-tab="ddownload" tabindex="-1">Ddownload Premium</button>
   </div>
   <div class="settings-tab-panels" data-settings-panels>
     <section class="settings-tab-panel" id="settings-panel-tmdb" role="tabpanel" aria-labelledby="settings-tab-tmdb" data-settings-panel="tmdb">
@@ -66,6 +67,28 @@
         <div><strong>YouTube oturumunu yönet</strong><p>Giriş parolan panele kaydedilmez. Oturum çerezleri şifrelenerek sunucuya aktarılır.</p></div>
       </div>
       <a class="button button-primary settings-youtube-action" href="{{ url_for('youtube_session.page') }}">YouTube çerez ayarlarını aç</a>
+    </section>
+    <section class="settings-tab-panel" id="settings-panel-ddownload" role="tabpanel" aria-labelledby="settings-tab-ddownload" data-settings-panel="ddownload" hidden>
+      <div class="section-heading">
+        <div><h2>Ddownload Premium</h2><p class="muted">İndirmelerde kullanılacak Premium hesabını yönet.</p></div>
+        <span class="tag {{ 'success' if dd_connected else '' }}">{{ 'Bağlı' if dd_connected else 'Bağlı değil' }}</span>
+      </div>
+      <form method="post" action="{{ url_for('main.settings') }}" class="settings-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="settings_action" value="ddownload_connect">
+        <label for="ddownload-api-key">Ddownload API anahtarı</label>
+        <input id="ddownload-api-key" name="ddownload_api_key" type="password" maxlength="512" autocomplete="new-password" placeholder="API anahtarını gir" required>
+        <p class="muted">Anahtar doğrulandıktan sonra şifreli saklanır ve tekrar gösterilmez.</p>
+        <button type="submit">Anahtarı doğrula ve kaydet</button>
+      </form>
+      {% if dd_connected %}
+        <form method="post" action="{{ url_for('main.settings') }}" class="settings-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" name="settings_action" value="ddownload_test">Bağlantıyı test et</button>
+          <button type="submit" name="settings_action" value="ddownload_disconnect">Bağlantıyı kaldır</button>
+        </form>
+      {% endif %}
+      <p class="muted">Ddownload API anahtarını <a href="https://ddownload.com/api" target="_blank" rel="noopener noreferrer">hesap sayfandan</a> alabilirsin.</p>
     </section>
   </div>
 </section>

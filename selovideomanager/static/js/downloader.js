@@ -554,25 +554,6 @@
       showMessage("Arşiv şifresi kaydedildi.");
     } catch (error) { showMessage(error.message || "Şifre kaydedilemedi.", true); }
   });
-  document.querySelectorAll("[data-dd-action]").forEach(button => button.addEventListener("click", async () => {
-    const status = document.querySelector("[data-dd-status]");
-    const key = document.querySelector("#ddownload-key");
-    const action = button.dataset.ddAction;
-    button.disabled = true;
-    try {
-      const response = await fetch("/downloader/ddownload-account", {
-        method: "POST", headers: {"Content-Type": "application/json", "X-CSRFToken": csrf},
-        body: JSON.stringify({action, key: action === "connect" ? key.value : ""})
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Bağlantı başarısız.");
-      key.value = "";
-      status.textContent = data.connected ? "Premium hesap doğrulandı. " + (data.expires || "") : "Bağlantı kaldırıldı.";
-      document.querySelector(".download-account summary").textContent = "Ddownload Premium hesabı · " +
-        (data.connected ? "Bağlantı kayıtlı" : "Bağlı değil");
-    } catch (error) { status.textContent = error.message || "Bağlantı başarısız."; }
-    finally { button.disabled = false; }
-  }));
   document.querySelector("[data-report-close]").addEventListener("click", () => {
     document.querySelector("[data-download-report-dialog]").close();
   });

@@ -73,18 +73,6 @@
   <section class="card download-form-card">
     <div class="section-heading"><div><h2>İndirme bilgileri</h2><p class="muted">Eklenen indirmeler onayını bekler; onayladığın iş sıraya alınır.</p></div></div>
     <details class="download-account">
-      <summary>Ddownload Premium hesabı · {{ 'Bağlantı kayıtlı' if dd_connected else 'Bağlı değil' }}</summary>
-      <p class="muted">API anahtarı şifreli saklanır. Gerekirse dosya Ddownload hesabındaki indirme klasörüne hazırlanır ve hesabın trafiğini kullanır.</p>
-      <label for="ddownload-key">API anahtarı</label>
-      <input id="ddownload-key" type="password" autocomplete="off" placeholder="Ddownload API anahtarı">
-      <div>
-        <button type="button" data-dd-action="connect">Bağla</button>
-        <button type="button" data-dd-action="test">Bağlantıyı test et</button>
-        <button type="button" data-dd-action="disconnect">Bağlantıyı kaldır</button>
-      </div>
-      <p data-dd-status role="status" aria-live="polite"></p>
-    </details>
-    <details class="download-account">
       <summary>Hide.cx / DLC bağlantı paketi</summary>
       <form data-dlc-form enctype="multipart/form-data">
         <label for="container-url">Hide.cx bağlantısı</label>
@@ -95,7 +83,7 @@
         <label><input type="checkbox" name="dlc_consent" value="1" required> Hide.cx bağlantısının Hide.cx’e ve dosya kodları veya DLC içeriğinin Ddownload’a gönderilmesini onaylıyorum.</label>
         <button type="submit">Bağlantıları göster</button>
       </form>
-      <p class="muted">Ddownload Premium hesabı bağlı olmalı. Açık bağlantılar okunur. Doğrulama gerektiren sayfalarda varsa DLC dosyasını kullanın. RAR parçaları tek grup olarak indirilir.</p>
+      <p class="muted">Ddownload hesabını <a href="{{ url_for('main.settings', _anchor='ddownload') }}">Ayarlar</a> bölümünden bağlayabilirsin. Açık bağlantılar okunur. Doğrulama gerektiren sayfalarda varsa DLC dosyasını kullanın. RAR parçaları tek grup olarak indirilir.</p>
       <p data-dlc-status role="status" aria-live="polite"></p>
       <div data-dlc-results hidden>
         <label for="dlc-group">İndirilecek dosya veya RAR grubu</label>

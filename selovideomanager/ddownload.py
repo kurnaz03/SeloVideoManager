@@ -142,3 +142,22 @@ def resolve(url):
     if not direct:
         raise ValueError("Ddownload indirme bağlantısı alınamadı.")
     return direct, str(info["name"]), int(info.get("size") or 0)
+
+
+def account_action(action, key=""):
+    if action == "connect":
+        if not isinstance(key, str):
+            raise ValueError("API anahtarı geçersiz.")
+        expiry = check_key(key.strip())
+        save_secret("ddownload_api_key", key.strip())
+    elif action == "test":
+        expiry = check_key(get_secret("ddownload_api_key"))
+    elif action == "disconnect":
+        save_secret("ddownload_api_key", "")
+        db = get_db()
+        db.execute("DELETE FROM app_setting WHERE key GLOB 'ddownload_import_*'")
+        db.commit()
+        return {"ok": True, "connected": False}
+    else:
+        raise ValueError("Geçersiz işlem.")
+    return {"ok": True, "connected": True, "expires": expiry}

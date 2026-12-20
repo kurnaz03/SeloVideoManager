@@ -169,6 +169,17 @@ def settings():
     db = get_db()
     if request.method == "POST":
         action = request.form.get("settings_action", "save_tmdb_api_key")
+        if action in {"ddownload_connect", "ddownload_test", "ddownload_disconnect"}:
+            from . import ddownload
+            try:
+                result = ddownload.account_action(action.removeprefix("ddownload_"), request.form.get("ddownload_api_key", ""))
+                if result["connected"]:
+                    flash("Ddownload Premium hesabı doğrulandı.", "success")
+                else:
+                    flash("Ddownload bağlantısı kaldırıldı.", "success")
+            except ValueError as error:
+                flash(str(error), "error")
+            return redirect(url_for("main.settings", _anchor="ddownload"))
         if action == "save_tmdb_language":
             language = request.form.get("tmdb_language", "").strip()
             api_key = get_tmdb_api_key()
@@ -214,6 +225,11 @@ def settings():
                 flash(str(error), "error")
         return redirect(url_for("main.settings", _anchor="tmdb"))
 
+    from . import ddownload
+    try:
+        dd_connected = bool(ddownload.get_secret("ddownload_api_key"))
+    except ValueError:
+        dd_connected = False
     api_key = get_tmdb_api_key()
     language_options = []
     language_error = ""
@@ -225,6 +241,7 @@ def settings():
 
     return render_template(
         "settings.html",
+        dd_connected=dd_connected,
         tmdb_configured=bool(api_key),
         tmdb_language=get_tmdb_language(),
         tmdb_language_options=language_options,

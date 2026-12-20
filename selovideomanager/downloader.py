@@ -873,14 +873,8 @@ def page():
     series_categories = db.execute(
         "SELECT id, name FROM series_category ORDER BY name COLLATE NOCASE"
     ).fetchall()
-    from . import ddownload
-    try:
-        dd_connected = bool(ddownload.get_secret("ddownload_api_key"))
-    except ValueError:
-        dd_connected = False
     return render_template(
         "downloader.html",
-        dd_connected=dd_connected,
         movie_categories=movie_categories,
         series_categories=series_categories,
     )
@@ -1141,27 +1135,10 @@ def dlc_preview():
 def ddownload_account():
     from . import ddownload
     data = request.get_json(silent=True) or {}
-    action = data.get("action")
     try:
-        if action == "connect":
-            key = data.get("key", "")
-            if not isinstance(key, str):
-                raise ValueError("API anahtarı geçersiz.")
-            expiry = ddownload.check_key(key.strip())
-            ddownload.save_secret("ddownload_api_key", key.strip())
-        elif action == "test":
-            expiry = ddownload.check_key(ddownload.get_secret("ddownload_api_key"))
-        elif action == "disconnect":
-            ddownload.save_secret("ddownload_api_key", "")
-            db = get_db()
-            db.execute("DELETE FROM app_setting WHERE key GLOB 'ddownload_import_*'")
-            db.commit()
-            return jsonify(ok=True, connected=False)
-        else:
-            return jsonify(error="Geçersiz işlem."), 400
+        return jsonify(ddownload.account_action(data.get("action"), data.get("key", "")))
     except ValueError as error:
         return jsonify(error=str(error)), 400
-    return jsonify(ok=True, connected=True, expires=expiry)
 
 
 @bp.post("/jobs/<int:job_id>/archive-password")
