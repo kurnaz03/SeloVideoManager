@@ -1,51 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Dashboard · SeloVideoManager{% endblock %}
-{% block head_extra %}
-<style>
-  .dashboard-series { margin-bottom: 1rem; }
-  .dashboard-series-strip { display: flex; gap: .65rem; overflow-x: auto; padding: .3rem .1rem .65rem; scroll-snap-type: x proximity; }
-  .dashboard-series-card { flex: 0 0 clamp(76px, 8vw, 100px); min-width: 0; scroll-snap-align: start; text-decoration: none; color: inherit; }
-  .dashboard-series-poster { display: block; position: relative; width: 100%; aspect-ratio: 2 / 3; overflow: hidden; border-radius: 8px; background: linear-gradient(145deg, #17394a, #087e91); box-shadow: 0 3px 12px #142b4b24; }
-  .dashboard-series-poster img { width: 100%; height: 100%; display: block; object-fit: cover; }
-  .dashboard-series-placeholder { display: grid; width: 100%; height: 100%; place-items: center; color: #fff; font-size: 2rem; }
-  .dashboard-series-card strong, .dashboard-series-card small { display: block; overflow-wrap: anywhere; }
-  .dashboard-series-card strong { margin-top: .35rem; line-height: 1.25; font-size: .82rem; }
-  .dashboard-series-card small { margin-top: .15rem; font-size: .72rem; color: var(--muted, #64748b); }
-  .dashboard-series-card:focus-visible { outline: 2px solid #087e91; outline-offset: 3px; border-radius: 12px; }
-</style>
-{% endblock %}
 {% block content %}
 <header class="dashboard-title-row">
   <div><h1>Dashboard</h1><p>Medya ve sunucu yönetimine genel bakış.</p></div>
+  <div class="top-actions">
+    <a class="action-link" href="{{ url_for('series.schedule') }}">Bugünkü diziler <span aria-hidden="true">→</span></a>
+  </div>
   <div class="dashboard-health"><span class="status-dot"></span>Sistem çalışıyor <span class="dashboard-version">v{{ version }}</span></div>
 </header>
 
-<section class="card dashboard-series" aria-labelledby="dashboard-series-title">
-  <div class="dashboard-section-heading">
-    <div><h2 id="dashboard-series-title">Bugünkü diziler</h2><p>{{ today_series_day }} · {{ today_series_count }} dizi · Türkiye saati</p></div>
-    <a class="dashboard-small-link" href="{{ url_for('series.schedule') }}">Yayın listesini aç <span aria-hidden="true">→</span></a>
-  </div>
-  {% if today_series %}
-  <div class="dashboard-series-strip">
-    {% for entry in today_series %}
-    <a class="dashboard-series-card" href="{{ url_for('series.detail', series_id=entry.id) }}">
-      <span class="dashboard-series-poster">
-        {% if entry.poster_path %}
-        <img src="https://image.tmdb.org/t/p/w342{{ entry.poster_path }}" alt="" loading="lazy" decoding="async">
-        {% else %}
-        <span class="dashboard-series-placeholder" aria-hidden="true">▤</span>
-        {% endif %}
-      </span>
-      <strong>{{ entry.name }}</strong>
-      <small>{{ entry.broadcast_channel }}</small>
-    </a>
-    {% endfor %}
-  </div>
-  {% if today_series_count > 8 %}<a class="dashboard-small-link" href="{{ url_for('series.schedule') }}">Tüm {{ today_series_count }} diziyi göster →</a>{% endif %}
-  {% else %}
-  <p class="muted">Bugün için yayın kaydı yok.</p>
-  {% endif %}
-</section>
 <section class="dashboard-kpis" aria-label="Genel özet">
   <article class="dashboard-kpi dashboard-kpi-movies">
     <span class="summary-label">Film kayıtları</span>
