@@ -3,9 +3,6 @@
 {% block content %}
 <header class="dashboard-title-row">
   <div><h1>Dashboard</h1><p>Medya ve sunucu yönetimine genel bakış.</p></div>
-  <div class="top-actions">
-    <a class="action-link" href="{{ url_for('series.schedule') }}">Bugünkü diziler <span aria-hidden="true">→</span></a>
-  </div>
   <div class="dashboard-health"><span class="status-dot"></span>Sistem çalışıyor <span class="dashboard-version">v{{ version }}</span></div>
 </header>
 
