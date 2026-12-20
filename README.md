@@ -1,5 +1,11 @@
 # SeloVideoManager
 
+## v1.9.76
+
+- YouTube tarayıcısı panelden başlatılır ve bağlantı hazır olana kadar beklenir.
+- Boş sekmeden sonra YouTube yeniden açılır. Tarayıcı profili korunur.
+- Kurulum ve günlük kontrol komutları YouTube oturumu sayfasında gösterilir.
+
 Flask tabanlı video yönetim paneli.
 
 ## v1.9.75
@@ -124,3 +130,4 @@ sudo nginx -t
 ```
 
 Gerçek `SECRET_KEY`, `.env` ve veritabanı dosyalarını GitHub'a eklemeyin.
+

@@ -1,8 +1,10 @@
 import base64
 import hashlib
 import json
+import os
+from pathlib import Path
+import shlex
 import time
-import urllib.request
 from contextlib import contextmanager
 from urllib.parse import urlsplit
 
@@ -12,13 +14,10 @@ from flask_login import login_required
 import websocket
 
 from . import get_db
+from . import youtube_browser as browser
 
 bp = Blueprint("youtube_session", __name__, url_prefix="/settings/youtube/session")
-PORT = 9223
-ALLOWED_HOSTS = {
-    "www.youtube.com", "youtube.com", "m.youtube.com",
-    "accounts.google.com", "consent.google.com", "consent.youtube.com",
-}
+PORT = browser.PORT
 AUTH_COOKIE_NAMES = {"SID", "__Secure-1PSID", "__Secure-3PSID", "LOGIN_INFO"}
 
 
@@ -88,20 +87,11 @@ def cookie_text(cookies):
 
 
 def _pages():
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    with opener.open(f"http://127.0.0.1:{PORT}/json/list", timeout=2) as response:
-        pages = json.loads(response.read(65536))
-    return [
-        page for page in pages
-        if page.get("type") == "page"
-        and (
-            page.get("url") == "about:blank"
-            or (
-                urlsplit(page.get("url", "")).scheme == "https"
-                and urlsplit(page.get("url", "")).hostname in ALLOWED_HOSTS
-            )
-        )
-    ]
+    return browser.pages()
+
+
+def _data_dir():
+    return Path(current_app.config["DATABASE_PATH"]).resolve().parent
 
 
 @contextmanager
@@ -147,9 +137,38 @@ def require_login():
 
 @bp.get("/")
 def page():
-    response = current_app.make_response(render_template("youtube_session.html", has_cookies=bool(get_saved_cookie_text())))
+    project = Path(__file__).resolve().parent.parent
+    try:
+        import pwd
+        user = pwd.getpwuid(os.geteuid()).pw_name
+    except (ImportError, AttributeError, KeyError):
+        user = "selovideomanager"
+    install = project / "selovideomanager/deploy/install_youtube_session.sh"
+    setup_command = f"sudo bash {shlex.quote(str(install))} {shlex.quote(str(project))} {shlex.quote(user)}"
+    log_command = f"sudo tail -n 40 -- {shlex.quote(str(_data_dir() / 'youtube-browser-start.log'))}"
+    response = current_app.make_response(render_template(
+        "youtube_session.html", has_cookies=bool(get_saved_cookie_text()),
+        setup_command=setup_command, log_command=log_command))
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Frame-Options"] = "DENY"
+    return response
+
+
+@bp.get("/browser-status")
+def browser_status():
+    response = jsonify(browser.status(_data_dir()))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@bp.post("/start")
+def start():
+    try:
+        result = browser.start(_data_dir())
+    except browser.BrowserError as error:
+        return jsonify(error=str(error)), 503
+    response = jsonify(result)
+    response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -251,3 +270,4 @@ def clear():
     response = jsonify(ok=True)
     response.headers["Cache-Control"] = "no-store"
     return response
+

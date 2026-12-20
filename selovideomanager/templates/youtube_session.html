@@ -14,6 +14,15 @@
     <button type="button" class="button button-danger" data-session-clear>Oturumu sil</button>
   </div>
   <p class="notice" data-session-message role="status">Sunucu tarayıcısı kontrol ediliyor…</p>
+  <p class="notice" data-browser-message role="status" aria-live="polite"></p>
+  <details>
+    <summary>Tarayıcı kurulumunu ve günlüğünü kontrol et</summary>
+    <p>Chromium kurulu değilse veya servis başlatılamıyorsa sunucuda kurulum komutunu çalıştır.</p>
+    <pre><code>{{ setup_command }}</code></pre>
+    <pre><code>sudo journalctl -u selovideomanager-youtube-browser.service -n 60 --no-pager</code></pre>
+    <p>Panelin başlattığı tarayıcının günlüğü</p>
+    <pre><code>{{ log_command }}</code></pre>
+  </details>
   <div data-session-controls hidden>
     <div class="session-keyboard">
       <button type="button" data-session-key="Tab">Tab</button><button type="button" data-session-key="Enter">Enter</button>
@@ -29,5 +38,6 @@
     <img data-session-screen alt="Sunucudaki YouTube tarayıcısı" class="youtube-session-screen">
   </div>
 </section>
-<script src="{{ url_for('static', filename='js/youtube_session.js', v='1.4.11') }}" defer></script>
+<script src="{{ url_for('static', filename='js/youtube_session.js', v='1.9.76') }}" defer></script>
 {% endblock %}
+

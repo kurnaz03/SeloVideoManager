@@ -1,0 +1,42 @@
+name: Publish SeloVideoManager release
+on:
+  push:
+    branches: [main]
+    paths: [VERSION]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Test YouTube browser startup
+        run: |
+          python3 -m unittest discover -s tests -p test_youtube_browser.py -v
+          python3 -m compileall -q selovideomanager/youtube_browser.py selovideomanager/youtube_session.py
+          node --check selovideomanager/static/js/youtube_session.js
+          bash -n selovideomanager/deploy/install_youtube_session.sh
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$version"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists; leaving it unchanged."
+            exit 0
+          fi
+          if [[ "$version" == "1.9.76" ]]; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "$tag - YouTube tarayıcı başlatma düzeltmesi" \
+              --notes 'Tarayıcıyı göster düğmesi artık sunucu tarayıcısını başlatır ve hazır olmasını bekler. Mevcut oturum profili korunur. Kurulum ve günlük kontrol komutları panelde gösterilir.'
+          else
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "$tag" --generate-notes
+          fi
