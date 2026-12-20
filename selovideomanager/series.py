@@ -8,7 +8,7 @@ from flask import Blueprint, current_app, flash, jsonify, redirect, render_templ
 from flask_login import login_required
 
 from . import get_db
-from .series_library_storage import delete_series_media, library_entries, media_file
+from .series_library_storage import delete_series_media, episode_table, media_file
 from .air_schedule import WEEKDAYS, parse_schedule, save_schedule, schedule_rows, today_weekday
 from .movies import VIDEO_EXTENSIONS, _human_duration, _human_size, _media_root, _start_scan_if_due
 from .tmdb import TMDBError, get_tmdb_api_key, tmdb_request
@@ -663,12 +663,116 @@ def delete_series(series_id):
 def library():
     import socket
     query = request.args.get("q", "").strip()[:100]
+    series_id = request.args.get("series", type=int)
+    server_filter = request.args.get("server", "all")
+    if server_filter not in {"all", "local"}:
+        server_filter = "all"
+    status = request.args.get("status", "all")
+    if status not in {"all", "ready", "missing"}:
+        status = "all"
+    size = request.args.get("size", 10, type=int)
+    if size not in {10, 25, 50, 100}:
+        size = 10
     page = max(1, request.args.get("page", 1, type=int) or 1)
-    entries, total = library_entries(get_db(), _media_root(), query, page)
+    sort = request.args.get("sort", "id")
+    direction = request.args.get("direction", "desc")
+    db = get_db()
+    entries, total = episode_table(db, _media_root(), query, series_id, status, page, size, sort, direction)
     for entry in entries:
-        entry["duration_label"] = _human_duration(entry["duration"])
-    return render_template("series_library.html", entries=entries, total=total,
-                           page=page, query=query, server_name=socket.gethostname())
+        entry["duration_label"] = _human_duration(entry["duration_seconds"])
+        entry["video_rate"] = _bitrate_label(entry["video_bitrate"])
+        entry["audio_rate"] = _bitrate_label(entry["audio_bitrate"])
+    shows = db.execute("SELECT id, name FROM tv_series ORDER BY name COLLATE NOCASE").fetchall()
+    return render_template("series_library.html", entries=entries, total=total, page=page, size=size,
+                           query=query, selected_series=series_id, status=status, sort=sort,
+                           direction=direction, shows=shows, server_filter=server_filter, server_name=socket.gethostname())
+
+
+@bp.get("/library/add")
+@login_required
+def library_add():
+    db = get_db()
+    shows = db.execute("SELECT id, name FROM tv_series ORDER BY name COLLATE NOCASE").fetchall()
+    series_id = request.args.get("series", type=int)
+    seasons = db.execute(
+        "SELECT id, name, season_number FROM series_season WHERE series_id=? ORDER BY season_number",
+        (series_id,),
+    ).fetchall() if series_id else []
+    return render_template("series_library_add.html", shows=shows, selected_series=series_id, seasons=seasons)
+
+
+@bp.route("/library/episodes/<int:episode_id>/edit", methods=["GET", "POST"])
+@login_required
+def library_edit_episode(episode_id):
+    from datetime import date
+    db = get_db()
+    episode = db.execute(
+        """SELECT ep.*, s.name AS series_name, se.season_number FROM series_episode ep
+           JOIN tv_series s ON s.id=ep.series_id JOIN series_season se ON se.id=ep.season_id
+           WHERE ep.id=?""", (episode_id,),
+    ).fetchone()
+    if not episode:
+        flash("Bölüm bulunamadı.", "error")
+        return redirect(url_for("series.library"))
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        air_date = request.form.get("air_date", "").strip()
+        try:
+            if not name or len(name) > 250:
+                raise ValueError("Bölüm adı 1–250 karakter olmalıdır.")
+            if air_date:
+                date.fromisoformat(air_date)
+        except ValueError as error:
+            flash(f"Geçersiz bölüm bilgisi: {error}", "error")
+        else:
+            db.execute("UPDATE series_episode SET name=?, air_date=? WHERE id=?", (name, air_date, episode_id))
+            db.commit()
+            flash("Bölüm bilgileri güncellendi.", "success")
+            return redirect(url_for("series.library"))
+    return render_template("series_library_edit.html", episode=episode)
+
+
+@bp.post("/library/episodes/<int:episode_id>/refresh")
+@login_required
+def library_refresh_episode(episode_id):
+    db = get_db()
+    episode = db.execute("SELECT relative_path FROM series_episode WHERE id=?", (episode_id,)).fetchone()
+    try:
+        if not episode:
+            raise ValueError("Bölüm bulunamadı.")
+        path = media_file(_media_root(), episode["relative_path"])
+        if not path.is_file():
+            raise ValueError("Video dosyası bulunamadı.")
+        info = _probe_episode_file(path)
+        stat = path.stat()
+        db.execute(
+            """UPDATE series_episode SET file_size=?, duration_seconds=?, width=?, height=?,
+               video_bitrate=?, audio_bitrate=?, video_codec=?, audio_codec=?, container=? WHERE id=?""",
+            (stat.st_size, info["duration_seconds"], info["width"], info["height"],
+             info["video_bitrate"], info["audio_bitrate"], info["video_codec"], info["audio_codec"],
+             path.suffix.lower().lstrip("."), episode_id),
+        )
+        db.commit()
+        flash("Akış bilgileri yenilendi.", "success")
+    except (ValueError, OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+        db.rollback()
+        flash(f"Akış bilgileri yenilenemedi: {error}", "error")
+    return redirect(url_for("series.library"))
+
+
+@bp.post("/library/episodes/<int:episode_id>/delete")
+@login_required
+def library_delete_episode(episode_id):
+    db = get_db()
+    episode = db.execute("SELECT series_id FROM series_episode WHERE id=?", (episode_id,)).fetchone()
+    try:
+        if not episode:
+            raise ValueError("Bölüm bulunamadı.")
+        delete_series_media(db, _media_root(), episode["series_id"], episode_id)
+        flash("Bölüm ve bağlı video dosyası silindi.", "success")
+    except (ValueError, OSError, sqlite3.Error) as error:
+        flash(f"Bölüm silinemedi: {error}", "error")
+    return redirect(url_for("series.library"))
 
 
 @bp.get("/library/<int:series_id>/player")
