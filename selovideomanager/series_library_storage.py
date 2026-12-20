@@ -64,7 +64,7 @@ def library_entries(db, root, query="", page=1, page_size=50):
     return list(result.values()), total
 
 
-def delete_series_media(db, root, series_id):
+def delete_series_media(db, root, series_id, episode_id=None):
     """Delete only files explicitly linked to this series. Keep records on failure."""
     root = Path(root).resolve()
     db.execute("BEGIN IMMEDIATE")
@@ -72,9 +72,14 @@ def delete_series_media(db, root, series_id):
     try:
         if not db.execute("SELECT 1 FROM tv_series WHERE id=?", (series_id,)).fetchone():
             raise ValueError("Dizi bulunamadı.")
-        episodes = db.execute(
-            "SELECT id, relative_path FROM series_episode WHERE series_id=?", (series_id,)
-        ).fetchall()
+        sql = "SELECT id, relative_path FROM series_episode WHERE series_id=?"
+        params = (series_id,)
+        if episode_id is not None:
+            sql += " AND id=?"
+            params += (episode_id,)
+        episodes = db.execute(sql, params).fetchall()
+        if episode_id is not None and not episodes:
+            raise ValueError("Bölüm bulunamadı.")
         if episodes and not root.is_dir():
             raise ValueError("Medya kök klasörüne erişilemiyor.")
         paths = []
@@ -108,7 +113,10 @@ def delete_series_media(db, root, series_id):
                 path.unlink()
                 removed.append(relative)
             db.execute("UPDATE movie SET present=0 WHERE relative_path=?", (relative,))
-        db.execute("DELETE FROM tv_series WHERE id=?", (series_id,))
+        if episode_id is None:
+            db.execute("DELETE FROM tv_series WHERE id=?", (series_id,))
+        else:
+            db.execute("DELETE FROM series_episode WHERE id=? AND series_id=?", (episode_id, series_id))
         db.commit()
         return len(removed)
     except Exception as error:
@@ -119,3 +127,45 @@ def delete_series_media(db, root, series_id):
             db.commit()
             raise ValueError(f"{len(removed)} dosya silindi, kalan işlem tamamlanamadı: {error}") from error
         raise
+
+
+def episode_table(db, root, query="", series_id=None, status="all", page=1, size=10, sort="id", direction="desc"):
+    columns = {"id": "ep.id", "name": "s.name", "clients": "clients", "added": "ep.added_at",
+               "duration": "ep.duration_seconds", "stream": "ep.height"}
+    order = columns.get(sort, "ep.id")
+    direction = "ASC" if direction == "asc" else "DESC"
+    conditions, params = [], []
+    if query:
+        conditions.append("(s.name LIKE ? OR ep.name LIKE ? OR ep.relative_path LIKE ?)")
+        params.extend([f"%{query}%"] * 3)
+    if series_id:
+        conditions.append("s.id=?")
+        params.append(series_id)
+    where = " WHERE " + " AND ".join(conditions) if conditions else ""
+    joins = """FROM series_episode ep JOIN tv_series s ON s.id=ep.series_id
+               JOIN series_season se ON se.id=ep.season_id"""
+    select = """SELECT ep.*, s.name AS series_name, s.poster_path, se.season_number,
+                se.name AS season_name,
+                (SELECT COUNT(DISTINCT ss.client_key) FROM media_user_stream_session ss
+                 WHERE ss.media_type='episode' AND ss.media_id=ep.id AND ss.last_seen_at>=?) AS clients """
+    sql = select + joins + where + f" ORDER BY {order} {direction}, ep.id DESC"
+    values = (active_cutoff(), *params)
+    if status == "all":
+        total = db.execute("SELECT COUNT(*) " + joins + where, params).fetchone()[0]
+        rows = db.execute(sql + " LIMIT ? OFFSET ?", (*values, size, (page - 1) * size)).fetchall()
+    else:
+        rows = db.execute(sql, values).fetchall()
+    result = []
+    for row in rows:
+        item = dict(row)
+        try:
+            item["ready"] = media_file(root, item["relative_path"]).is_file()
+        except (ValueError, OSError):
+            item["ready"] = False
+        if status != "all" and item["ready"] != (status == "ready"):
+            continue
+        result.append(item)
+    if status != "all":
+        total = len(result)
+        result = result[(page - 1) * size:page * size]
+    return result, total
