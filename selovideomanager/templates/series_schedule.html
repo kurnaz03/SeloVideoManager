@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Dizi yayın takvimi · SeloVideoManager{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/air-schedule.css') }}">{% endblock %}
+{% block content %}
+<header class="page-intro">
+  <div><h1>{% if selected == today %}Bugünkü diziler{% else %}Dizi yayın takvimi{% endif %}</h1>
+    <p>Haftalık yayın listesi · Türkiye saati</p></div>
+  <a class="action-link button-secondary" href="{{ url_for('main.dashboard') }}">Dashboard</a>
+</header>
+<section class="card">
+  <nav class="air-filters" aria-label="Yayın günü filtresi">
+    <a href="{{ url_for('series.schedule', day=today) }}" {% if selected == today %}aria-current="page"{% endif %}>Bugün</a>
+    {% for day in weekdays %}
+    <a href="{{ url_for('series.schedule', day=loop.index0) }}" {% if selected == loop.index0 %}aria-current="page"{% endif %}>{{ day }}</a>
+    {% endfor %}
+    <a href="{{ url_for('series.schedule', day='all') }}" {% if selected is none %}aria-current="page"{% endif %}>Tümü</a>
+  </nav>
+  <div class="air-table-wrap">
+    <table class="air-table">
+      <thead><tr><th>Dizi</th><th>Kanal</th><th>Yayın günü</th><th>Kategori</th></tr></thead>
+      <tbody>
+      {% for entry in entries %}
+      <tr>
+        <td><a href="{{ url_for('series.detail', series_id=entry.id) }}">{{ entry.name }}</a></td>
+        <td>{{ entry.broadcast_channel }}</td>
+        <td>{{ weekdays[entry.weekday] }}</td>
+        <td>{{ entry.category_name or 'Kategorisiz' }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="4">Bu gün için yayın kaydı bulunamadı. Dizi detayından yayın bilgisi ekleyebilirsin.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
