@@ -3,14 +3,14 @@
 {% block head_extra %}
 <style>
   .dashboard-series { margin-bottom: 1rem; }
-  .dashboard-series-strip { display: flex; gap: .9rem; overflow-x: auto; padding: .3rem .1rem .8rem; scroll-snap-type: x proximity; }
-  .dashboard-series-card { flex: 0 0 clamp(115px, 13vw, 165px); min-width: 0; scroll-snap-align: start; text-decoration: none; color: inherit; }
-  .dashboard-series-poster { display: block; position: relative; width: 100%; aspect-ratio: 2 / 3; overflow: hidden; border-radius: 12px; background: linear-gradient(145deg, #17394a, #087e91); box-shadow: 0 3px 12px #142b4b24; }
+  .dashboard-series-strip { display: flex; gap: .65rem; overflow-x: auto; padding: .3rem .1rem .65rem; scroll-snap-type: x proximity; }
+  .dashboard-series-card { flex: 0 0 clamp(76px, 8vw, 100px); min-width: 0; scroll-snap-align: start; text-decoration: none; color: inherit; }
+  .dashboard-series-poster { display: block; position: relative; width: 100%; aspect-ratio: 2 / 3; overflow: hidden; border-radius: 8px; background: linear-gradient(145deg, #17394a, #087e91); box-shadow: 0 3px 12px #142b4b24; }
   .dashboard-series-poster img { width: 100%; height: 100%; display: block; object-fit: cover; }
   .dashboard-series-placeholder { display: grid; width: 100%; height: 100%; place-items: center; color: #fff; font-size: 2rem; }
   .dashboard-series-card strong, .dashboard-series-card small { display: block; overflow-wrap: anywhere; }
-  .dashboard-series-card strong { margin-top: .55rem; line-height: 1.3; }
-  .dashboard-series-card small { margin-top: .25rem; color: var(--muted, #64748b); }
+  .dashboard-series-card strong { margin-top: .35rem; line-height: 1.25; font-size: .82rem; }
+  .dashboard-series-card small { margin-top: .15rem; font-size: .72rem; color: var(--muted, #64748b); }
   .dashboard-series-card:focus-visible { outline: 2px solid #087e91; outline-offset: 3px; border-radius: 12px; }
 </style>
 {% endblock %}
