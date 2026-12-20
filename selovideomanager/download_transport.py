@@ -17,10 +17,18 @@ def addresses(host, port):
 
 
 def validate(url, https_only=False):
-    p = urlsplit(url)
-    if p.scheme not in ({"https"} if https_only else {"http", "https"}) or not p.hostname or p.username or p.password or p.port not in (None, 80, 443):
-        raise ValueError("İndirme adresi geçersiz.")
-    addresses(p.hostname, p.port or (443 if p.scheme == "https" else 80))
+    try:
+        p = urlsplit(url)
+        port = p.port
+        host = p.hostname
+    except (TypeError, ValueError):
+        raise ValueError("İndirme sunucusunun adres biçimi geçersiz.") from None
+    if p.scheme not in ({"https"} if https_only else {"http", "https"}):
+        raise ValueError("Ddownload güvenli HTTPS indirme adresi döndürmedi." if https_only else "İndirme protokolü geçersiz.")
+    allowed_ports = (None, 443, 183) if https_only else (None, 80, 443, 183)
+    if not host or p.username or p.password or port not in allowed_ports:
+        raise ValueError("İndirme sunucusunun adresi veya portu desteklenmiyor.")
+    addresses(host, port or (443 if p.scheme == "https" else 80))
 
 
 class PublicHTTP(http.client.HTTPConnection):
