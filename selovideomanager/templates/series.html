@@ -10,7 +10,7 @@
 </header>
 
 <section class="card series-search-card" id="series-search-card">
-  <form class="series-search-form" method="get" action="{{ url_for('series.category', category_id=category.id) }}" data-suggest-url="{{ url_for('series.suggestions', category_id=category.id) }}" data-add-url="{{ url_for('series.add_from_tmdb', category_id=category.id) }}" data-csrf="{{ csrf_token() }}">
+  <form class="series-search-form" method="get" action="{{ url_for('series.category', category_id=category.id) }}" data-suggest-url="{{ url_for('series.suggestions', category_id=category.id) }}" data-add-url="{{ url_for('series.add_from_tmdb', category_id=category.id) }}" data-csrf="{{ csrf_token() }}" data-category-id="{{ category.id }}" data-detail-url="{{ url_for('series.detail', series_id=0) }}" data-move-url="{{ url_for('series.change_category', series_id=0) }}">
     <label for="series-query">Dizi adını yaz</label>
     <div class="series-search-controls"><input id="series-query" name="q" type="search" value="{{ query }}" placeholder="Örn. Kurtlar Vadisi"><button type="submit">Önerileri ara</button></div>
   </form>
@@ -27,11 +27,26 @@
           {% if item.first_air_date %}<p class="muted">{{ item.first_air_date[:4] }} · {{ item.first_air_date }}</p>{% endif %}
           <p>{{ item.overview or 'TMDB açıklaması yok.' }}</p>
         </div>
+        {% if item.existing %}
+          <div class="series-result-actions">
+            <p class="muted">Zaten kayıtlı · {{ item.existing.category_name or 'Kategorisiz' }}</p>
+            <a class="action-link" href="{{ url_for('series.detail', series_id=item.existing.id) }}">Kaydı aç</a>
+            {% if item.existing.category_id != category.id %}
+            <form method="post" action="{{ url_for('series.change_category', series_id=item.existing.id) }}" onsubmit="return confirm('Mevcut dizi bu kategoriye taşınsın mı?')">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="category_id" value="{{ category.id }}">
+              <input type="hidden" name="return_to_category" value="1">
+              <button type="submit">Bu kategoriye taşı</button>
+            </form>
+            {% endif %}
+          </div>
+        {% else %}
         <form method="post" action="{{ url_for('series.add_from_tmdb', category_id=category.id) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="tmdb_id" value="{{ item.id }}">
           <button type="submit">Dizi ekle</button>
         </form>
+        {% endif %}
       </article>
       {% endfor %}
       <p class="tmdb-credit">Dizi bilgileri The Movie Database (TMDB) kaynağından alınır.</p>
@@ -113,6 +128,38 @@
       }
       info.append(make("p", "", item.overview || "TMDB açıklaması yok."));
       row.append(info);
+
+      if (item.existing) {
+        const actions = make("div", "series-result-actions");
+        actions.append(make("p", "muted", "Zaten kayıtlı · " + (item.existing.category_name || "Kategorisiz")));
+        const link = make("a", "action-link", "Kaydı aç");
+        link.href = form.dataset.detailUrl.replace("/0", "/" + item.existing.id);
+        actions.append(link);
+        if (String(item.existing.category_id) !== form.dataset.categoryId) {
+          const move = make("form");
+          move.method = "post";
+          move.action = form.dataset.moveUrl.replace("/0", "/" + item.existing.id);
+          move.addEventListener("submit", (event) => {
+            if (!confirm("Mevcut dizi bu kategoriye taşınsın mı?")) event.preventDefault();
+          });
+          for (const [name, value] of Object.entries({
+            csrf_token: form.dataset.csrf, category_id: form.dataset.categoryId, return_to_category: "1"
+          })) {
+            const field = make("input");
+            field.type = "hidden";
+            field.name = name;
+            field.value = value;
+            move.append(field);
+          }
+          const button = make("button", "", "Bu kategoriye taşı");
+          button.type = "submit";
+          move.append(button);
+          actions.append(move);
+        }
+        row.append(actions);
+        list.append(row);
+        return;
+      }
 
       const addForm = make("form");
       addForm.method = "post";
