@@ -15,6 +15,14 @@ from .tmdb import TMDBError, get_tmdb_api_key, tmdb_request
 bp = Blueprint("series", __name__, url_prefix="/series")
 
 
+def _catalogued_series():
+    rows = get_db().execute(
+        """SELECT s.id, s.tmdb_id, s.category_id, c.name AS category_name
+           FROM tv_series s LEFT JOIN series_category c ON c.id = s.category_id"""
+    ).fetchall()
+    return {row["tmdb_id"]: dict(row) for row in rows}
+
+
 def _image_url(path, size="w342"):
     return f"https://image.tmdb.org/t/p/{size}{path}" if path else ""
 
@@ -106,6 +114,7 @@ def category(category_id):
         (category_id,),
     ).fetchall()
 
+    catalogued = _catalogued_series()
     query = request.args.get("q", "").strip()[:100]
     search_results = []
     search_error = ""
@@ -119,6 +128,7 @@ def category(category_id):
                     {"query": query, "language": "tr-TR", "include_adult": "false", "page": 1},
                 )
                 for item in payload.get("results", [])[:8]:
+                    item["existing"] = catalogued.get(item.get("id"))
                     item["poster_url"] = _image_url(item.get("poster_path"))
                     search_results.append(item)
             except TMDBError as error:
@@ -158,10 +168,12 @@ def suggestions(category_id):
     except TMDBError as error:
         return jsonify({"error": str(error)}), 502
 
+    catalogued = _catalogued_series()
     results = []
     for item in payload.get("results", [])[:8]:
         results.append({
             "id": item.get("id"),
+            "existing": catalogued.get(item.get("id")),
             "name": item.get("name") or item.get("original_name") or "",
             "first_air_date": item.get("first_air_date") or "",
             "overview": item.get("overview") or "",
@@ -180,6 +192,12 @@ def add_from_tmdb(category_id):
 
     try:
         tmdb_id = int(request.form.get("tmdb_id", ""))
+        if tmdb_id <= 0:
+            raise ValueError
+        existing = db.execute("SELECT id, category_id FROM tv_series WHERE tmdb_id = ?", (tmdb_id,)).fetchone()
+        if existing:
+            flash("Bu dizi zaten kayıtlı. Arama sonucundan mevcut kaydı açabilir veya kategorisini değiştirebilirsin.", "info")
+            return redirect(url_for("series.category", category_id=category_id))
         details = tmdb_request(f"tv/{tmdb_id}", {"language": "tr-TR"})
     except ValueError:
         flash("Geçersiz TMDB dizi numarası.", "error")
@@ -191,10 +209,6 @@ def add_from_tmdb(category_id):
     name = (details.get("name") or "").strip()
     if not name:
         flash("TMDB dizi adı döndürmedi.", "error")
-        return redirect(url_for("series.category", category_id=category_id))
-
-    if db.execute("SELECT 1 FROM tv_series WHERE tmdb_id = ?", (tmdb_id,)).fetchone():
-        flash("Bu dizi daha önce kataloğa eklenmiş.", "info")
         return redirect(url_for("series.category", category_id=category_id))
 
     try:
@@ -229,7 +243,13 @@ def add_from_tmdb(category_id):
             imported += 1
         db.commit()
         flash(f"“{name}” eklendi; TMDB'den {imported} sezon bilgisi alındı.", "success")
-    except (sqlite3.IntegrityError, TypeError, ValueError):
+    except sqlite3.IntegrityError:
+        db.rollback()
+        if db.execute("SELECT 1 FROM tv_series WHERE tmdb_id = ?", (tmdb_id,)).fetchone():
+            flash("Bu dizi zaten kayıtlı. Mevcut kaydı arama sonucundan açabilirsin.", "info")
+        else:
+            flash("Dizi veya sezon bilgileri kaydedilemedi.", "error")
+    except (TypeError, ValueError):
         db.rollback()
         flash("Dizi veya sezon bilgileri kaydedilemedi.", "error")
 
@@ -598,6 +618,8 @@ def change_category(series_id):
     db.execute("UPDATE tv_series SET category_id = ? WHERE id = ?", (category_id, series_id))
     db.commit()
     flash(f"“{show['name']}” dizisinin kategorisi güncellendi.", "success")
+    if category_id and request.form.get("return_to_category") == "1":
+        return redirect(url_for("series.category", category_id=category_id))
     return redirect(url_for("series.detail", series_id=series_id))
 
 
