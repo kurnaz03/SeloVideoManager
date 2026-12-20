@@ -1,0 +1,11 @@
+.air-fields { margin: 1rem 0; padding: 1rem; border: 1px solid var(--border, #d9e1ea); border-radius: 12px; }
+.air-fields legend { font-weight: 650; padding: 0 .4rem; }
+.air-fields > label { display: grid; gap: .35rem; max-width: 24rem; }
+.air-days, .air-filters { display: flex; flex-wrap: wrap; gap: .55rem; margin: .8rem 0; }
+.air-days label { display: inline-flex; align-items: center; gap: .3rem; padding: .3rem .6rem; border: 1px solid var(--border, #d9e1ea); border-radius: 8px; }
+.air-days input { width: auto; margin: 0; }
+.air-filters a { padding: .45rem .8rem; border: 1px solid var(--border, #d9e1ea); border-radius: 8px; text-decoration: none; }
+.air-filters a[aria-current="page"] { color: white; background: #087e91; border-color: #087e91; }
+.air-table-wrap { overflow-x: auto; }
+.air-table { width: 100%; border-collapse: collapse; text-align: left; }
+.air-table th, .air-table td { padding: .8rem; border-bottom: 1px solid var(--border, #d9e1ea); }
