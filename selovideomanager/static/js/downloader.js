@@ -365,7 +365,8 @@
         const fileInfo = job.file_name ? escapeHtml(job.file_name)
           : job.status === "pending_confirmation" ? "Henüz indirme başlamadı" : "Dosya henüz oluşmadı";
         return '<article class="download-job-row">' +
-          '<div class="download-job-top"><strong class="download-job-title" title="' + escapeHtml(name) + '">' +
+          '<div class="download-job-top"><span class="download-job-dot" aria-hidden="true" data-status="' + escapeHtml(job.status) + '"></span>' +
+          '<strong class="download-job-title" title="' + escapeHtml(name) + '">' +
           escapeHtml(name) + '</strong><span class="download-job-status" data-status="' + escapeHtml(job.status) + '">' +
           escapeHtml(labels[job.status] || job.status) + '</span></div>' +
           '<div class="download-job-progress"><progress aria-label="İndirme ilerlemesi" max="100" value="' + percent + '"></progress>' +

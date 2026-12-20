@@ -33,10 +33,15 @@
   .tmdb-preview h3{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin:0 0 .3rem;font-size:1rem;line-height:1.2}
   .tmdb-preview-copy p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;margin:0;color:var(--muted,#64748b);font-size:.86rem;line-height:1.35;overflow-wrap:anywhere}
   .tmdb-lookup-status{margin:0}
-  .download-job-list{display:grid;gap:.3rem}
-  .download-job-row{position:relative;display:grid;gap:0;padding:.3rem 1.1rem;border:1px solid var(--border,#d9e1ea);border-radius:10px;background:var(--surface,#fff);box-shadow:0 2px 8px #172b4d08}
+  .download-job-list{display:grid;gap:.2rem}
+  .download-job-row{position:relative;display:grid;gap:0;padding:.2rem 1.1rem;border:1px solid var(--border,#d9e1ea);border-radius:9px;background:var(--surface,#fff);box-shadow:0 2px 8px #172b4d08}
   .download-job-row:hover{border-color:#9bd7e0}
-  .download-job-top{display:flex;align-items:center;gap:.4rem;padding-right:5.2rem;min-width:0}
+  .download-job-top{display:flex;align-items:center;gap:.3rem;padding-right:5.2rem;min-width:0}
+  .download-job-dot{width:.55rem;height:.55rem;flex:0 0 .55rem;border-radius:50%;background:#98a2b3}
+  .download-job-dot[data-status="completed"]{background:#16a34a}
+  .download-job-dot[data-status="failed"]{background:#dc2626}
+  .download-job-dot[data-status="pending_confirmation"]{background:#f59e0b}
+  .download-job-dot[data-status="downloading"]{background:#2684ff}
   .download-job-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.25;color:var(--text,#1d2939);font-size:.92rem;font-weight:700}
   .download-job-badge,.download-job-status{display:inline-flex;align-items:center;border:1px solid #e4e9ef;border-radius:999px;padding:.05rem .4rem;line-height:1.2;background:#f8fafc;color:#475467;font-size:.72rem;font-weight:600;white-space:nowrap}
   .download-job-status{flex-shrink:0;border-color:#cfe8ed;background:#effbfc;color:#087e8b}
@@ -44,19 +49,19 @@
   .download-job-status[data-status="failed"]{border-color:#f4c7c7;background:#fff3f2;color:#b42318}
   .download-job-status[data-status="pending_confirmation"]{border-color:#f2d89a;background:#fff8e6;color:#875b00}
   .download-job-progress{display:flex;align-items:center;gap:.45rem;min-width:0;line-height:1.2}
-  .download-job-progress progress{flex:1;min-width:35px;width:100%;height:.35rem;accent-color:#13aab8}
+  .download-job-progress progress{flex:1;min-width:35px;width:100%;height:.25rem;accent-color:#13aab8}
   .download-job-progress small{font-size:.72rem;color:var(--muted,#667085);white-space:nowrap}
   .download-job-source{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.72rem;color:var(--muted,#667085)}
-  .download-job-more>summary{position:absolute;top:.3rem;right:1.1rem;cursor:pointer;list-style:none;border:1px solid var(--border,#d9e1ea);border-radius:6px;padding:.08rem .4rem;font-size:.72rem;line-height:1.3}
+  .download-job-more>summary{position:absolute;top:.2rem;right:1.1rem;cursor:pointer;list-style:none;border:1px solid var(--border,#d9e1ea);border-radius:6px;padding:.08rem .4rem;font-size:.72rem;line-height:1.3}
   .download-job-more>summary::-webkit-details-marker{display:none}
   .download-job-more:not([open]){height:0}
-  .download-job-more[open]{grid-row:3;margin-top:.2rem}
-  .download-job-details{display:grid;gap:.35rem;padding:.4rem 0;font-size:.8rem;color:var(--muted,#667085);overflow-wrap:anywhere}
+  .download-job-more[open]{grid-row:3;margin-top:.1rem}
+  .download-job-details{display:flex;flex-wrap:wrap;align-items:center;gap:.2rem .5rem;padding:.2rem 0;font-size:.76rem;color:var(--muted,#667085);overflow-wrap:anywhere}
   .download-job-details p{margin:0}
   .download-job-metrics,.download-job-badges{display:flex;flex-wrap:wrap;gap:.25rem .6rem}
   .download-job-error{color:#b42318}
-  .download-actions{display:flex;flex-wrap:wrap;gap:.3rem}
-  .download-actions button{padding:.25rem .55rem;font-size:.78rem;line-height:1.3;min-height:0}
+  .download-actions{display:flex;flex-wrap:wrap;gap:.25rem;flex-basis:100%}
+  .download-actions button{padding:.15rem .5rem;font-size:.75rem;line-height:1.3;min-height:0}
   .download-live{margin:0 0 1rem;padding:1rem;border:1px solid #b8e4eb;border-radius:12px;background:linear-gradient(110deg,#f0fbfc,#f4f8ff)}
   .download-live[hidden]{display:none}
   .download-live-heading{display:flex;justify-content:space-between;gap:.75rem;align-items:center}
@@ -67,7 +72,7 @@
   .download-report-dialog::backdrop{background:#10182888}
   .download-report-dialog pre{max-height:55vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#f6f8fa;border-radius:8px;padding:.85rem;font-size:.82rem}
   @media(max-width:900px){.download-layout{grid-template-columns:1fr}}
-  @media(max-width:600px){.download-job-row{padding:.3rem 1.1rem}.download-live-heading{align-items:flex-start;flex-direction:column}.download-live-meta{display:grid;grid-template-columns:1fr 1fr}.download-report-dialog{padding:.9rem}}
+  @media(max-width:600px){.download-job-row{padding:.2rem 1.1rem}.download-live-heading{align-items:flex-start;flex-direction:column}.download-live-meta{display:grid;grid-template-columns:1fr 1fr}.download-report-dialog{padding:.9rem}}
 </style>
 
 <div class="download-layout">
@@ -214,7 +219,7 @@
   <p data-report-error class="error"></p>
   <pre data-report-content></pre>
 </dialog>
-<script src="{{ url_for('static', filename='js/downloader.js', v='1.9.84') }}" defer></script>
+<script src="{{ url_for('static', filename='js/downloader.js', v='1.9.85') }}" defer></script>
 {% endblock %}
 
 
