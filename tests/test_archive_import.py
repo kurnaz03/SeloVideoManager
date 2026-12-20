@@ -1,6 +1,9 @@
 import shutil
+import stat
 import subprocess
 import tempfile
+from types import SimpleNamespace
+import zipfile
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -11,6 +14,26 @@ from selovideomanager import ddownload, download_archive
 
 
 class ArchiveImportTest(unittest.TestCase):
+    def test_archive_member_types(self):
+        import rarfile
+        windows = SimpleNamespace(host_os=0, mode=0x4000, file_redir=None)
+        download_archive.check_member_type(windows)
+        windows.file_redir = (1, 0, "target")
+        with self.assertRaises(ValueError):
+            download_archive.check_member_type(windows)
+        unix = SimpleNamespace(host_os=rarfile.RAR_OS_UNIX, mode=stat.S_IFIFO | 0o644, file_redir=None)
+        with self.assertRaises(ValueError):
+            download_archive.check_member_type(unix)
+        for kind in (stat.S_IFREG, stat.S_IFDIR, stat.S_IFLNK, stat.S_IFIFO):
+            entry = zipfile.ZipInfo("entry")
+            entry.create_system = 3
+            entry.external_attr = (kind | 0o644) << 16
+            if kind in (stat.S_IFLNK, stat.S_IFIFO):
+                with self.assertRaises(ValueError):
+                    download_archive.check_member_type(entry)
+            else:
+                download_archive.check_member_type(entry)
+
     def test_encrypted_zip_and_password_storage(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

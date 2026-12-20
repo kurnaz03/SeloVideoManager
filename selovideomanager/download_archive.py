@@ -57,6 +57,24 @@ def open_archive(path, password):
     return archive
 
 
+def check_member_type(item):
+    # RAR attributes from Windows are DOS attributes, not Unix file modes.
+    # Only interpret Unix type bits when the archive declares Unix attributes.
+    if getattr(item, "file_redir", None) is not None:
+        raise ValueError("Arşivde bağlantı veya özel dosya var.")
+    if callable(getattr(item, "is_symlink", None)) and item.is_symlink():
+        raise ValueError("Arşivde bağlantı veya özel dosya var.")
+    if hasattr(item, "create_system"):
+        mode = (item.external_attr >> 16) if item.create_system == 3 else 0
+    elif hasattr(item, "host_os"):
+        import rarfile
+        mode = item.mode if item.host_os == rarfile.RAR_OS_UNIX else 0
+    else:
+        raise ValueError("Arşiv dosya türü doğrulanamadı.")
+    if stat.S_IFMT(mode) not in (0, stat.S_IFREG, stat.S_IFDIR):
+        raise ValueError("Arşivde bağlantı veya özel dosya var.")
+
+
 def videos(archive, compressed_size):
     from .movies import VIDEO_EXTENSIONS
     entries = archive.infolist()
@@ -65,9 +83,7 @@ def videos(archive, compressed_size):
     found, total, names = [], 0, set()
     for item in entries:
         path = member_path(item.filename)
-        mode = (getattr(item, "external_attr", 0) >> 16) or getattr(item, "mode", 0)
-        if stat.S_ISLNK(mode) or stat.S_IFMT(mode) not in (0, stat.S_IFREG, stat.S_IFDIR) or getattr(item, "file_redir", None):
-            raise ValueError("Arşivde bağlantı veya özel dosya var.")
+        check_member_type(item)
         if item.is_dir() if hasattr(item, "is_dir") else item.isdir():
             continue
         key = str(path).casefold()
