@@ -72,7 +72,7 @@
           <span class="series-list-name"><strong>{{ item.name }}</strong><small>{% if item.first_air_date %}{{ item.first_air_date[:4] }} · {% endif %}{{ item.season_count }} sezon</small></span>
           <span class="category-row-arrow" aria-hidden="true">›</span>
         </a>
-        <form class="series-list-delete" method="post" action="{{ url_for('series.delete_series', series_id=item.id) }}" onsubmit="return confirm('“{{ item.name }}” dizisi ve tüm sezonları silinsin mi?')">
+        <form class="series-list-delete" method="post" action="{{ url_for('series.delete_series', series_id=item.id) }}" onsubmit="return confirm('Dizi, sezon kayıtları ve sunucudaki bağlı bölüm dosyaları kalıcı olarak silinsin mi?')">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button type="submit">Diziyi sil</button>
         </form>
