@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{% from "schedule_fields.html" import fields %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/air-schedule.css') }}">{% endblock %}
 {% block title %}{{ series.name }} · SeloVideoManager{% endblock %}
 {% block content %}
 <header class="page-intro">
@@ -22,6 +24,14 @@
       </div>
     </form>
   </div>
+</section>
+<section class="card">
+  <h2>Yayın takvimi</h2>
+  <form method="post" action="{{ url_for('series.update_schedule', series_id=series.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {{ fields(series.broadcast_channel, air_days, weekdays) }}
+    <button type="submit">Yayın bilgilerini kaydet</button>
+  </form>
 </section>
 <section class="card series-detail-card">
   {% if poster_url %}<img class="series-detail-poster" src="{{ poster_url }}" alt="{{ series.name }} afişi">{% endif %}
