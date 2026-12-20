@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{% from "schedule_fields.html" import fields %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/air-schedule.css') }}">{% endblock %}
 {% block title %}{{ category.name }} · SeloVideoManager
 
 
@@ -13,6 +15,7 @@
   <form class="series-search-form" method="get" action="{{ url_for('series.category', category_id=category.id) }}" data-suggest-url="{{ url_for('series.suggestions', category_id=category.id) }}" data-add-url="{{ url_for('series.add_from_tmdb', category_id=category.id) }}" data-csrf="{{ csrf_token() }}" data-category-id="{{ category.id }}" data-detail-url="{{ url_for('series.detail', series_id=0) }}" data-move-url="{{ url_for('series.change_category', series_id=0) }}">
     <label for="series-query">Dizi adını yaz</label>
     <div class="series-search-controls"><input id="series-query" name="q" type="search" value="{{ query }}" placeholder="Örn. Kurtlar Vadisi"><button type="submit">Önerileri ara</button></div>
+    {{ fields(request.args.get('broadcast_channel', ''), request.args.getlist('air_days'), weekdays) }}
   </form>
   <div class="series-live-results" id="series-live-results" aria-live="polite"></div>
   {% if search_error %}<div class="notice error" role="status">{{ search_error }}</div>{% endif %}
@@ -41,9 +44,11 @@
             {% endif %}
           </div>
         {% else %}
-        <form method="post" action="{{ url_for('series.add_from_tmdb', category_id=category.id) }}">
+        <form method="post" data-schedule-add action="{{ url_for('series.add_from_tmdb', category_id=category.id) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="tmdb_id" value="{{ item.id }}">
+          <input type="hidden" name="broadcast_channel" value="{{ request.args.get('broadcast_channel', '') }}">
+          {% for day in request.args.getlist('air_days') %}<input type="hidden" name="air_days" value="{{ day }}">{% endfor %}
           <button type="submit">Dizi ekle</button>
         </form>
         {% endif %}
@@ -85,6 +90,20 @@
   const input = document.getElementById("series-query");
   const results = document.getElementById("series-live-results");
   if (!form || !input || !results) return;
+
+  const copySchedule = (target) => {
+    target.querySelectorAll('[name="broadcast_channel"], [name="air_days"]').forEach((field) => field.remove());
+    for (const field of form.querySelectorAll('[name="broadcast_channel"], [name="air_days"]:checked')) {
+      const hidden = document.createElement("input");
+      hidden.type = "hidden";
+      hidden.name = field.name;
+      hidden.value = field.value;
+      target.append(hidden);
+    }
+  };
+  document.querySelectorAll("[data-schedule-add]").forEach((target) => {
+    target.addEventListener("submit", () => copySchedule(target));
+  });
 
   let timer;
   let controller;
@@ -175,6 +194,7 @@
       const button = make("button", "", "Diziyi ve sezonları ekle");
       button.type = "submit";
       addForm.append(csrf, id, button);
+      addForm.addEventListener("submit", () => copySchedule(addForm));
       row.append(addForm);
       list.append(row);
     });
