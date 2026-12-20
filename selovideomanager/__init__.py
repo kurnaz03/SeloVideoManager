@@ -214,6 +214,17 @@ def _init_db(app):
                 UNIQUE(season_id, episode_number)
             )"""
         )
+        series_columns = {row[1] for row in connection.execute("PRAGMA table_info(tv_series)")}
+        if "broadcast_channel" not in series_columns:
+            connection.execute("ALTER TABLE tv_series ADD COLUMN broadcast_channel TEXT NOT NULL DEFAULT ''")
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS series_air_day (
+                series_id INTEGER NOT NULL REFERENCES tv_series(id) ON DELETE CASCADE,
+                weekday INTEGER NOT NULL CHECK(weekday BETWEEN 0 AND 6),
+                PRIMARY KEY (series_id, weekday)
+            )"""
+        )
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_series_air_day_weekday ON series_air_day(weekday)")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_series_episode_season ON series_episode(season_id, episode_number)")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_tv_series_category ON tv_series(category_id)")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_series_season_series ON series_season(series_id)")
