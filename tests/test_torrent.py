@@ -1,4 +1,5 @@
 import importlib.util
+import io
 import sys
 import types
 import unittest
@@ -31,6 +32,20 @@ class TorrentTests(unittest.TestCase):
         for url in ("https://example.com/video.mp4", "file:///tmp/test.torrent"):
             with self.assertRaises(ValueError):
                 torrent.validate(url)
+
+    def test_upload_size_and_format(self):
+        class Upload:
+            filename = "sample.torrent"
+
+            def __init__(self, data):
+                self.stream = io.BytesIO(data)
+
+        fake_lt = types.SimpleNamespace(bdecode=lambda data: data, torrent_info=lambda data: data)
+        with patch.dict(sys.modules, {"libtorrent": fake_lt}):
+            self.assertEqual(torrent.read_upload(Upload(b"torrent")), b"torrent")
+            for data in (b"", b"x" * (8 * 1024 * 1024 + 1)):
+                with self.assertRaises(ValueError):
+                    torrent.read_upload(Upload(data))
 
     def test_public_torrent_validation(self):
         downloader = types.ModuleType("torrent_test_package.downloader")
