@@ -79,6 +79,9 @@
   };
   function updateFormOptions() {
     const source = sourceSelect.value;
+    const fields = document.querySelector("[data-download-fields]");
+    fields.hidden = source === "m3u";
+    fields.disabled = source === "m3u";
     document.querySelector("[data-hls-audio]").hidden = source !== "hls";
     document.querySelector("[data-archive-options]").hidden = !["direct", "ddownload"].includes(source);
     form.elements.archive_password.disabled = !["direct", "ddownload"].includes(source);
@@ -426,6 +429,7 @@
   });
   form.addEventListener("submit", async event => {
     event.preventDefault();
+    if (sourceSelect.value === "m3u") return;
     message.hidden = false;
     message.className = "notice";
     message.textContent = "İndirme kuyruğa ekleniyor…";
