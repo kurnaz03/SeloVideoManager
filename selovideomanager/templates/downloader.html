@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% block title %}İndirici · SeloVideoManager{% endblock %}
+{% block title %}İndirici · SeloVideoManager<script src="{{ url_for('static', filename='js/m3u_catalog.js', v='1.9.98') }}" defer></script>
+{% endblock %}
 {% block content %}
 <header class="page-intro">
   <div>
@@ -72,6 +73,14 @@
   .download-report-dialog pre{max-height:55vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#f6f8fa;border-radius:8px;padding:.85rem;font-size:.82rem}
   @media(max-width:900px){.download-layout{grid-template-columns:1fr}}
   @media(max-width:600px){.download-job-row{padding:.2rem 1.1rem}.download-live-heading{align-items:flex-start;flex-direction:column}.download-live-meta{display:grid;grid-template-columns:1fr 1fr}.download-report-dialog{padding:.9rem}}
+  .m3u-catalog{display:grid;gap:.5rem;margin:0 0 1.2rem;padding:1rem;border:1px solid var(--border,#d9e1ea);border-radius:10px}
+  .m3u-catalog [hidden]{display:none!important}
+  .m3u-catalog form,.m3u-catalog [data-m3u-browser]{display:grid;gap:.45rem}
+  .m3u-items{max-height:24rem;overflow:auto;display:grid;gap:.25rem}
+  .m3u-item,.m3u-pages{display:flex;align-items:center;justify-content:space-between;gap:.5rem}
+  .m3u-item{padding:.35rem .5rem;border:1px solid var(--border,#d9e1ea);border-radius:6px}
+  .m3u-item span{min-width:0;overflow-wrap:anywhere}
+  .m3u-item small{display:block;color:var(--muted,#667085)}
 </style>
 
 <div class="download-layout">
@@ -96,6 +105,32 @@
         <button type="button" data-dlc-use>İndirme formuna aktar</button>
       </div>
     </details>
+    <section class="m3u-catalog" aria-label="M3U listesinden indir">
+      <h3>M3U listesinden indir</h3>
+      <form data-m3u-import>
+        <label for="m3u-url">M3U liste bağlantısı</label>
+        <input id="m3u-url" type="url" required maxlength="4096" placeholder="https://.../playlist.m3u">
+        <button type="submit">Listeyi yükle</button>
+      </form>
+      <p data-m3u-status role="status" aria-live="polite"></p>
+      <div data-m3u-browser hidden>
+        <label for="m3u-search">Film veya dizi ara</label>
+        <input id="m3u-search" type="search" placeholder="İçerik veya grup adı">
+        <label for="m3u-kind">İçerik türü</label>
+        <select id="m3u-kind">
+          <option value="all">Tümü</option>
+          <option value="movie">Film</option>
+          <option value="series">Dizi</option>
+          <option value="unknown">Belirlenemeyen</option>
+        </select>
+        <div data-m3u-items class="m3u-items"></div>
+        <div class="m3u-pages">
+          <button type="button" class="button button-light" data-m3u-prev>Önceki</button>
+          <span data-m3u-page></span>
+          <button type="button" class="button button-light" data-m3u-next>Sonraki</button>
+        </div>
+      </div>
+    </section>
     <form data-download-form data-csrf="{{ csrf_token() }}" class="download-form">
       <label for="download-source">İndirme kaynağı</label>
       <select id="download-source" name="source_type" data-download-source>
@@ -222,7 +257,7 @@
   <p data-report-error class="error"></p>
   <pre data-report-content></pre>
 </dialog>
-<script src="{{ url_for('static', filename='js/downloader.js', v='1.9.97') }}" defer></script>
+<script src="{{ url_for('static', filename='js/downloader.js', v='1.9.98') }}" defer></script>
 {% endblock %}
 
 
