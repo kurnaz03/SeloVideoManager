@@ -448,7 +448,7 @@ def _register_media_file(app, row, path):
                     (stat.st_size, stat.st_mtime_ns, resolved.suffix.lower().lstrip("."), existing["id"]),
                 )
         else:
-            title = row["movie_title"] if target_type == "movie" and row["tmdb_id"] else ""
+            title = row["movie_title"] if target_type == "movie" else ""
             title = title or resolved.stem.replace("_", " ").replace(".", " ").replace("-", " ").strip()
             db.execute(
                 """INSERT INTO movie
@@ -959,6 +959,19 @@ def create_job():
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify(error="Geçersiz istek."), 400
+    playlist_item = None
+    if data.get("playlist_item_id") is not None:
+        from .m3u_playlist import selected_item
+        try:
+            playlist_item = selected_item(int(data["playlist_item_id"]))
+        except (ValueError, TypeError):
+            return jsonify(error="M3U içeriği geçersiz."), 400
+        if not playlist_item:
+            return jsonify(error="M3U içeriği değişti. Listeden yeniden seçin."), 409
+        data = dict(data)
+        data["url"] = playlist_item["url"]
+        data["source_type"] = "hls" if urlsplit(playlist_item["url"]).path.lower().endswith(".m3u8") else "direct"
+        data["audio_url"] = ""
     raw_url = data.get("url", "")
     url = raw_url.strip() if isinstance(raw_url, str) else ""
     source_type = data.get("source_type", "youtube")
@@ -1029,22 +1042,25 @@ def create_job():
     series_id = season_id = episode_number = tmdb_id = movie_release_year = None
     episode_name = movie_title = movie_overview = movie_poster_path = ""
     if target_type == "movie":
-        try:
-            tmdb_id = int(data.get("tmdb_id"))
-        except (TypeError, ValueError):
-            return jsonify(error="Film için önce TMDB önerilerinden bir film seçin."), 400
-        try:
-            details = tmdb_request(f"movie/{tmdb_id}", {"language": "tr-TR"})
-        except TMDBError as error:
-            return jsonify(error=str(error)), 400
-        movie_title = (details.get("title") or details.get("original_title") or "").strip()
-        if not movie_title:
-            return jsonify(error="TMDB film adı döndürmedi."), 400
-        release_date = details.get("release_date") or ""
-        if len(release_date) >= 4 and release_date[:4].isdigit():
-            movie_release_year = int(release_date[:4])
-        movie_overview = (details.get("overview") or "")[:4000]
-        movie_poster_path = (details.get("poster_path") or "")[:255]
+        if playlist_item and not data.get("tmdb_id"):
+            movie_title = playlist_item["name"]
+        else:
+            try:
+                tmdb_id = int(data.get("tmdb_id"))
+            except (TypeError, ValueError):
+                return jsonify(error="Film için önce TMDB önerilerinden bir film seçin."), 400
+            try:
+                details = tmdb_request(f"movie/{tmdb_id}", {"language": "tr-TR"})
+            except TMDBError as error:
+                return jsonify(error=str(error)), 400
+            movie_title = (details.get("title") or details.get("original_title") or "").strip()
+            if not movie_title:
+                return jsonify(error="TMDB film adı döndürmedi."), 400
+            release_date = details.get("release_date") or ""
+            if len(release_date) >= 4 and release_date[:4].isdigit():
+                movie_release_year = int(release_date[:4])
+            movie_overview = (details.get("overview") or "")[:4000]
+            movie_poster_path = (details.get("poster_path") or "")[:255]
     if target_type == "series":
         try:
             series_id = int(data.get("series_id"))
@@ -1332,3 +1348,8 @@ def jobs():
 
 
 
+
+
+from .m3u_playlist import bp as m3u_catalog_bp
+
+bp.register_blueprint(m3u_catalog_bp)
