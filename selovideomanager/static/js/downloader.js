@@ -82,6 +82,10 @@
     const fields = document.querySelector("[data-download-fields]");
     fields.hidden = source === "m3u";
     fields.disabled = source === "m3u";
+    document.querySelector("[data-torrent-options]").hidden = source !== "torrent";
+    const stopSharing = document.querySelector("[data-torrent-stop]");
+    document.querySelector("[data-torrent-duration]").hidden = stopSharing.checked;
+    document.querySelector("#torrent-minutes").disabled = source !== "torrent" || stopSharing.checked;
     document.querySelector("[data-hls-audio]").hidden = source !== "hls";
     document.querySelector("[data-archive-options]").hidden = !["direct", "ddownload"].includes(source);
     form.elements.archive_password.disabled = !["direct", "ddownload"].includes(source);
@@ -282,6 +286,7 @@
       actions.push(actionButton("cancel", "İptal", job.id));
       actions.push(actionButton("delete", "Sil", job.id));
     } else if (job.status === "downloading") {
+      if (job.torrent_seeding) actions.push(actionButton("stop_seeding", "Paylaşımı durdur", job.id));
       actions.push(actionButton("pause", "Durdur", job.id));
       actions.push(actionButton("cancel", "İptal", job.id));
     } else if (job.status === "paused") {
@@ -335,7 +340,7 @@
         return;
       }
       body.innerHTML = data.jobs.map(job => {
-        const source = job.source_type === "hls" ? "HLS" : job.source_type === "ddownload" ? "Ddownload Premium"
+        const source = job.source_type === "torrent" ? "Torrent" : job.source_type === "hls" ? "HLS" : job.source_type === "ddownload" ? "Ddownload Premium"
           : job.source_type === "archive" ? "RAR / ZIP" : job.source_type === "direct" ? "Doğrudan indirme" : "YouTube";
         const hierarchy = job.target_type === "series"
           ? [job.category_name, job.series_name, job.season_name,
@@ -372,7 +377,7 @@
           '<div class="download-job-top"><span class="download-job-dot" aria-hidden="true" data-status="' + escapeHtml(job.status) + '"></span>' +
           '<strong class="download-job-title" title="' + escapeHtml(name) + '">' +
           escapeHtml(name) + '</strong><span class="download-job-status" data-status="' + escapeHtml(job.status) + '">' +
-          escapeHtml(labels[job.status] || job.status) + '</span></div>' +
+          escapeHtml(job.torrent_seeding ? "Paylaşılıyor" : labels[job.status] || job.status) + '</span></div>' +
           '<div class="download-job-progress"><progress aria-label="İndirme ilerlemesi" max="100" value="' + percent + '"></progress>' +
           '<small>' + (job.status === "pending_confirmation" ? "Onay bekliyor" : percent.toFixed(1) + "%") + '</small>' +
           '<span class="download-job-source">' + escapeHtml((job.target_type === "series" ? "Dizi" : "Film") + " · " + source) + '</span></div>' +
@@ -388,12 +393,14 @@
       if (!body.contains(document.activeElement)) body.innerHTML = '<div class="empty-state">İndirme durumu alınamadı.</div>';
     }
   }
+  document.querySelector("[data-torrent-stop]").addEventListener("change", updateFormOptions);
   sourceSelect.addEventListener("change", () => {
     dlcSelection = "";
     const url = form.elements.url;
     url.placeholder = sourceSelect.value === "youtube"
       ? "https://www.youtube.com/watch?v=..."
-      : sourceSelect.value === "hls" ? "https://site.com/video.m3u8" : "https://site.com/video.mp4";
+      : sourceSelect.value === "hls" ? "https://site.com/video.m3u8"
+      : sourceSelect.value === "torrent" ? "magnet:?xt=urn:btih:... veya https://site.com/file.torrent" : "https://site.com/video.mp4";
     updateFormOptions();
   });
   targetSelect.addEventListener("change", () => {
@@ -444,6 +451,9 @@
       category_id: categorySelect.value,
       quality: qualitySelect.value
     };
+    if (sourceSelect.value === "torrent") {
+      payload.torrent_seed_minutes = document.querySelector("[data-torrent-stop]").checked ? 0 : Number(document.querySelector("#torrent-minutes").value);
+    }
     if (form.dataset.playlistItemId) payload.playlist_item_id = form.dataset.playlistItemId;
     if (targetSelect.value === "movie") {
       if (!selectedMovie && !form.dataset.playlistItemId) {
@@ -529,6 +539,7 @@
         message.className = "notice success";
         message.textContent = action === "pause" ? "İndirme durduruldu."
           : action === "start" ? "İndirme başlatıldı veya devam ettiriliyor."
+          : action === "stop_seeding" ? "Paylaşımı durdurma isteği gönderildi."
           : action === "cancel" ? "İptal isteği gönderildi."
           : "Kuyruk kaydı silindi; medya dosyası korundu.";
       }
