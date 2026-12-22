@@ -35,7 +35,27 @@ def validate(url):
     _validate_public_url(url)
 
 
-def _parameters(lt, url):
+def read_upload(upload):
+    if not (upload.filename or "").lower().endswith(".torrent"):
+        raise ValueError("Yalnızca .torrent dosyası yükleyin.")
+    data = upload.stream.read(8 * 1024 * 1024 + 1)
+    if not data or len(data) > 8 * 1024 * 1024:
+        raise ValueError("Torrent dosyası boş veya 8 MB sınırını aşıyor.")
+    try:
+        import libtorrent as lt
+        lt.torrent_info(lt.bdecode(data))
+    except ImportError:
+        raise ValueError("Torrent bileşeni eksik. Panelin Python bağımlılıklarını güncelleyin.") from None
+    except Exception:
+        raise ValueError("Geçerli bir torrent dosyası değil.") from None
+    return data
+
+
+def _parameters(lt, url, metadata=None):
+    if metadata is not None:
+        params = lt.add_torrent_params()
+        params.ti = lt.torrent_info(lt.bdecode(bytes(metadata)))
+        return params
     if valid_magnet(url):
         return lt.parse_magnet_uri(url)
     from .downloader import _validate_public_url, _PublicRedirectHandler
@@ -61,7 +81,8 @@ def run(app, row, target_dir):
     if stage.is_symlink() or stage.resolve().parent != target_dir.resolve():
         raise ValueError("Torrent çalışma klasörü güvenli değil.")
     stage.mkdir(exist_ok=True)
-    params = _parameters(lt, row["url"])
+    metadata = row["torrent_metadata"] if "torrent_metadata" in row.keys() else None
+    params = _parameters(lt, row["url"], metadata)
     params.save_path = str(stage.resolve())
     params.flags |= lt.torrent_flags.upload_mode
     params.flags &= ~lt.torrent_flags.auto_managed
