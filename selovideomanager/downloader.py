@@ -1156,6 +1156,25 @@ def archive_password(job_id):
     return jsonify(ok=True)
 
 
+@bp.post("/jobs/clear")
+@login_required
+def clear_jobs():
+    db = get_db()
+    # Claim and deletion both use conditional writes, so a worker cannot start a deleted job.
+    rows = db.execute(
+        """DELETE FROM download_job
+           WHERE worker_active = 0 AND status IN
+             ('pending_confirmation', 'queued', 'completed', 'failed', 'cancelled')
+           RETURNING id, source_type"""
+    ).fetchall()
+    db.commit()
+    from . import download_archive
+    for row in rows:
+        if row["source_type"] in {"ddownload", "archive"}:
+            download_archive.cleanup(row["id"])
+    return jsonify(ok=True, deleted=len(rows))
+
+
 @bp.post("/jobs/<int:job_id>/action")
 @login_required
 def job_action(job_id):
