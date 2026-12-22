@@ -1,0 +1,173 @@
+"""Download a single video from a torrent, stopping sharing when requested."""
+import re
+import shutil
+import socket
+import time
+import urllib.request
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from . import get_db
+
+
+def valid_magnet(url):
+    if not isinstance(url, str) or not 1 <= len(url) <= 8192 or any(ord(c) < 32 for c in url):
+        return False
+    try:
+        parts = urlsplit(url)
+        hashes = parse_qs(parts.query).get("xt", [])
+        return parts.scheme.lower() == "magnet" and any(
+            re.fullmatch(r"urn:btih:(?:[0-9a-f]{40}|[a-z2-7]{32})", h, re.I) for h in hashes
+        )
+    except ValueError:
+        return False
+
+
+def validate(url):
+    if valid_magnet(url):
+        return
+    if not isinstance(url, str) or len(url) > 4096:
+        raise ValueError("Geçerli bir magnet veya .torrent bağlantısı girin.")
+    parts = urlsplit(url)
+    if parts.scheme not in {"http", "https"} or not parts.path.lower().endswith(".torrent"):
+        raise ValueError("Geçerli bir magnet veya .torrent bağlantısı girin.")
+    from .downloader import _validate_public_url
+    _validate_public_url(url)
+
+
+def _parameters(lt, url):
+    if valid_magnet(url):
+        return lt.parse_magnet_uri(url)
+    from .downloader import _validate_public_url, _PublicRedirectHandler
+    _validate_public_url(url)
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _PublicRedirectHandler())
+    with opener.open(urllib.request.Request(url, headers={"User-Agent": "SeloVideoManager/1.0"}), timeout=30) as response:
+        data = response.read(8 * 1024 * 1024 + 1)
+    if len(data) > 8 * 1024 * 1024:
+        raise ValueError("Torrent dosyası 8 MB sınırını aşıyor.")
+    params = lt.add_torrent_params()
+    params.ti = lt.torrent_info(lt.bdecode(data))
+    return params
+
+
+def run(app, row, target_dir):
+    try:
+        import libtorrent as lt
+    except ImportError:
+        raise ValueError("Torrent bileşeni eksik. Panelin Python bağımlılıklarını güncelleyin.") from None
+    from .downloader import DownloadCancelled, _update, _format_rate, _safe_component, _unique_path
+    job_id = int(row["id"])
+    stage = target_dir / f".selo-torrent-{job_id}"
+    if stage.is_symlink() or stage.resolve().parent != target_dir.resolve():
+        raise ValueError("Torrent çalışma klasörü güvenli değil.")
+    stage.mkdir(exist_ok=True)
+    params = _parameters(lt, row["url"])
+    params.save_path = str(stage.resolve())
+    params.flags |= lt.torrent_flags.upload_mode
+    params.flags &= ~lt.torrent_flags.auto_managed
+    params.flags &= ~lt.torrent_flags.paused
+    session = lt.session({
+        "listen_interfaces": "0.0.0.0:0,[::]:0",
+        "enable_upnp": False, "enable_natpmp": False, "enable_lsd": False,
+        "alert_mask": int(lt.alert.category_t.storage_notification) | int(lt.alert.category_t.error_notification),
+    })
+    handle = None
+    try:
+        # Keep local and private addresses out of peer connections.
+        filt = lt.ip_filter()
+        for first, last in (
+            ("0.0.0.0", "0.255.255.255"), ("10.0.0.0", "10.255.255.255"),
+            ("127.0.0.0", "127.255.255.255"), ("169.254.0.0", "169.254.255.255"),
+            ("172.16.0.0", "172.31.255.255"), ("192.168.0.0", "192.168.255.255"),
+            ("::", "::1"), ("fc00::", "fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"),
+            ("fe80::", "febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff"),
+        ):
+            filt.add_rule(first, last, 1)
+        session.set_ip_filter(filt)
+        handle = session.add_torrent(params)
+        selected = False
+        paused = False
+        last_update = 0
+        seed_started = None
+        started = time.monotonic()
+        video_path = None
+        video_size = 0
+        while True:
+            with app.app_context():
+                state = get_db().execute(
+                    "SELECT status,pause_requested,cancel_requested,torrent_stop_requested FROM download_job WHERE id=?",
+                    (job_id,),
+                ).fetchone()
+            if not state or state["cancel_requested"] or state["status"] in {"cancelled", "cancelling"}:
+                raise DownloadCancelled("İndirme iptal edildi.")
+            want_pause = bool(state["pause_requested"] or state["status"] == "paused")
+            if want_pause != paused:
+                handle.pause() if want_pause else handle.resume()
+                paused = want_pause
+            if paused:
+                time.sleep(.3)
+                continue
+            status = handle.status()
+            if status.errc.value():
+                raise ValueError("Torrent hatası: " + status.errc.message())
+            alerts = session.pop_alerts()
+            now = time.monotonic()
+            if not selected and status.has_metadata:
+                info = handle.torrent_file()
+                files = info.files()
+                from .movies import VIDEO_EXTENSIONS
+                videos = [i for i in range(files.num_files())
+                          if Path(files.file_path(i)).suffix.lower() in VIDEO_EXTENSIONS]
+                if len(videos) != 1:
+                    raise ValueError("Torrent tam olarak bir video içermeli. Çoklu video paketlerini ayrı indirin.")
+                index = videos[0]
+                video_size = files.file_size(index)
+                video_path = (stage / files.file_path(index)).resolve()
+                if not video_path.is_relative_to(stage.resolve()) or files.file_size(index) <= 0:
+                    raise ValueError("Torrent video yolu veya boyutu geçersiz.")
+                priorities = [0] * files.num_files()
+                priorities[index] = 4
+                handle.prioritize_files(priorities)
+                handle.unset_flags(lt.torrent_flags.upload_mode)
+                selected = True
+                time.sleep(.3)
+                continue
+            if not selected and now - started > 600:
+                raise ValueError("Torrent bilgisi alınamadı. Magnet bağlantısını ve eşleri kontrol edin.")
+            if selected and status.is_finished and status.total_wanted > 0:
+                minutes = int(row["torrent_seed_minutes"] or 0)
+                if seed_started is None:
+                    seed_started = now
+                    _update(app, job_id, torrent_seeding=1, progress=100, speed="Paylaşılıyor", eta_seconds=0)
+                if minutes <= 0 or state["torrent_stop_requested"] or now - seed_started >= minutes * 60:
+                    handle.pause()
+                    session.pause()
+                    break
+            if selected and seed_started is None and now - last_update >= 1:
+                _update(app, job_id, progress=min(99.9, status.progress * 100),
+                        speed=_format_rate(status.download_rate), downloaded_bytes=status.total_wanted_done,
+                        eta_seconds=None)
+                last_update = now
+            time.sleep(.3)
+        # Flush verified pieces before moving the selected file.
+        handle.flush_cache()
+        deadline = time.monotonic() + 20
+        flushed = False
+        while time.monotonic() < deadline:
+            if any(isinstance(a, lt.cache_flushed_alert) for a in session.pop_alerts()):
+                flushed = True
+                break
+            time.sleep(.1)
+        if not flushed:
+            raise ValueError("Torrent dosyası diske yazılamadı. Yeniden deneyin.")
+        if not video_path or not video_path.is_file() or video_path.is_symlink() or video_path.stat().st_size != video_size:
+            raise ValueError("İndirilen video dosyası bulunamadı.")
+        destination = _unique_path(target_dir / f"{_safe_component(video_path.stem)} [job{job_id}]{video_path.suffix.lower()}")
+        video_path.replace(destination)
+        shutil.rmtree(stage, ignore_errors=True)
+        return destination
+    finally:
+        session.pause()
+        if handle is not None:
+            session.remove_torrent(handle)
+        _update(app, job_id, torrent_seeding=0, torrent_stop_requested=0)
