@@ -16,6 +16,9 @@
   .download-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:.7rem;border:0;padding:0;margin:0;min-width:0}
   .download-form :is(label,input,select,button){grid-column:auto;grid-row:auto}
   .download-form label{font-weight:600;margin:0}
+  .download-form [data-torrent-options]{display:grid;gap:.45rem}
+  .download-form [data-torrent-stop]{width:auto;margin:0}
+  .download-form [data-torrent-options] > label{display:flex;align-items:center;gap:.45rem}
   .download-form :is([data-quality-field],[data-category-for],[data-hls-audio],.tmdb-movie-search){display:grid;grid-template-columns:minmax(0,1fr);gap:.45rem;min-width:0}
   .download-form :is(input,select,button){min-width:0;max-width:100%}
   .download-form [type="submit"]{justify-self:stretch;white-space:normal}
@@ -117,13 +120,22 @@
         <option value="hls">HLS (m3u8) / ayrı ses ve video</option>
         <option value="ddownload">Ddownload Premium</option>
         <option value="m3u">M3U listesinden indir</option>
+        <option value="torrent">Torrent (magnet / .torrent)</option>
       </select>
 
       <fieldset class="download-fields" data-download-fields>
       <label for="download-url">Video bağlantısı</label>
-      <input id="download-url" name="url" type="url" inputmode="url" maxlength="4096"
+      <input id="download-url" name="url" type="url" inputmode="url" maxlength="8192"
              placeholder="https://www.youtube.com/watch?v=..." required>
 
+      <div data-torrent-options hidden>
+        <label><input type="checkbox" data-torrent-stop checked> İndirme bitince paylaşımı durdur</label>
+        <div data-torrent-duration hidden>
+          <label for="torrent-minutes">Paylaşım süresi (dakika)</label>
+          <input id="torrent-minutes" type="number" min="1" max="1440" value="30">
+        </div>
+        <p class="muted">Magnet veya .torrent bağlantısı girin. Tek video içeren torrentler desteklenir.</p>
+      </div>
       <div data-hls-audio hidden>
         <label for="download-audio-url">Ses m3u8 bağlantısı (isteğe bağlı)</label>
         <input id="download-audio-url" name="audio_url" type="url" maxlength="4096" placeholder="https://.../audio.m3u8">
@@ -264,7 +276,7 @@
   <p data-report-error class="error"></p>
   <pre data-report-content></pre>
 </dialog>
-<script src="{{ url_for('static', filename='js/downloader.js', v='1.9.99') }}" defer></script>
+<script src="{{ url_for('static', filename='js/downloader.js', v='1.9.101') }}" defer></script>
 <script src="{{ url_for('static', filename='js/m3u_catalog.js', v='1.9.99') }}" defer></script>
 {% endblock %}
 
