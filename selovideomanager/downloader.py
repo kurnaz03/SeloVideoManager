@@ -28,7 +28,7 @@ from .tmdb import TMDBError, tmdb_request
 bp = Blueprint("downloader", __name__, url_prefix="/downloader")
 ALLOWED_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}
 QUALITIES = {"best", "1080", "720", "480"}
-SOURCE_TYPES = {"youtube", "direct", "hls", "ddownload", "archive"}
+SOURCE_TYPES = {"youtube", "direct", "hls", "ddownload", "archive", "torrent"}
 TARGET_TYPES = {"movie", "series"}
 _worker_thread = None
 _worker_lock = threading.Lock()
@@ -86,6 +86,9 @@ def init_db(app):
             ("downloaded_bytes", "INTEGER NOT NULL DEFAULT 0"),
             ("error_report", "TEXT NOT NULL DEFAULT ''"),
             ("worker_server_id", "INTEGER"),
+            ("torrent_seed_minutes", "INTEGER NOT NULL DEFAULT 0"),
+            ("torrent_seeding", "INTEGER NOT NULL DEFAULT 0"),
+            ("torrent_stop_requested", "INTEGER NOT NULL DEFAULT 0"),
         ):
             if name not in columns:
                 db.execute(f"ALTER TABLE download_job ADD COLUMN {name} {declaration}")
@@ -521,7 +524,7 @@ def _update(app, job_id, **values):
     allowed = {
         "status", "progress", "file_path", "error", "priority", "pause_requested",
         "cancel_requested", "process_pid", "worker_active", "speed", "eta_seconds",
-        "downloaded_bytes", "error_report",
+        "downloaded_bytes", "error_report", "torrent_seeding", "torrent_stop_requested",
     }
     values = {key: value for key, value in values.items() if key in allowed}
     if not values:
@@ -569,6 +572,9 @@ def _run_job(app, row):
         elif len(existing_files) == 1:
             # A prior download may have completed before catalog registration failed.
             destination = existing_files[0]
+        elif row["source_type"] == "torrent":
+            from . import download_torrent
+            destination = download_torrent.run(app, row, target_dir)
         elif row["source_type"] == "hls":
             destination = _download_hls(app, row, target_dir, report_lines)
         elif row["source_type"] == "direct":
@@ -698,7 +704,7 @@ def _run_job(app, row):
         report_lines.append(f"Hata: {type(error).__name__}: {error}")
         _update(
             app, job_id, status="failed", error=message[:300],
-            error_report=_safe_report(report_lines), process_pid=None,
+            error_report=_safe_report(report_lines), process_pid=None, worker_active=0,
             pause_requested=0, cancel_requested=0, speed="", eta_seconds=None,
         )
     finally:
@@ -719,7 +725,7 @@ def _run_job(app, row):
 
 def _choose_worker_server(db, source_type):
     # Saved YouTube cookies remain on the main server; remote agents never receive them.
-    if source_type in {"hls", "ddownload", "archive"}:
+    if source_type in {"hls", "ddownload", "archive", "torrent"}:
         return None
     if source_type == "youtube":
         try:
@@ -1013,6 +1019,16 @@ def create_job():
         return jsonify(error="İndirme kaynağını ve hedef türünü kontrol edin."), 400
     if not isinstance(quality, str) or quality not in QUALITIES:
         return jsonify(error="Video kalite seçimini kontrol edin."), 400
+    seed_minutes = 0
+    if source_type == "torrent":
+        from . import download_torrent
+        try:
+            download_torrent.validate(url)
+            seed_minutes = int(data.get("torrent_seed_minutes", 0))
+            if not 0 <= seed_minutes <= 1440:
+                raise ValueError("Paylaşım süresi 0 ile 1440 dakika arasında olmalıdır.")
+        except (TypeError, ValueError) as error:
+            return jsonify(error=str(error)), 400
     if source_type == "youtube" and not _valid_youtube_url(url):
         return jsonify(error="Geçerli bir YouTube video bağlantısı girin."), 400
     if source_type in {"direct", "archive"} and not _valid_direct_url(url):
@@ -1110,6 +1126,8 @@ def create_job():
          episode_number, episode_name, tmdb_id, movie_title, movie_overview,
          movie_poster_path, movie_release_year, "pending_confirmation", worker_server_id, audio_url),
     )
+    if source_type == "torrent":
+        db.execute("UPDATE download_job SET torrent_seed_minutes=? WHERE id=?", (seed_minutes, cursor.lastrowid))
     db.commit()
     if dlc_parts:
         from . import download_dlc
@@ -1198,12 +1216,19 @@ def job_action(job_id):
     action = data.get("action")
     db = get_db()
     job = db.execute(
-        "SELECT id, status, process_pid, worker_active, source_type FROM download_job WHERE id = ?",
+        "SELECT id, status, process_pid, worker_active, source_type, torrent_seeding FROM download_job WHERE id = ?",
         (job_id,),
     ).fetchone()
     if not job:
         return jsonify(error="Kuyruk kaydı bulunamadı."), 404
     status = job["status"]
+
+    if action == "stop_seeding":
+        if job["source_type"] != "torrent" or not job["torrent_seeding"]:
+            return jsonify(error="Bu kayıt şu anda paylaşılmıyor."), 409
+        db.execute("UPDATE download_job SET torrent_stop_requested=1 WHERE id=?", (job_id,))
+        db.commit()
+        return jsonify(ok=True)
 
     if action == "start":
         if status == "paused":
@@ -1307,7 +1332,7 @@ def jobs():
                   j.series_id, j.season_id, j.episode_number, j.episode_name,
                   j.tmdb_id, j.movie_title, j.movie_release_year,
                   j.status, j.progress, j.file_path, j.error, j.created_at,
-                  j.speed, j.eta_seconds, j.downloaded_bytes, j.worker_server_id,
+                  j.speed, j.eta_seconds, j.downloaded_bytes, j.worker_server_id, j.torrent_seeding,
                   (SELECT name FROM balance_server WHERE id = j.worker_server_id) AS worker_server_name,
                   CASE WHEN j.target_type = 'series'
                        THEN (SELECT name FROM series_category WHERE id = j.category_id)
@@ -1331,6 +1356,7 @@ def jobs():
         jobs=[{
             "id": row["id"], "url": row["url"], "quality": row["quality"],
             "source_type": row["source_type"], "target_type": row["target_type"],
+            "torrent_seeding": bool(row["torrent_seeding"]),
             "category_name": row["category_name"] or "",
             "series_name": row["series_name"] or "", "season_name": row["season_name"] or "",
             "episode_number": row["episode_number"], "episode_name": row["episode_name"] or "",
