@@ -10,9 +10,12 @@
   const pageLabel = document.querySelector("[data-m3u-page]");
   const form = document.querySelector("[data-download-form]");
   const csrf = form.dataset.csrf;
+  const sourceSelect = form.querySelector("[data-download-source]");
+  const catalog = document.querySelector(".m3u-catalog");
   let page = 1, total = 0, sequence = 0, timer, poll;
 
   async function load() {
+    if (sourceSelect.value !== "m3u") return;
     const current = ++sequence;
     const params = new URLSearchParams({page: String(page), q: search.value.trim(), kind: kind.value});
     try {
@@ -115,5 +118,15 @@
   kind.addEventListener("change", () => { page = 1; load(); });
   prev.addEventListener("click", () => { if (page > 1) { page--; load(); } });
   next.addEventListener("click", () => { if (page * 50 < total) { page++; load(); } });
-  load();
+  function updateCatalog() {
+    catalog.hidden = sourceSelect.value !== "m3u";
+    if (catalog.hidden) {
+      clearTimeout(poll);
+      sequence++;
+    } else {
+      load();
+    }
+  }
+  sourceSelect.addEventListener("change", updateCatalog);
+  updateCatalog();
 })();
