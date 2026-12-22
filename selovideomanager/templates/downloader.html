@@ -129,12 +129,14 @@
              placeholder="https://www.youtube.com/watch?v=..." required>
 
       <div data-torrent-options hidden>
+        <label for="torrent-file">Torrent dosyası yükle</label>
+        <input id="torrent-file" type="file" accept=".torrent,application/x-bittorrent" data-torrent-file disabled>
         <label><input type="checkbox" data-torrent-stop checked> İndirme bitince paylaşımı durdur</label>
         <div data-torrent-duration hidden>
           <label for="torrent-minutes">Paylaşım süresi (dakika)</label>
           <input id="torrent-minutes" type="number" min="1" max="1440" value="30">
         </div>
-        <p class="muted">Magnet veya .torrent bağlantısı girin. Tek video içeren torrentler desteklenir.</p>
+        <p class="muted">Magnet veya .torrent bağlantısı girin ya da dosya yükleyin (en fazla 8 MB). Tek video içeren torrentler desteklenir.</p>
       </div>
       <div data-hls-audio hidden>
         <label for="download-audio-url">Ses m3u8 bağlantısı (isteğe bağlı)</label>
@@ -276,7 +278,7 @@
   <p data-report-error class="error"></p>
   <pre data-report-content></pre>
 </dialog>
-<script src="{{ url_for('static', filename='js/downloader.js', v='1.9.101') }}" defer></script>
+<script src="{{ url_for('static', filename='js/downloader.js', v='1.9.102') }}" defer></script>
 <script src="{{ url_for('static', filename='js/m3u_catalog.js', v='1.9.99') }}" defer></script>
 {% endblock %}
 
