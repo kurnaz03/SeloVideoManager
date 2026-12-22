@@ -66,7 +66,8 @@
     dlcStatus.textContent = "Seçim aktarıldı. Hedefi seçip kuyruğa ekleyin.";
     targetSelect.focus();
   });
-  form.elements.url.addEventListener("input", () => { dlcSelection = ""; });
+  form.elements.url.addEventListener("input", () => { dlcSelection = ""; delete form.dataset.playlistItemId; });
+  sourceSelect.addEventListener("change", () => { delete form.dataset.playlistItemId; });
   const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[char]);
@@ -439,14 +440,15 @@
       category_id: categorySelect.value,
       quality: qualitySelect.value
     };
+    if (form.dataset.playlistItemId) payload.playlist_item_id = form.dataset.playlistItemId;
     if (targetSelect.value === "movie") {
-      if (!selectedMovie) {
+      if (!selectedMovie && !form.dataset.playlistItemId) {
         message.className = "notice error";
         message.textContent = "Devam etmek için film adını yazıp TMDB önerilerinden bir kayıt seçin.";
         movieTitleInput.focus();
         return;
       }
-      payload.tmdb_id = selectedMovie.tmdb_id;
+      if (selectedMovie) payload.tmdb_id = selectedMovie.tmdb_id;
     }
     if (targetSelect.value === "series") {
       payload.series_id = seriesSelect.value;
