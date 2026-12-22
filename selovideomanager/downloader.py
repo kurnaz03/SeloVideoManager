@@ -1,5 +1,6 @@
 import email.message
 import ipaddress
+import json
 import os
 try:
     import fcntl
@@ -89,6 +90,7 @@ def init_db(app):
             ("torrent_seed_minutes", "INTEGER NOT NULL DEFAULT 0"),
             ("torrent_seeding", "INTEGER NOT NULL DEFAULT 0"),
             ("torrent_stop_requested", "INTEGER NOT NULL DEFAULT 0"),
+            ("torrent_metadata", "BLOB"),
         ):
             if name not in columns:
                 db.execute(f"ALTER TABLE download_job ADD COLUMN {name} {declaration}")
@@ -962,7 +964,19 @@ def series_options():
 @bp.post("/jobs")
 @login_required
 def create_job():
-    data = request.get_json(silent=True)
+    torrent_upload = None
+    if request.mimetype == "multipart/form-data":
+        if not request.content_length or request.content_length > 9 * 1024 * 1024:
+            return jsonify(error="Torrent yüklemesi 8 MB sınırını aşıyor."), 413
+        try:
+            data = json.loads(request.form.get("payload", ""))
+        except (ValueError, TypeError):
+            return jsonify(error="Geçersiz istek."), 400
+        torrent_upload = request.files.get("torrent_file")
+        if not torrent_upload or not isinstance(data, dict) or data.get("source_type") != "torrent":
+            return jsonify(error="Geçerli bir torrent dosyası seçin."), 400
+    else:
+        data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify(error="Geçersiz istek."), 400
     playlist_item = None
@@ -1020,10 +1034,16 @@ def create_job():
     if not isinstance(quality, str) or quality not in QUALITIES:
         return jsonify(error="Video kalite seçimini kontrol edin."), 400
     seed_minutes = 0
+    torrent_metadata = None
     if source_type == "torrent":
         from . import download_torrent
         try:
-            download_torrent.validate(url)
+            if torrent_upload:
+                torrent_metadata = download_torrent.read_upload(torrent_upload)
+                from werkzeug.utils import secure_filename
+                url = "torrent-upload:" + (secure_filename(torrent_upload.filename or "") or "upload.torrent")[:180]
+            else:
+                download_torrent.validate(url)
             seed_minutes = int(data.get("torrent_seed_minutes", 0))
             if not 0 <= seed_minutes <= 1440:
                 raise ValueError("Paylaşım süresi 0 ile 1440 dakika arasında olmalıdır.")
@@ -1127,7 +1147,8 @@ def create_job():
          movie_poster_path, movie_release_year, "pending_confirmation", worker_server_id, audio_url),
     )
     if source_type == "torrent":
-        db.execute("UPDATE download_job SET torrent_seed_minutes=? WHERE id=?", (seed_minutes, cursor.lastrowid))
+        db.execute("UPDATE download_job SET torrent_seed_minutes=?, torrent_metadata=? WHERE id=?",
+                   (seed_minutes, torrent_metadata, cursor.lastrowid))
     db.commit()
     if dlc_parts:
         from . import download_dlc
