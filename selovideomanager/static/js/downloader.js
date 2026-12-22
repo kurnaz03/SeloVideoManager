@@ -83,6 +83,11 @@
     fields.hidden = source === "m3u";
     fields.disabled = source === "m3u";
     document.querySelector("[data-torrent-options]").hidden = source !== "torrent";
+    const torrentFile = document.querySelector("[data-torrent-file]");
+    torrentFile.disabled = source !== "torrent";
+    const hasTorrentFile = source === "torrent" && torrentFile.files.length > 0;
+    form.elements.url.disabled = hasTorrentFile;
+    form.elements.url.required = !hasTorrentFile;
     const stopSharing = document.querySelector("[data-torrent-stop]");
     document.querySelector("[data-torrent-duration]").hidden = stopSharing.checked;
     document.querySelector("#torrent-minutes").disabled = source !== "torrent" || stopSharing.checked;
@@ -394,8 +399,10 @@
     }
   }
   document.querySelector("[data-torrent-stop]").addEventListener("change", updateFormOptions);
+  document.querySelector("[data-torrent-file]").addEventListener("change", updateFormOptions);
   sourceSelect.addEventListener("change", () => {
     dlcSelection = "";
+    if (sourceSelect.value !== "torrent") document.querySelector("[data-torrent-file]").value = "";
     const url = form.elements.url;
     url.placeholder = sourceSelect.value === "youtube"
       ? "https://www.youtube.com/watch?v=..."
@@ -471,16 +478,24 @@
       payload.episode_name = episodeName.value.trim();
     }
     try {
-      const response = await fetch("/downloader/jobs", {
-        method: "POST",
-        headers: {"Content-Type": "application/json", "X-CSRFToken": csrf},
-        body: JSON.stringify(payload)
-      });
+      const torrentFile = document.querySelector("[data-torrent-file]").files[0];
+      let body = JSON.stringify(payload);
+      const headers = {"Content-Type": "application/json", "X-CSRFToken": csrf};
+      if (sourceSelect.value === "torrent" && torrentFile) {
+        if (torrentFile.size > 8 * 1024 * 1024) throw new Error("Torrent dosyası 8 MB sınırını aşıyor.");
+        body = new FormData();
+        body.append("payload", JSON.stringify(payload));
+        body.append("torrent_file", torrentFile);
+        delete headers["Content-Type"];
+      }
+      const response = await fetch("/downloader/jobs", {method: "POST", headers, body});
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "İndirme eklenemedi.");
       message.className = "notice success";
       message.textContent = "İndirme onayını bekliyor. Başlatmak için kuyrukta “Onayla ve başlat” seç.";
       form.elements.url.value = "";
+      document.querySelector("[data-torrent-file]").value = "";
+      updateFormOptions();
       dlcSelection = "";
       form.elements.archive_password.value = "";
       refresh();
