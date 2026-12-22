@@ -324,8 +324,8 @@
         live.hidden = true;
         live.textContent = "";
       }
-      // Keep expanded controls and keyboard focus intact during polling.
-      if (body.querySelector("details[open]")) return;
+      // Keep keyboard focus intact during polling.
+      if (body.contains(document.activeElement)) return;
       if (!data.jobs.length) {
         body.innerHTML = '<div class="empty-state">Henüz indirme eklenmedi.</div>';
         return;
@@ -372,16 +372,16 @@
           '<div class="download-job-progress"><progress aria-label="İndirme ilerlemesi" max="100" value="' + percent + '"></progress>' +
           '<small>' + (job.status === "pending_confirmation" ? "Onay bekliyor" : percent.toFixed(1) + "%") + '</small>' +
           '<span class="download-job-source">' + escapeHtml((job.target_type === "series" ? "Dizi" : "Film") + " · " + source) + '</span></div>' +
-          '<details class="download-job-more"><summary>İşlemler</summary><div class="download-job-details">' +
+          '<div class="download-job-details">' +
           '<p>' + escapeHtml(target) + '</p><div class="download-job-badges">' +
           (job.source_type === "youtube" ? '<span class="download-job-badge">' +
             escapeHtml(qualityLabels[job.quality] || job.quality) + '</span>' : '') + workerBadge + '</div>' +
           '<p>' + fileInfo + '</p>' + (metrics ? '<div class="download-job-metrics">' + metrics + '</div>' : '') +
           (job.error ? '<p class="download-job-error">' + escapeHtml(job.error) + '</p>' : '') +
-          jobActions(job) + '</div></details></article>';
+          jobActions(job) + '</div></article>';
       }).join("");
     } catch (error) {
-      if (!body.querySelector("details[open]")) body.innerHTML = '<div class="empty-state">İndirme durumu alınamadı.</div>';
+      if (!body.contains(document.activeElement)) body.innerHTML = '<div class="empty-state">İndirme durumu alınamadı.</div>';
     }
   }
   sourceSelect.addEventListener("change", () => {
@@ -463,7 +463,7 @@
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "İndirme eklenemedi.");
       message.className = "notice success";
-      message.textContent = "İndirme onayını bekliyor. Başlatmak için kuyrukta “İşlemler” → “Onayla ve başlat” seç.";
+      message.textContent = "İndirme onayını bekliyor. Başlatmak için kuyrukta “Onayla ve başlat” seç.";
       form.elements.url.value = "";
       dlcSelection = "";
       form.elements.archive_password.value = "";
@@ -474,10 +474,6 @@
     }
   });
   body.addEventListener("click", async event => {
-    if (event.target.closest("[data-job-action], [data-job-report], [data-archive-password]")) {
-      const details = event.target.closest("details");
-      if (details) details.open = false;
-    }
     const passwordButton = event.target.closest("[data-archive-password]");
     if (passwordButton) {
       passwordJob = passwordButton.dataset.archivePassword;
@@ -561,6 +557,29 @@
   });
   document.querySelector("[data-report-close]").addEventListener("click", () => {
     document.querySelector("[data-download-report-dialog]").close();
+  });
+  const clearButton = document.querySelector("[data-download-clear]");
+  const clearStatus = document.querySelector("[data-download-clear-status]");
+  clearButton.addEventListener("click", async () => {
+    if (!window.confirm("Bekleyen ve biten kuyruk kayıtları silinsin mi? Aktif ve duraklatılmış işler ile medya dosyaları korunur.")) return;
+    clearButton.disabled = true;
+    try {
+      const response = await fetch("/downloader/jobs/clear", {
+        method: "POST", headers: {"Content-Type": "application/json", "X-CSRFToken": csrf},
+        body: JSON.stringify({})
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Kuyruk temizlenemedi.");
+      clearStatus.className = "notice success";
+      clearStatus.textContent = result.deleted + " kuyruk kaydı temizlendi.";
+      await refresh();
+    } catch (error) {
+      clearStatus.className = "notice error";
+      clearStatus.textContent = error.message || "Kuyruk temizlenemedi.";
+    } finally {
+      clearStatus.hidden = false;
+      clearButton.disabled = false;
+    }
   });
   document.querySelector("[data-download-refresh]").addEventListener("click", refresh);
   updateFormOptions();
