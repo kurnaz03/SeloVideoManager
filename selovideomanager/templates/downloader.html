@@ -14,7 +14,11 @@
   .download-form{display:grid;grid-template-columns:minmax(0,1fr);gap:.7rem;align-items:stretch}
   .download-form>label,.download-form>input,.download-form>select,.download-form>button{grid-column:1;grid-row:auto}
   .download-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:.7rem;border:0;padding:0;margin:0;min-width:0}
-  .download-form label{font-weight:600}
+  .download-form :is(label,input,select,button){grid-column:auto;grid-row:auto}
+  .download-form label{font-weight:600;margin:0}
+  .download-form :is([data-quality-field],[data-category-for],[data-hls-audio],.tmdb-movie-search){display:grid;grid-template-columns:minmax(0,1fr);gap:.45rem;min-width:0}
+  .download-form :is(input,select,button){min-width:0;max-width:100%}
+  .download-form [type="submit"]{justify-self:stretch;white-space:normal}
   .download-form input,.download-form select{width:100%;box-sizing:border-box}
   .download-form .muted{margin:.25rem 0 0}
   .download-form [hidden]{display:none!important}
