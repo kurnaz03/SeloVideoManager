@@ -291,6 +291,7 @@
       actions.push(actionButton("cancel", "İptal", job.id));
       actions.push(actionButton("delete", "Sil", job.id));
     } else if (job.status === "downloading") {
+      if (job.source_type === "torrent") actions.push('<button type="button" class="button button-light" data-job-report="' + job.id + '">Torrent tanılama</button>');
       if (job.torrent_seeding) actions.push(actionButton("stop_seeding", "Paylaşımı durdur", job.id));
       actions.push(actionButton("pause", "Durdur", job.id));
       actions.push(actionButton("cancel", "İptal", job.id));
