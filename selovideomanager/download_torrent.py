@@ -70,6 +70,23 @@ def _parameters(lt, url, metadata=None):
     return params
 
 
+def _video_selection(info, stage):
+    from .movies import VIDEO_EXTENSIONS
+    files = info.files()
+    videos = [i for i in range(files.num_files())
+              if Path(files.file_path(i)).suffix.lower() in VIDEO_EXTENSIONS]
+    if len(videos) != 1:
+        raise ValueError("Torrent tam olarak bir video içermeli. Çoklu video paketlerini ayrı indirin.")
+    index = videos[0]
+    size = files.file_size(index)
+    path = (stage / files.file_path(index)).resolve()
+    if not path.is_relative_to(stage.resolve()) or size <= 0:
+        raise ValueError("Torrent video yolu veya boyutu geçersiz.")
+    priorities = [0] * files.num_files()
+    priorities[index] = 4
+    return path, size, priorities
+
+
 def run(app, row, target_dir):
     try:
         import libtorrent as lt
@@ -84,13 +101,23 @@ def run(app, row, target_dir):
     metadata = row["torrent_metadata"] if "torrent_metadata" in row.keys() else None
     params = _parameters(lt, row["url"], metadata)
     params.save_path = str(stage.resolve())
-    params.flags |= lt.torrent_flags.upload_mode
+    known_info = params.ti
+    video_path = None
+    video_size = 0
+    if known_info is not None:
+        video_path, video_size, priorities = _video_selection(known_info, stage)
+        params.file_priorities = priorities
+        params.flags &= ~lt.torrent_flags.upload_mode
+    else:
+        params.flags |= lt.torrent_flags.upload_mode
     params.flags &= ~lt.torrent_flags.auto_managed
     params.flags &= ~lt.torrent_flags.paused
     session = lt.session({
         "listen_interfaces": "0.0.0.0:0,[::]:0",
-        "enable_upnp": False, "enable_natpmp": False, "enable_lsd": False,
-        "alert_mask": int(lt.alert.category_t.storage_notification) | int(lt.alert.category_t.error_notification),
+        "enable_upnp": False, "enable_natpmp": False, "enable_lsd": False, "enable_dht": True,
+        "alert_mask": (int(lt.alert.category_t.storage_notification)
+                       | int(lt.alert.category_t.error_notification)
+                       | int(lt.alert.category_t.tracker_notification)),
     })
     handle = None
     try:
@@ -106,13 +133,14 @@ def run(app, row, target_dir):
             filt.add_rule(first, last, 1)
         session.set_ip_filter(filt)
         handle = session.add_torrent(params)
-        selected = False
+        selected = known_info is not None
         paused = False
         last_update = 0
+        last_report = 0
+        last_announce = time.monotonic()
+        tracker_error = ""
         seed_started = None
         started = time.monotonic()
-        video_path = None
-        video_size = 0
         while True:
             with app.app_context():
                 state = get_db().execute(
@@ -133,23 +161,15 @@ def run(app, row, target_dir):
                 raise ValueError("Torrent hatası: " + status.errc.message())
             alerts = session.pop_alerts()
             now = time.monotonic()
+            for alert in alerts:
+                if isinstance(alert, lt.tracker_error_alert):
+                    # Tracker URLs can contain private passkeys. Store only the error code message.
+                    tracker_error = alert.error.message()[:160]
             if not selected and status.has_metadata:
-                info = handle.torrent_file()
-                files = info.files()
-                from .movies import VIDEO_EXTENSIONS
-                videos = [i for i in range(files.num_files())
-                          if Path(files.file_path(i)).suffix.lower() in VIDEO_EXTENSIONS]
-                if len(videos) != 1:
-                    raise ValueError("Torrent tam olarak bir video içermeli. Çoklu video paketlerini ayrı indirin.")
-                index = videos[0]
-                video_size = files.file_size(index)
-                video_path = (stage / files.file_path(index)).resolve()
-                if not video_path.is_relative_to(stage.resolve()) or files.file_size(index) <= 0:
-                    raise ValueError("Torrent video yolu veya boyutu geçersiz.")
-                priorities = [0] * files.num_files()
-                priorities[index] = 4
+                video_path, video_size, priorities = _video_selection(handle.torrent_file(), stage)
                 handle.prioritize_files(priorities)
-                handle.unset_flags(lt.torrent_flags.upload_mode)
+                handle.set_upload_mode(False)
+                handle.resume()
                 selected = True
                 time.sleep(.3)
                 continue
@@ -164,10 +184,31 @@ def run(app, row, target_dir):
                     handle.pause()
                     session.pause()
                     break
-            if selected and seed_started is None and now - last_update >= 1:
-                _update(app, job_id, progress=min(99.9, status.progress * 100),
-                        speed=_format_rate(status.download_rate), downloaded_bytes=status.total_wanted_done,
-                        eta_seconds=None)
+            if selected and not status.num_peers and now - last_announce >= 90:
+                handle.force_reannounce()
+                last_announce = now
+            if selected and seed_started is None and now - last_update >= 2:
+                rate = _format_rate(status.download_rate)
+                speed = f"{rate} · Eş: {status.num_peers} · Seed: {status.num_seeds}"
+                if not status.num_peers:
+                    speed = "0 B/s · Eş bekleniyor · Seed: 0"
+                values = dict(progress=min(99.9, status.progress * 100), speed=speed,
+                              downloaded_bytes=status.total_wanted_done, eta_seconds=None)
+                if now - last_report >= 10:
+                    report = [
+                        f"Durum: {status.state}",
+                        f"Bağlı eş: {status.num_peers}",
+                        f"Bağlı seed: {status.num_seeds}",
+                        f"İnen bayt: {status.total_wanted_done} / {status.total_wanted}",
+                        f"Yalnızca gönderme modu: {'Açık' if status.upload_mode else 'Kapalı'}",
+                        f"Takipçi hatası: {tracker_error or 'Bildirilmedi'}",
+                        f"Geçen süre: {int(now - started)} sn",
+                    ]
+                    if not status.num_peers:
+                        report.append("Eş bağlantısı yok. Kaynağın seed ve takipçi erişimini kontrol edin.")
+                    values["error_report"] = "\n".join(report)
+                    last_report = now
+                _update(app, job_id, **values)
                 last_update = now
             time.sleep(.3)
         # Flush verified pieces before moving the selected file.
