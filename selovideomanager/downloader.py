@@ -559,8 +559,9 @@ def _run_job(app, row):
         )
 
         existing_files = [
-            candidate for candidate in target_dir.glob(f"* [job{job_id}].*")
-            if candidate.is_file()
+            candidate for candidate in target_dir.iterdir()
+            if candidate.is_file() and not candidate.name.startswith(".")
+            and re.search(rf"\[job{job_id}\](?: \(\d+\))?\.[^.]+$", candidate.name)
             and candidate.stat().st_size > 0
             and ".part" not in candidate.name
             and not candidate.name.endswith(".ytdl")
@@ -660,6 +661,10 @@ def _run_job(app, row):
                     raise ValueError("Deno çalışma zamanı bulunamadı. Paneli güncelleyip tekrar deneyin.")
                 raise RuntimeError("YouTube videosu indirilemedi. Hata raporunu inceleyin.")
             destination = Path(result_path)
+
+        if row["source_type"] == "torrent":
+            from . import download_torrent
+            destination = download_torrent.clean_for_compatibility(app, row, destination)
 
         if outputs:
             for path, number in outputs:
