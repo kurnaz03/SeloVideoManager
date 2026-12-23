@@ -1040,7 +1040,9 @@ def server_retry(server_id):
 def server_status():
     rows = get_db().execute(
         """SELECT id, last_status, install_status, install_log, last_error, last_seen_at,
-                  gpu_name, gpu_driver, gpu_status
+                  gpu_name, gpu_driver, gpu_status, cpu_cores, load_1m, ram_total_gib,
+                  ram_used_percent, disk_total_gib, disk_free_gib, network_rx_mbps,
+                  network_tx_mbps, active_jobs
            FROM balance_server ORDER BY id"""
     ).fetchall()
     return jsonify(servers=[dict(row) for row in rows])
