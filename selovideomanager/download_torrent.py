@@ -103,31 +103,121 @@ def _parameters(lt, url, metadata=None):
     return params
 
 
-def _video_selection(info, stage):
+def _episode_number(path, season):
+    from .download_archive import episode_number
+
+    number = episode_number(path, season)
+    if number is not None:
+        return number
+    match = re.search(r"(?i)(?:^|[ ._-])(\d{1,4})[ ._-]*(?:bölüm|bolum)(?:$|[ ._-])", path.stem)
+    if not match:
+        match = re.fullmatch(r"\s*(\d{1,4})\s*", path.stem)
+    if not match:
+        match = re.search(r"[\s_-](\d{1,3})$", path.stem)
+    return int(match[1]) if match else None
+
+
+def _video_selection(info, stage, *, series=False, season=None):
     from .movies import VIDEO_EXTENSIONS
+
     files = info.files()
-    videos = [i for i in range(files.num_files())
-              if Path(files.file_path(i)).suffix.lower() in VIDEO_EXTENSIONS]
-    if len(videos) != 1:
-        raise ValueError("Torrent tam olarak bir video içermeli. Çoklu video paketlerini ayrı indirin.")
-    index = videos[0]
-    size = files.file_size(index)
-    path = (stage / files.file_path(index)).resolve()
-    if not path.is_relative_to(stage.resolve()) or size <= 0:
-        raise ValueError("Torrent video yolu veya boyutu geçersiz.")
+    videos = []
+    for index in range(files.num_files()):
+        relative = Path(files.file_path(index))
+        if relative.suffix.lower() not in VIDEO_EXTENSIONS:
+            continue
+        if re.search(r"(?i)(?:^|[ /_.-])(?:sample|trailer|fragman)(?:[ /_.-]|$)", relative.as_posix()):
+            continue
+        path = (stage / relative).resolve()
+        size = files.file_size(index)
+        if relative.is_absolute() or ".." in relative.parts or not path.is_relative_to(stage.resolve()) or size <= 0:
+            raise ValueError("Torrent video yolu veya boyutu geçersiz.")
+        videos.append((index, path, size, None))
+    if not videos or len(videos) > 200:
+        raise ValueError("Torrentte uygun video yok veya 200 video sınırı aşıldı.")
+    if len(videos) > 1:
+        if not series or season is None:
+            raise ValueError("Çoklu video torrentleri için bir dizi ve sezon seçin.")
+        numbered, seen = [], set()
+        for index, path, size, _ in videos:
+            number = _episode_number(path, season)
+            if not number or number in seen:
+                raise ValueError("Paket dosyalarında benzersiz bölüm numaraları gerekli. Örnek S01E02 veya Bölüm 02.")
+            seen.add(number)
+            numbered.append((index, path, size, number))
+        videos = sorted(numbered, key=lambda item: item[3])
     priorities = [0] * files.num_files()
-    priorities[index] = 4
-    return path, size, priorities
+    for index, _, _, _ in videos:
+        priorities[index] = 4
+    return videos, priorities
+
+
+def _manifest_path(target_dir, job_id):
+    return target_dir / f".selo-torrent-{job_id}.json"
+
+
+def _recover_outputs(target_dir, job_id):
+    import json
+
+    manifest = _manifest_path(target_dir, job_id)
+    if not manifest.exists():
+        return None
+    try:
+        entries = json.loads(manifest.read_text(encoding="utf-8"))
+        if not isinstance(entries, list) or not entries or len(entries) > 200:
+            raise ValueError()
+        outputs = []
+        for entry in entries:
+            name, number, size = entry["name"], entry["number"], int(entry["size"])
+            if not name or Path(name).name != name or size <= 0:
+                raise ValueError()
+            path = target_dir / name
+            backup = target_dir / ".selo-torrent-originals" / name
+            if backup.is_file() and path.with_suffix(".mp4").is_file():
+                path = path.with_suffix(".mp4")
+            elif not path.is_file() or path.stat().st_size != size:
+                raise ValueError()
+            if path.is_symlink() or not path.resolve().is_relative_to(target_dir.resolve()):
+                raise ValueError()
+            outputs.append((path, number))
+        return outputs
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        raise ValueError("Torrent paketinin kayıtlı dosyaları eksik veya geçersiz. Dosyaları kontrol edin.") from error
 
 
 def run(app, row, target_dir):
+    job_id = int(row["id"])
+    recovered = _recover_outputs(target_dir, job_id)
+    if recovered is not None:
+        return recovered
     _configure_ca_bundle()
     try:
         import libtorrent as lt
     except ImportError:
         raise ValueError("Torrent bileşeni eksik. Panelin Python bağımlılıklarını güncelleyin.") from None
     from .downloader import DownloadCancelled, _update, _format_rate, _safe_component, _unique_path
-    job_id = int(row["id"])
+    season = None
+    if row["target_type"] == "series" and row["season_id"]:
+        with app.app_context():
+            selected_season = get_db().execute(
+                "SELECT season_number FROM series_season WHERE id = ? AND series_id = ?",
+                (row["season_id"], row["series_id"]),
+            ).fetchone()
+            if not selected_season:
+                raise ValueError("Seçilen sezon bulunamadı.")
+            season = selected_season["season_number"]
+
+    def select(info):
+        videos, priorities = _video_selection(info, stage, series=season is not None, season=season)
+        if len(videos) > 1:
+            with app.app_context():
+                db = get_db()
+                for _, _, _, number in videos:
+                    if db.execute("SELECT 1 FROM series_episode WHERE season_id = ? AND episode_number = ?",
+                                  (row["season_id"], number)).fetchone():
+                        raise ValueError(f"Bölüm {number} seçilen sezonda zaten kayıtlı.")
+        return videos, priorities
+
     stage = target_dir / f".selo-torrent-{job_id}"
     if stage.is_symlink() or stage.resolve().parent != target_dir.resolve():
         raise ValueError("Torrent çalışma klasörü güvenli değil.")
@@ -136,10 +226,9 @@ def run(app, row, target_dir):
     params = _parameters(lt, row["url"], metadata)
     params.save_path = str(stage.resolve())
     known_info = params.ti
-    video_path = None
-    video_size = 0
+    videos = []
     if known_info is not None:
-        video_path, video_size, priorities = _video_selection(known_info, stage)
+        videos, priorities = select(known_info)
         params.file_priorities = priorities
         params.flags &= ~lt.torrent_flags.upload_mode
     else:
@@ -207,7 +296,7 @@ def run(app, row, target_dir):
                             tls_checks[tracker_url] = _tracker_tls_check(tracker_url)
                         tls_result = tls_checks[tracker_url]
             if not selected and status.has_metadata:
-                video_path, video_size, priorities = _video_selection(handle.torrent_file(), stage)
+                videos, priorities = select(handle.torrent_file())
                 handle.prioritize_files(priorities)
                 handle.set_upload_mode(False)
                 handle.resume()
@@ -264,12 +353,23 @@ def run(app, row, target_dir):
             time.sleep(.1)
         if not flushed:
             raise ValueError("Torrent dosyası diske yazılamadı. Yeniden deneyin.")
-        if not video_path or not video_path.is_file() or video_path.is_symlink() or video_path.stat().st_size != video_size:
-            raise ValueError("İndirilen video dosyası bulunamadı.")
-        destination = _unique_path(target_dir / f"{_safe_component(video_path.stem)} [job{job_id}]{video_path.suffix.lower()}")
-        video_path.replace(destination)
+        for _, path, size, _ in videos:
+            if not path.is_file() or path.is_symlink() or path.stat().st_size != size:
+                raise ValueError("İndirilen video dosyası bulunamadı veya eksik.")
+        outputs, manifest_entries = [], []
+        for _, path, size, number in videos:
+            stem = f"S{season:02d}E{number:02d}" if number is not None else _safe_component(path.stem)
+            destination = _unique_path(target_dir / f"{stem} [job{job_id}]{path.suffix.lower()}")
+            path.replace(destination)
+            outputs.append((destination, number))
+            manifest_entries.append({"name": destination.name, "number": number, "size": size})
+        import json
+        manifest = _manifest_path(target_dir, job_id)
+        temporary_manifest = manifest.with_suffix(".tmp")
+        temporary_manifest.write_text(json.dumps(manifest_entries, ensure_ascii=False), encoding="utf-8")
+        temporary_manifest.replace(manifest)
         shutil.rmtree(stage, ignore_errors=True)
-        return destination
+        return outputs
     finally:
         session.pause()
         if handle is not None:
