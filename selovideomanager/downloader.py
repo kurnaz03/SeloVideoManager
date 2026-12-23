@@ -503,6 +503,14 @@ def _register_series_episode(app, row, path):
                 resolved, error,
             )
 
+        existing = db.execute(
+            "SELECT relative_path FROM series_episode WHERE season_id = ? AND episode_number = ?",
+            (row["season_id"], row["episode_number"]),
+        ).fetchone()
+        if existing:
+            if existing["relative_path"] == relative_path:
+                return
+            raise ValueError(f"Bölüm {row['episode_number']} seçilen sezonda zaten kayıtlı.")
         db.execute(
             """INSERT INTO series_episode
                (series_id, season_id, episode_number, name, relative_path, file_size,
@@ -572,12 +580,13 @@ def _run_job(app, row):
             with app.app_context():
                 outputs = download_archive.run(app, row, target_dir)
             destination = outputs[0][0]
+        elif row["source_type"] == "torrent":
+            from . import download_torrent
+            outputs = download_torrent.run(app, row, target_dir)
+            destination = outputs[0][0]
         elif len(existing_files) == 1:
             # A prior download may have completed before catalog registration failed.
             destination = existing_files[0]
-        elif row["source_type"] == "torrent":
-            from . import download_torrent
-            destination = download_torrent.run(app, row, target_dir)
         elif row["source_type"] == "hls":
             destination = _download_hls(app, row, target_dir, report_lines)
         elif row["source_type"] == "direct":
@@ -664,7 +673,9 @@ def _run_job(app, row):
 
         if row["source_type"] == "torrent":
             from . import download_torrent
-            destination = download_torrent.clean_for_compatibility(app, row, destination)
+            outputs = [(download_torrent.clean_for_compatibility(app, row, path), number)
+                       for path, number in outputs]
+            destination = outputs[0][0]
 
         if outputs:
             for path, number in outputs:
@@ -674,9 +685,10 @@ def _run_job(app, row):
                     item["episode_name"] = ""
                 _register_media_file(app, item, path)
                 _register_series_episode(app, item, path)
-            from . import download_archive
-            with app.app_context():
-                download_archive.cleanup(job_id)
+            if row["source_type"] in {"ddownload", "archive"}:
+                from . import download_archive
+                with app.app_context():
+                    download_archive.cleanup(job_id)
         else:
             _register_media_file(app, row, destination)
             _register_series_episode(app, row, destination)
