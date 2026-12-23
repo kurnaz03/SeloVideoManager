@@ -174,7 +174,7 @@
     const report = card.querySelector('.job-error-report');
     report.textContent = job.error_report || '';
     card.querySelector('[data-job-action="report"]').disabled = !job.error_report;
-    card.querySelector('[data-job-action="start"]').hidden = !['draft','queued'].includes(job.status);
+    card.querySelector('[data-job-action="start"]').hidden = !['draft','queued','failed'].includes(job.status);
     card.querySelector('[data-job-action="stop"]').hidden = !['draft','queued','processing'].includes(job.status);
     card.querySelector('[data-job-action="delete"]').hidden = !['completed','failed','cancelled'].includes(job.status);
     card.querySelector('[data-job-action="force-delete"]').hidden = job.status !== 'processing' || !job.cancel_requested;
@@ -580,4 +580,5 @@
 </script>
 {% endif %}
 {% endblock %}
+
 

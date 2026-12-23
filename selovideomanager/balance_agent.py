@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from http.client import IncompleteRead
 from urllib.error import HTTPError, URLError
 import urllib.request
 from urllib.request import Request, urlopen
@@ -49,6 +50,20 @@ def load_config():
     return panel_url, token
 
 
+class PanelConnectionError(RuntimeError):
+    """A temporary connection failure that may be retried."""
+
+
+def _retry_transfer(operation, attempts=4):
+    for attempt in range(attempts):
+        try:
+            return operation()
+        except (PanelConnectionError, OSError, IncompleteRead) as error:
+            if attempt == attempts - 1:
+                raise PanelConnectionError(f"Bağlantı {attempts} denemeden sonra başarısız: {error}") from error
+            time.sleep(min(2 ** attempt, 8))
+
+
 def api_request(path, payload=None, data=None, method=None, content_type="application/json", headers=None, timeout=30):
     panel_url, token = load_config()
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else data
@@ -68,9 +83,11 @@ def api_request(path, payload=None, data=None, method=None, content_type="applic
         return json.loads(raw.decode("utf-8")) if raw else {}
     except HTTPError as error:
         detail = error.read(2048).decode("utf-8", errors="replace")
+        if error.code in {408, 429, 502, 503, 504}:
+            raise PanelConnectionError(f"Panel geçici HTTP {error.code} hatası.") from error
         raise RuntimeError(f"Panel isteği reddedildi ({error.code}): {detail[:500]}") from error
     except (OSError, URLError, TimeoutError, json.JSONDecodeError) as error:
-        raise RuntimeError(f"Panel bağlantısı başarısız: {str(error)[:300]}") from error
+        raise PanelConnectionError(f"Panel bağlantısı başarısız: {str(error)[:300]}") from error
 
 
 def _memory_metrics():
@@ -278,7 +295,7 @@ def collect_metrics():
     return {
         "hostname": socket.gethostname()[:120],
         "platform": platform.platform()[:200],
-        "agent_version": "5",
+        "agent_version": "6",
         "cpu_cores": cores,
         "load_1m": round(load_1m, 2) if load_1m is not None else None,
         "ram_total_gib": ram_total,
@@ -628,7 +645,8 @@ def process_job(job):
 
 
 def _transcode_control(job_id):
-    return api_request(f"/transcodes/api/agent/transcodes/{job_id}/control", timeout=10)
+    return _retry_transfer(lambda: api_request(
+        f"/transcodes/api/agent/transcodes/{job_id}/control", timeout=10))
 
 
 def _wait_for_transcode_control(job_id):
@@ -645,45 +663,53 @@ def _wait_for_transcode_control(job_id):
 def _download_transcode_input(job, destination):
     job_id = int(job["id"])
     panel_url, token = load_config()
-    request = Request(
-        f"{panel_url}/transcodes/api/agent/transcodes/{job_id}/input",
-        headers={"Authorization": f"Bearer {token}", "User-Agent": "SeloVideoManager-BalanceAgent/1"},
-    )
     temporary = destination.with_name("." + destination.name + ".part")
+    offset, total, etag, last_report = 0, None, None, 0.0
+
+    def read_part():
+        headers = {"Authorization": f"Bearer {token}",
+                   "User-Agent": "SeloVideoManager-BalanceAgent/1",
+                   "Range": f"bytes={offset}-{offset + CHUNK_SIZE - 1}"}
+        if etag:
+            headers["If-Range"] = etag
+        request = Request(f"{panel_url}/transcodes/api/agent/transcodes/{job_id}/input", headers=headers)
+        try:
+            with urlopen(request, timeout=60) as response:
+                match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", response.headers.get("Content-Range", ""))
+                if response.status != 206 or not match:
+                    raise ValueError("Panel aralıklı video aktarımını desteklemiyor veya kaynak değişti.")
+                first, last, size = map(int, match.groups())
+                if first != offset or last < first or size > MAX_REMOTE_FILE_BYTES or last >= size:
+                    raise ValueError("Kaynak video aralığı geçersiz.")
+                if total is not None and size != total:
+                    raise ValueError("Aktarım sırasında kaynak video boyutu değişti.")
+                data = response.read(last - first + 1)
+                if len(data) != last - first + 1:
+                    raise PanelConnectionError("Video parçası eksik alındı.")
+                return data, size, response.headers.get("ETag")
+        except HTTPError as error:
+            if error.code in {408, 429, 502, 503, 504}:
+                raise PanelConnectionError(f"Video aktarımı HTTP {error.code}.") from error
+            raise ValueError(f"Video aktarımı HTTP {error.code} ile reddedildi.") from error
+
     try:
-        with urlopen(request, timeout=180) as response, temporary.open("wb") as output:
-            total_header = response.headers.get("Content-Length")
-            try:
-                total = int(total_header) if total_header else 0
-            except ValueError:
-                total = 0
-            if total > MAX_REMOTE_FILE_BYTES:
-                raise ValueError("Kaynak video 100 GiB sınırını aştı.")
-            downloaded, last_control, last_report = 0, 0.0, time.monotonic()
-            while True:
-                now = time.monotonic()
-                if now - last_control >= 2:
-                    _wait_for_transcode_control(job_id)
-                    last_control = time.monotonic()
-                chunk = response.read(1024 * 1024)
-                if not chunk:
-                    break
-                downloaded += len(chunk)
-                if downloaded > MAX_REMOTE_FILE_BYTES:
-                    raise ValueError("Kaynak video 100 GiB sınırını aştı.")
-                output.write(chunk)
-                now = time.monotonic()
-                if total and now - last_report >= 1:
+        with temporary.open("wb") as output:
+            while total is None or offset < total:
+                _wait_for_transcode_control(job_id)
+                data, size, received_etag = _retry_transfer(read_part)
+                if etag and received_etag != etag:
+                    raise ValueError("Aktarım sırasında kaynak video değişti.")
+                total, etag = size, received_etag
+                output.write(data)
+                offset += len(data)
+                if time.monotonic() - last_report >= 5:
                     try:
-                        api_request(
-                            f"/transcodes/api/agent/transcodes/{job_id}/progress",
-                            payload={"progress": min(10, downloaded * 10 / total)},
-                            timeout=10,
-                        )
-                    except Exception:
+                        api_request(f"/transcodes/api/agent/transcodes/{job_id}/progress",
+                                    payload={"progress": min(10, offset * 10 / total)}, timeout=5)
+                    except RuntimeError:
                         pass
-                    last_report = now
-        if downloaded <= 0 or (total and downloaded != total):
+                    last_report = time.monotonic()
+        if not total or offset != total:
             raise RuntimeError("Panelden alınan kaynak video boş veya eksik.")
         temporary.replace(destination)
         return destination
@@ -944,12 +970,12 @@ def _upload_transcode(job_id, path):
             chunk = source.read(CHUNK_SIZE)
             if not chunk:
                 break
-            api_request(
+            _retry_transfer(lambda: api_request(
                 f"/transcodes/api/agent/transcodes/{job_id}/chunks",
                 data=chunk, method="POST", content_type="application/octet-stream",
                 headers={"X-Chunk-Offset": str(offset), "X-Chunk-Total": str(total)},
                 timeout=120,
-            )
+            ))
             offset += len(chunk)
             try:
                 api_request(
@@ -959,10 +985,14 @@ def _upload_transcode(job_id, path):
                 )
             except Exception:
                 pass
-    api_request(
-        f"/transcodes/api/agent/transcodes/{job_id}/finish",
-        payload={"size": total}, timeout=180,
-    )
+    try:
+        api_request(f"/transcodes/api/agent/transcodes/{job_id}/finish",
+                    payload={"size": total}, timeout=180)
+    except PanelConnectionError:
+        # The panel may have completed the finalization after the response timed out.
+        control = _transcode_control(job_id)
+        if control.get("status") != "completed":
+            raise
 
 
 def process_transcode(job):
@@ -996,8 +1026,11 @@ def process_transcode(job):
                 raise ValueError("Profil logo biçimi desteklenmiyor.")
             profile["logo_path"] = str(_download_transcode_logo(job, job_dir / ("channel-logo" + logo_suffix)))
         _download_transcode_input(job, source)
+        command = _transcode_command(source, staged, profile)
+        encoder = command[command.index("-c:v") + 1]
+        print(f"Transcode {job_id}: encoder={encoder}", file=sys.stderr, flush=True)
         process = subprocess.Popen(
-            _transcode_command(source, staged, profile),
+            command,
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace", bufsize=1,
             start_new_session=True,
@@ -1013,7 +1046,7 @@ def process_transcode(job):
         assert process.stdout is not None
         for line in process.stdout:
             report_lines.append(line.rstrip()[:400])
-            if line.startswith("out_time_ms=") and duration > 0 and time.monotonic() - last_report >= 1:
+            if line.startswith("out_time_ms=") and duration > 0 and time.monotonic() - last_report >= 5:
                 try:
                     progress = min(89, float(line.split("=", 1)[1]) / 1_000_000 / duration * 89)
                     api_request(
@@ -1045,7 +1078,7 @@ def process_transcode(job):
             except Exception:
                 pass
         try:
-            safe_error = re.sub(r"https?://\\S+", "[URL gizlendi]", str(error))[:1200]
+            safe_error = re.sub(r"https?://\S+", "[URL gizlendi]", str(error))[:1200]
             api_request(
                 f"/transcodes/api/agent/transcodes/{job_id}/fail",
                 payload={"error": safe_error}, timeout=20,
@@ -1127,3 +1160,4 @@ if __name__ == "__main__":
         run()
     else:
         raise SystemExit("Usage: balance_agent.py enroll PANEL_URL TOKEN NAME")
+

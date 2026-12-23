@@ -333,7 +333,7 @@ def _choose_server(db, acceleration="auto", min_agent_version=2):
 def _select_server(db, requested, profile):
     choice = str(requested or "auto").strip().lower()
     acceleration = profile.get("acceleration", "auto")
-    min_agent_version = 3 if profile.get("profile_id") else 2
+    min_agent_version = 6
     if choice == "auto":
         server_id = _choose_server(db, acceleration, min_agent_version)
         if acceleration in {"nvidia", "intel", "amd"} and server_id is None:
@@ -1083,9 +1083,9 @@ def index():
         profiles[f"profile:{row['id']}"] = {
             "label": row["name"],
             "acceleration": settings.get("acceleration", "auto"),
-            "min_agent_version": 3,
+            "min_agent_version": 6,
         }
-    server_options = _compatible_servers(db, "auto", 2)
+    server_options = _compatible_servers(db, "auto", 6)
     all_jobs = _load_jobs(db, limit=500)
     draft_queue = list(reversed([item for item in all_jobs if item["status"] == "draft"]))
     jobs = [item for item in all_jobs if item["status"] != "draft"][:40]
@@ -1263,6 +1263,11 @@ def create_draft():
     except ValueError as error:
         return jsonify(ok=False, error=str(error)), 400
     profile["server_choice"] = server_choice
+    if server_id and profile.get("acceleration", "auto") == "auto":
+        server = next((item for item in _compatible_servers(db, "auto", 6)
+                       if item["id"] == server_id), None)
+        if server and server["gpu_status"] == "ready" and server["gpu_vendor"]:
+            profile["acceleration"] = server["gpu_vendor"]
     profile["content_kind"] = kind
     profile["category_id"] = category_id
     cursor = db.execute(
@@ -1296,7 +1301,7 @@ def create_draft():
         "title_background_opacity": profile.get("overlay_title_background_opacity", 65),
         "server_choice": server_choice,
         "server": ("Ana sunucu" if server_choice == "main" else
-                   next((item["name"] for item in _compatible_servers(db, profile.get("acceleration", "auto"), 3 if profile.get("profile_id") else 2) if item["id"] == server_id), "Otomatik seçim") if server_id else "Ana sunucu"),
+                   next((item["name"] for item in _compatible_servers(db, profile.get("acceleration", "auto"), 6) if item["id"] == server_id), "Otomatik seçim") if server_id else "Ana sunucu"),
     })
 
 
@@ -1388,7 +1393,7 @@ def create_job():
         flash(str(error), "error")
         return redirect(url_for("transcodes.index"))
 
-    min_agent_version = 3 if profile.get("profile_id") else 2
+    min_agent_version = 6
     server_id = _choose_server(db, profile.get("acceleration", "auto"), min_agent_version)
     if profile.get("acceleration") in {"nvidia", "intel", "amd"} and not server_id:
         flash("Bu profil için uyumlu GPU'ya ve güncel denge ajanına sahip çevrimiçi sunucu bulunamadı.", "error")
@@ -1577,7 +1582,14 @@ def agent_chunk(job_id):
         mode = "wb"
     else:
         try:
-            if target.stat().st_size != offset:
+            current_size = target.stat().st_size
+            if current_size >= offset + len(data):
+                with target.open("rb") as existing:
+                    existing.seek(offset)
+                    if existing.read(len(data)) == data:
+                        return jsonify(ok=True, received=offset + len(data), total=total)
+                return jsonify(error="Tekrarlanan dosya parçası uyuşmuyor."), 409
+            if current_size != offset:
                 return jsonify(error="Dosya parçası sırası tutmuyor."), 409
         except OSError:
             return jsonify(error="Önceki dosya parçası bulunamadı."), 409
@@ -1601,12 +1613,16 @@ def agent_finish(job_id):
     except (TypeError, ValueError):
         return jsonify(error="Dosya boyutu geçersiz."), 400
     row = get_db().execute(
-        """SELECT output_path FROM transcode_job
-           WHERE id=? AND worker_server_id=? AND status='processing'""",
+        """SELECT output_path, status, output_size FROM transcode_job
+           WHERE id=? AND worker_server_id=? AND status IN ('processing','completed')""",
         (job_id, server["id"]),
     ).fetchone()
     if not row or size <= 0:
         return jsonify(error="İş veya dosya boyutu geçersiz."), 409
+    if row["status"] == "completed":
+        if row["output_size"] == size:
+            return jsonify(ok=True, status="completed")
+        return jsonify(error="Tamamlanan çıktı boyutu uyuşmuyor."), 409
     root, _source = _media_paths(row["output_path"])
     staged = (root / row["output_path"]).parent / f".selo-transcode-{job_id}.part"
     if not staged.is_file() or staged.stat().st_size != size:
@@ -1649,14 +1665,14 @@ def agent_fail(job_id):
     error = str(payload.get("error") or "Dönüştürme ajanında hata oluştu.")[:1000]
     db = get_db()
     changed = db.execute(
-        """UPDATE transcode_job SET status='queued', worker_server_id=NULL, progress=0,
-           error='Denge sunucusunda hata; ana sunucuda yeniden deneniyor.',
-           error_report=?, updated_at=CURRENT_TIMESTAMP
+        """UPDATE transcode_job SET status='failed', progress=0,
+           error='Denge sunucusunda dönüştürme başarısız oldu. Aynı sunucuda tekrar başlatabilirsiniz.',
+           error_report=?, completed_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP
            WHERE id=? AND worker_server_id=? AND status='processing'""",
         (error, job_id, server["id"]),
     ).rowcount
     db.commit()
-    return jsonify(ok=True, status="queued_on_main") if changed else (jsonify(error="İş etkin değil."), 409)
+    return jsonify(ok=True, status="failed") if changed else (jsonify(error="İş etkin değil."), 409)
 
 
 def _local_process(app, row):
@@ -1796,10 +1812,11 @@ def start_job(job_id):
     row = db.execute("SELECT status, worker_server_id FROM transcode_job WHERE id=?", (job_id,)).fetchone()
     if not row:
         return jsonify(ok=False, error="Dönüştürme işi bulunamadı."), 404
-    if row["status"] == "draft":
+    if row["status"] in {"draft", "failed"}:
         db.execute(
             """UPDATE transcode_job SET status='queued', cancel_requested=0,
-               pause_requested=0, error='', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='draft'""",
+               pause_requested=0, progress=0, error='', error_report='', completed_at='',
+               updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('draft','failed')""",
             (job_id,),
         )
         db.commit()
@@ -1873,5 +1890,6 @@ def clear_job_history():
     changed = db.execute("DELETE FROM transcode_job WHERE status IN ('completed','failed','cancelled')").rowcount
     db.commit()
     return jsonify(ok=True, count=changed)
+
 
 
