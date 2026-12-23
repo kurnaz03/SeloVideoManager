@@ -1,4 +1,5 @@
 import json
+from contextlib import contextmanager
 import os
 import shutil
 import sqlite3
@@ -445,6 +446,46 @@ def categories():
            ORDER BY c.name COLLATE NOCASE"""
     ).fetchall()
     return render_template("movie_categories.html", categories=rows)
+
+
+@contextmanager
+def _movie_delete_lock(database_path):
+    """Serialize deletion with the background library scanner."""
+    with _lock_path(database_path).open("a+") as handle:
+        if fcntl is None:
+            if not _windows_scan_lock.acquire(blocking=False):
+                raise ValueError("Medya eşitlemesi sürüyor. Tamamlanınca tekrar deneyin.")
+            try:
+                yield
+            finally:
+                _windows_scan_lock.release()
+        else:
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise ValueError("Medya eşitlemesi sürüyor. Tamamlanınca tekrar deneyin.") from None
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+@bp.post("/<int:movie_id>/delete")
+@login_required
+def delete_movie(movie_id):
+    from .movie_library_storage import delete_movie_media
+
+    try:
+        with _movie_delete_lock(current_app.config["DATABASE_PATH"]):
+            removed = delete_movie_media(get_db(), _media_root(), movie_id)
+        flash("Film ve sunucudaki video dosyası silindi." if removed else
+              "Dosya zaten yoktu, film kaydı kaldırıldı.", "success")
+    except (ValueError, OSError, sqlite3.Error) as error:
+        flash(f"Film silinemedi: {error}", "error")
+    return redirect(url_for("movies.index", q=request.form.get("return_q", ""),
+                             category=request.form.get("return_category", ""),
+                             state=request.form.get("return_state", "present"),
+                             page=request.form.get("return_page", "1")))
 
 
 @bp.post("/<int:movie_id>/edit")
