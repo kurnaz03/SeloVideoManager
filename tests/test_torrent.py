@@ -1,5 +1,6 @@
 import importlib.util
 import io
+import json
 import sys
 import types
 import unittest
@@ -52,6 +53,33 @@ class TorrentTests(unittest.TestCase):
         downloader._validate_public_url = lambda url: None
         with patch.dict(sys.modules, {downloader.__name__: downloader}):
             torrent.validate("https://example.com/test.torrent?token=abc")
+
+
+
+    def test_selects_video_instead_of_cover_and_invalid_mjpeg(self):
+        streams = [
+            {"index": 0, "codec_type": "video", "codec_name": "mjpeg",
+             "width": 600, "height": 900, "disposition": {"attached_pic": 1}},
+            {"index": 1, "codec_type": "video", "codec_name": "h264",
+             "width": 1920, "height": 1080},
+            {"index": 2, "codec_type": "video", "codec_name": "mjpeg", "width": 0, "height": 0},
+            {"index": 3, "codec_type": "audio", "codec_name": "aac"},
+            {"index": 4, "codec_type": "subtitle", "codec_name": "subrip"},
+        ]
+        result = types.SimpleNamespace(stdout=json.dumps({"streams": streams, "format": {"duration": "42"}}))
+        with patch("subprocess.run", return_value=result):
+            video, audio, subtitles, info = torrent._compatibility_streams("sample.mkv")
+        self.assertEqual(video["index"], 1)
+        self.assertEqual([s["index"] for s in audio], [3])
+        self.assertEqual([s["index"] for s in subtitles], [4])
+        self.assertEqual(info["duration"], "42")
+
+    def test_rejects_cover_only(self):
+        streams = [{"index": 0, "codec_type": "video", "codec_name": "mjpeg",
+                    "width": 100, "height": 100, "disposition": {"attached_pic": 1}}]
+        result = types.SimpleNamespace(stdout=json.dumps({"streams": streams}))
+        with patch("subprocess.run", return_value=result), self.assertRaises(ValueError):
+            torrent._compatibility_streams("sample.mkv")
 
 
 if __name__ == "__main__":
