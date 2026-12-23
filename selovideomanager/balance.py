@@ -1040,7 +1040,7 @@ def server_retry(server_id):
 def server_status():
     rows = get_db().execute(
         """SELECT id, last_status, install_status, install_log, last_error, last_seen_at,
-                  gpu_name, gpu_driver, gpu_status, cpu_cores, load_1m, ram_total_gib,
+                  gpu_name, gpu_driver, gpu_status, gpu_test_detail, cpu_cores, load_1m, ram_total_gib,
                   ram_used_percent, disk_total_gib, disk_free_gib, network_rx_mbps,
                   network_tx_mbps, active_jobs
            FROM balance_server ORDER BY id"""
@@ -1095,7 +1095,7 @@ def agent_heartbeat():
            last_status = 'online', last_error = '', last_seen_at = ?, last_checked_at = ?,
            last_version = ?, hostname = ?, platform = ?, cpu_cores = ?, load_1m = ?,
            ram_total_gib = ?, ram_used_percent = ?, disk_total_gib = ?, disk_free_gib = ?,
-           gpu_name = ?, gpu_driver = ?, gpu_status = ?, active_jobs = ?,
+           gpu_name = ?, gpu_driver = ?, gpu_status = ?, gpu_test_detail = ?, active_jobs = ?,
            network_rx_mbps = ?, network_tx_mbps = ?,
            install_status = CASE WHEN install_status IN ('waiting_agent', 'installing', 'connecting', 'repairing_gpu', 'diagnosing_gpu', 'restarting', 'shutting_down')
                                  THEN 'complete' ELSE install_status END
@@ -1114,6 +1114,7 @@ def agent_heartbeat():
             str(payload.get("gpu_name") or "")[:160],
             str(payload.get("gpu_driver") or "")[:40],
             str(payload.get("gpu_status") or "unknown")[:40],
+            str(payload.get("gpu_test_detail") or "")[:4000],
             _number(payload, "active_jobs", 0, 1, True) or 0,
             _number(payload, "network_rx_mbps", 0, 1000000),
             _number(payload, "network_tx_mbps", 0, 1000000),
