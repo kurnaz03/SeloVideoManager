@@ -659,7 +659,21 @@ def update_status():
     current_version = current_app.config["APP_VERSION"]
     status = _reconcile_update_status(_update_status(), current_version)
     busy = bool(status and status.get("stage") in {"downloading", "installing", "restarting"})
-    return jsonify(current_version=current_version, status=status, busy=busy)
+    if request.args.get("availability") != "1":
+        return jsonify(current_version=current_version, status=status, busy=busy)
+
+    latest = None
+    check_error = False
+    try:
+        latest = _latest_release()
+        available = _version_tuple(latest) > _version_tuple(current_version)
+    except (OSError, URLError, ValueError, TimeoutError):
+        available = False
+        check_error = True
+    response = jsonify(current_version=current_version, latest_version=latest, status=status,
+                       busy=busy, update_available=available, check_error=check_error)
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 def _read_https_status():
@@ -836,3 +850,4 @@ def servers():
 @login_required
 def servers_https_status():
     return jsonify(status=_read_https_status(), helper_ready=_https_helper_ready())
+
