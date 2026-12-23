@@ -39,6 +39,26 @@
   .balance-edit .balance-form{grid-template-columns:repeat(2,minmax(160px,1fr));margin:10px 0 0;padding:10px;border:1px solid #e6edf2;background:#f8fbfd}
   .balance-empty{padding:22px;border:1px dashed #cbd7e1;border-radius:14px;text-align:center;color:#63788a}
   @media(max-width:700px){.balance-form,.balance-edit .balance-form{grid-template-columns:1fr}.balance-submit{width:100%}}
+
+  .server-add{margin:14px 0}.server-add>summary,.server-options>summary{cursor:pointer;font-weight:700;color:#14506a}
+  .server-add>summary{display:inline-block;background:#13abc1;color:white;padding:10px 14px;border-radius:8px}
+  .server-table-tools,.server-table-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:14px 0}
+  .server-table-tools label{display:flex;align-items:center;gap:8px}.server-table-tools input{max-width:230px}
+  .server-table{min-width:1260px;font-size:.86rem}.server-table th,.server-table td{padding:9px 10px;vertical-align:middle;border-right:1px solid #e7edf2}
+  .server-table th{white-space:nowrap}.server-table th button{border:0;background:none;color:inherit;font:inherit;cursor:pointer;padding:0}
+  .server-table td small{display:block;color:#63788a;line-height:1.45}.server-table td strong{color:#18324b}
+  .server-info{min-width:150px;max-width:240px;overflow-wrap:anywhere}.server-info summary{font-size:.75rem;cursor:pointer}
+  .server-small-action{display:inline-block;border:0;border-radius:6px;padding:7px 10px;background:#e8f4f8;color:#14506a;font:inherit;font-weight:700;cursor:pointer;text-decoration:none;white-space:nowrap}
+  .server-options{margin-top:5px}.server-options .balance-actions{min-width:150px;margin-top:8px;display:grid;gap:5px}
+  .server-options .balance-actions button{width:100%;text-align:left;min-height:32px}
+  .server-meter{display:inline-block;padding:5px 8px;border-radius:5px;white-space:nowrap;font-weight:700}
+  .server-meter.cpu{background:#fce5eb;color:#a52c52}.server-meter.ram{background:#f8e4ed;color:#9c3763}
+  .server-meter.net{background:#dff4f5;color:#146578;border-radius:12px}
+  .server-edit-dialog{border:1px solid #dfe7ef;border-radius:14px;max-width:min(460px,92vw);width:100%;padding:16px;background:#fff;color:#18324b}
+  .server-edit-dialog::backdrop{background:rgba(15,23,42,.48)}
+  .server-edit-dialog .balance-form{grid-template-columns:1fr;margin:0;border:0;padding:0;background:transparent}
+  .server-dialog-actions{display:flex;gap:8px}.server-table tr[hidden]{display:none}
+
 </style>
 {% endblock %}
 {% block content %}
@@ -46,19 +66,6 @@
   <div><h1>Sunucular</h1><span class="tag">Sunucu bilgileri ve güvenli bağlantı</span></div>
   <div class="top-actions"><a class="button-link" href="{{ url_for('main.storage') }}">Depolama</a><a class="button-link" href="{{ url_for('main.dashboard') }}">Panele dön</a></div>
 </header>
-
-<section class="card">
-  <h2>Sunucu durumu</h2>
-  <div class="grid">
-    <div class="tile"><strong>Sunucu</strong>{{ metrics.hostname }}</div>
-    <div class="tile"><strong>İşletim sistemi</strong>{{ metrics.platform }}</div>
-    <div class="tile"><strong>Uygulama sürümü</strong>v{{ version }}</div>
-    <div class="tile"><strong>İşlemci</strong>{{ metrics.cpu_cores }} çekirdek{% if metrics.load_1m is not none %} · yük {{ "%.2f"|format(metrics.load_1m) }}{% endif %}</div>
-    <div class="tile"><strong>Bellek</strong>{% if metrics.ram_total_gib is not none %}{{ metrics.ram_total_gib }} GiB · %{{ metrics.ram_used_percent }} kullanım{% else %}Bilgi alınamadı{% endif %}</div>
-    <div class="tile"><strong>Disk</strong>{{ metrics.disk_total_gib }} GiB · %{{ metrics.disk_used_percent }} kullanım · {{ metrics.disk_free_gib }} GiB boş</div>
-  </div>
-</section>
-
 
 <section class="card" id="balance-servers">
   <div class="balance-heading">
@@ -70,6 +77,8 @@
   </div>
   <div class="notice info">Ajan yalnızca ana panele HTTPS üzerinden dış bağlantı kurar. YouTube çerezleri uzak sunucuya gönderilmez; kayıtlı çerez gerektirebilecek YouTube işleri ana sunucuda kalır. NVIDIA sürücüsü kurulursa etkinleşmesi için yeniden başlatma gerekebilir.</div>
 
+  <details class="server-add">
+    <summary>+ Sunucu ekle</summary>
   <form method="post" action="{{ url_for('balance.server_save') }}" class="balance-form" autocomplete="off">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label class="field">Sunucu adı
@@ -90,60 +99,54 @@
     <button class="balance-submit" type="submit">Sunucuyu ekle ve otomatik kur</button>
   </form>
   <p class="muted">Parola veritabanına kaydedilmez; yalnızca bu kurulum bağlantısında kullanılır. İlk SSH bağlantısında sunucu parmak izi panele kaydedilir. Bu işlem için panelde HTTPS etkin olmalı.</p>
+  </details>
 
-  {% if balance_servers %}
-    <div class="balance-table-wrap">
-      <table class="balance-table">
-        <thead><tr><th>Sunucu</th><th>Durum</th><th>Kaynaklar</th><th>Son sinyal</th><th>İşlemler</th></tr></thead>
-        <tbody>
+  {% macro metric_cells(server, main=false) %}
+    {% set cpu = ((server.load_1m * 100 / server.cpu_cores)|round|int) if server.load_1m is not none and server.cpu_cores else none %}
+    <td data-col="jobs" data-value="{{ server.active_jobs if not main else '' }}"><span data-metric="jobs">{{ (server.active_jobs or 0) if not main else '—' }}</span></td>
+    <td data-col="cpu" data-value="{{ cpu if cpu is not none else '' }}"><span class="server-meter cpu" data-metric="cpu">{{ ('%' ~ ([cpu, 100]|min)) if cpu is not none else '—' }}</span></td>
+    <td data-col="ram" data-value="{{ server.ram_used_percent if server.ram_used_percent is not none else '' }}"><span class="server-meter ram" data-metric="ram">{{ ('%' ~ server.ram_used_percent) if server.ram_used_percent is not none else '—' }}</span></td>
+    <td data-col="disk" data-value="{{ server.disk_free_gib if server.disk_free_gib is not none else '' }}"><span data-metric="disk">{{ (server.disk_free_gib|string ~ ' GiB boş') if server.disk_free_gib is not none else '—' }}</span></td>
+    <td data-col="rx" data-value="{{ server.network_rx_mbps if server.network_rx_mbps is not none else '' }}"><span class="server-meter net" data-metric="rx">{{ ('%.2f'|format(server.network_rx_mbps) ~ ' Mbps') if server.network_rx_mbps is not none else '—' }}</span></td>
+    <td data-col="tx" data-value="{{ server.network_tx_mbps if server.network_tx_mbps is not none else '' }}"><span class="server-meter net" data-metric="tx">{{ ('%.2f'|format(server.network_tx_mbps) ~ ' Mbps') if server.network_tx_mbps is not none else '—' }}</span></td>
+  {% endmacro %}
+  {% set main_cpu = metrics.cpu_cores %}
+  <div class="server-table-tools">
+    <label>Göster <select id="server-page-size"><option>10</option><option>25</option><option selected>50</option><option>100</option></select></label>
+    <label>Arama <input id="server-search" type="search" placeholder="Sunucu ara"></label>
+  </div>
+  <div class="balance-table-wrap">
+    <table class="balance-table server-table" id="server-table">
+      <thead><tr>
+        <th><button type="button" data-sort="id">ID ↕</button></th><th>İşlemler</th>
+        <th><button type="button" data-sort="name">Sunucu adı ↕</button></th><th>Durum</th>
+        <th>Sunucu bilgisi</th><th>Alan adı / IP</th><th>SSH</th>
+        <th><button type="button" data-sort="jobs">Aktif iş ↕</button></th>
+        <th><button type="button" data-sort="cpu" title="1 dakikalık yükün çekirdek sayısına oranı">CPU yükü ↕</button></th>
+        <th><button type="button" data-sort="ram">RAM ↕</button></th>
+        <th>Disk</th><th>IN</th><th>OUT</th>
+      </tr></thead>
+      <tbody>
+        <tr data-server-row data-id="0" data-name="{{ metrics.hostname }}" data-search="Ana sunucu {{ metrics.hostname }} {{ https_domain }}">
+          <td data-col="id" data-value="0">—</td>
+          <td><a class="server-small-action" href="#https-settings">HTTPS ayarları</a></td>
+          <td data-col="name" data-value="{{ metrics.hostname }}"><strong>{{ metrics.hostname }}</strong><small>Ana sunucu</small></td>
+          <td><span class="balance-state online">Çevrimiçi</span></td>
+          <td class="server-info"><strong>{{ metrics.cpu_cores }} çekirdek</strong>
+            <small>{% if metrics.load_1m is not none %}Yük {{ '%.2f'|format(metrics.load_1m) }}{% else %}Yük bilgisi yok{% endif %}</small>
+            <small>{% if metrics.ram_total_gib is not none %}RAM {{ metrics.ram_total_gib }} GiB{% endif %}</small>
+          </td>
+          <td>{{ https_domain or request.host }}<small>Ana panel</small></td><td>—</td>
+          {{ metric_cells(metrics, true) }}
+        </tr>
         {% for server in balance_servers %}
-          <tr data-balance-server-id="{{ server.id }}">
-            <td>
-              <div class="balance-server-name">{{ server.name }}</div>
-              <span class="balance-url">{{ server.ssh_host or server.hostname or 'Ajan henüz bağlanmadı' }}{% if server.ssh_port %}:{{ server.ssh_port }}{% endif %}</span>
-              {% if server.install_status or server.last_error %}
-                <p class="balance-install-info" data-install-state>{{ server.install_log.split('\n')[-1] if server.install_log else server.last_error or server.install_status }}</p>
-                {% if server.last_error %}<p class="balance-server-error" data-install-error>{{ server.last_error }}</p>{% endif %}
-                <details><summary>İşlem günlüğü</summary><pre class="balance-install-log" data-install-log>{{ server.install_log }}</pre></details>
-              {% endif %}
-              <details class="balance-edit">
-                <summary>Düzenle</summary>
-                <form method="post" action="{{ url_for('balance.server_save') }}" class="balance-form" autocomplete="off">
-                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                  <input type="hidden" name="server_id" value="{{ server.id }}">
-                  <label class="field">Sunucu adı<input name="name" type="text" maxlength="80" value="{{ server.name }}" required></label>
-                  <label class="field">IP adresi<input name="host" type="text" value="{{ server.ssh_host }}" inputmode="url" required></label>
-                  <label class="field">SSH portu<input name="ssh_port" type="number" min="1" max="65535" value="{{ server.ssh_port or 22 }}" required></label>
-                  <label class="field">SSH kullanıcı adı<input name="ssh_username" type="text" maxlength="120" value="{{ server.ssh_username or 'root' }}" required></label>
-                  <button class="balance-submit" type="submit">Değişiklikleri kaydet</button>
-                </form>
-              </details>
-            </td>
-            <td>
-              {% if server.install_status in ['queued', 'connecting', 'installing', 'waiting_agent', 'updating', 'repairing_gpu', 'diagnosing_gpu', 'restarting', 'shutting_down'] %}
-                <span class="balance-state unknown" data-balance-status>{% if server.install_status == 'diagnosing_gpu' %}GPU tanısı alınıyor{% elif server.install_status == 'repairing_gpu' %}GPU sürücüsü onarılıyor{% elif server.install_status == 'updating' %}Ajan güncelleniyor{% elif server.install_status == 'waiting_agent' %}Ajan bağlantısı bekleniyor{% elif server.install_status == 'restarting' %}Yeniden başlatılıyor{% elif server.install_status == 'shutting_down' %}Kapatılıyor{% else %}{{ server.install_status }}{% endif %}</span>
-              {% elif server.last_status == 'online' and server.last_seen_at %}
-                <span class="balance-state online" data-balance-status>Çevrimiçi</span>
-              {% elif server.agent_token_hash %}
-                <span class="balance-state offline" data-balance-status>Çevrimdışı</span>
-              {% elif server.install_status == 'failed' %}
-                <span class="balance-state offline" data-balance-status>Kurulum başarısız</span>
-              {% else %}
-                <span class="balance-state unknown" data-balance-status>Kurulum bekliyor</span>
-              {% endif %}
-              {% if server.gpu_status == 'reboot_required' %}<div class="balance-install-info">GPU için yeniden başlatma gerekli</div>{% endif %}
-            </td>
-            <td><div class="balance-server-detail">
-              {% if server.cpu_cores %}<span>CPU {{ server.cpu_cores }} çekirdek</span>{% endif %}
-              {% if server.ram_total_gib is not none %}<span>RAM {{ server.ram_total_gib }} GiB · %{{ server.ram_used_percent or 0 }}</span>{% endif %}
-              {% if server.disk_total_gib is not none %}<span>Disk {{ server.disk_free_gib }} / {{ server.disk_total_gib }} GiB boş</span>{% endif %}
-              <span data-balance-gpu {% if not server.gpu_name %}hidden{% endif %}>GPU {{ server.gpu_name or '' }}{% if server.gpu_driver %} · {{ server.gpu_driver }}{% endif %}</span>
-              <span data-balance-gpu-warning class="balance-server-error" {% if server.gpu_status not in ['test_failed', 'testing'] %}hidden{% endif %}>{% if server.gpu_status == "test_failed" %}GPU kodlama testi başarısız{% elif server.gpu_status == "testing" %}GPU kodlama testi sürüyor{% endif %}</span>
-              {% if server.agent_token_hash %}<span>Ajan v{{ server.last_version or 'bilinmiyor' }}</span><span>Aktif iş: {{ server.active_jobs or 0 }}</span>{% endif %}
-            </div></td>
-            <td>{{ server.last_seen_at or 'Henüz alınmadı' }}</td>
-            <td>
-              <div class="balance-actions">
+        <tr data-server-row data-balance-server-id="{{ server.id }}" data-id="{{ server.id }}"
+            data-name="{{ server.name }}" data-search="{{ server.name }} {{ server.ssh_host }} {{ server.hostname }} {{ server.platform }}">
+          <td data-col="id" data-value="{{ server.id }}">{{ server.id }}</td>
+          <td class="server-action-cell">
+            <button type="button" class="server-small-action" data-open-dialog="edit-server-{{ server.id }}">Düzenle</button>
+            <details class="server-options"><summary>İşlemler</summary>
+                            <div class="balance-actions">
                 {% if server.install_status == 'updating' and not server.install_log %}
                   <form method="post" action="{{ url_for('balance.server_agent_update', server_id=server.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="balance-action" type="submit">Ajan güncellemesini yeniden dene</button></form>
                 {% elif server.install_status == 'updating' %}
@@ -161,18 +164,50 @@
                 <form method="post" action="{{ url_for('balance.server_power', server_id=server.id) }}" onsubmit="return confirm('Sunucu kapatılacak ve tekrar açmak için sağlayıcı panelinden açman gerekecek. Devam edilsin mi?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="shutdown"><button class="balance-delete" type="submit">Kapat</button></form>
                 <form method="post" action="{{ url_for('balance.server_delete', server_id=server.id) }}" onsubmit="return confirm('Sunucu kaydı panelden silinsin mi? Uzak sunucudaki dosyalara dokunulmaz.')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="balance-delete" type="submit">Sil</button></form>
               </div>
-            </td>
-          </tr>
+            </details>
+            <dialog id="edit-server-{{ server.id }}" class="server-edit-dialog">
+              <form method="post" action="{{ url_for('balance.server_save') }}" class="balance-form" autocomplete="off">
+                <h3>Sunucuyu düzenle</h3>
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="server_id" value="{{ server.id }}">
+                <label class="field">Sunucu adı<input name="name" maxlength="80" value="{{ server.name }}" required></label>
+                <label class="field">IP adresi<input name="host" value="{{ server.ssh_host }}" inputmode="url" required></label>
+                <label class="field">SSH portu<input name="ssh_port" type="number" min="1" max="65535" value="{{ server.ssh_port or 22 }}" required></label>
+                <label class="field">SSH kullanıcı adı<input name="ssh_username" maxlength="120" value="{{ server.ssh_username or 'root' }}" required></label>
+                <div class="server-dialog-actions"><button class="balance-submit" type="submit">Kaydet</button>
+                  <button class="balance-action" type="button" data-close-dialog>Vazgeç</button></div>
+              </form>
+            </dialog>
+          </td>
+          <td data-col="name" data-value="{{ server.name }}"><strong>{{ server.name }}</strong><small>Denge sunucusu</small></td>
+          <td><span class="balance-state {{ 'online' if server.last_status == 'online' else 'offline' if server.agent_token_hash or server.install_status == 'failed' else 'unknown' }}" data-balance-status>
+            {{ 'Çevrimiçi' if server.last_status == 'online' else 'Kurulum başarısız' if server.install_status == 'failed' else 'Çevrimdışı' if server.agent_token_hash else 'Kurulum bekliyor' }}
+          </span><small data-install-state>{{ server.install_status or '' }}</small></td>
+          <td class="server-info">
+            <strong data-metric="cores">{{ (server.cpu_cores|string ~ ' çekirdek') if server.cpu_cores else '—' }}</strong>
+            <small data-metric="load">{{ ('Yük ' ~ '%.2f'|format(server.load_1m)) if server.load_1m is not none else '' }}</small>
+            <small data-metric="ram-total">{{ ('RAM ' ~ server.ram_total_gib ~ ' GiB') if server.ram_total_gib is not none else '' }}</small>
+            <small>{{ server.hostname or server.platform or '' }}</small>
+            <small data-balance-gpu>{{ ('GPU ' ~ server.gpu_name) if server.gpu_name else '' }}</small>
+            <small class="balance-server-error" data-install-error>{{ server.last_error or '' }}</small>
+            <details><summary>İşlem günlüğü</summary><pre class="balance-install-log" data-install-log>{{ server.install_log or '' }}</pre></details>
+          </td>
+          <td>{{ server.ssh_host or '—' }}</td><td>{{ server.ssh_port or 22 }}</td>
+          {{ metric_cells(server) }}
+        </tr>
         {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  {% else %}
-    <div class="balance-empty">Henüz denge sunucusu eklenmedi. IP ve SSH bilgilerini girince kurulum panelden başlar.</div>
-  {% endif %}
+      </tbody>
+    </table>
+  </div>
+  <div class="server-table-footer"><span id="server-count" role="status"></span>
+    <div><button type="button" class="balance-action" id="server-prev">‹</button>
+    <button type="button" class="balance-action" id="server-next">›</button></div>
+  </div>
+  <p class="muted">CPU yükü, 1 dakikalık yükün çekirdek sayısına oranıdır. IN ve OUT ölçülen ağ trafiğini gösterir.</p>
+
 </section>
 <section class="card">
-  <h2>Alan adı ve HTTPS</h2>
+  <h2 id="https-settings">Alan adı ve HTTPS</h2>
   {% if https_status %}
     <div id="https-live-status" class="notice {{ 'error' if https_status.stage == 'failed' else 'success' if https_status.stage == 'complete' else 'info' }}" role="status" aria-live="polite">{{ https_status.message }}</div>
     {% if https_status.stage == 'complete' and https_status.domain %}<p>Güvenli panel: <a href="https://{{ https_status.domain }}/">https://{{ https_status.domain }}</a></p>{% endif %}
@@ -203,60 +238,105 @@
   <p class="muted">HTTPS kurulumu uygulama veritabanına veya medya dosyalarına dokunmaz. Panel oturum çerezi HTTPS için güvenli moda alınır. Kurulum tamamlanınca panel alan adına yönlendirilir.</p>
 </section>
 
+
 <script>
 (() => {
+  const table = document.getElementById("server-table");
+  const body = table.tBodies[0];
+  const rows = Array.from(body.rows);
+  const search = document.getElementById("server-search");
+  const size = document.getElementById("server-page-size");
+  const prev = document.getElementById("server-prev");
+  const next = document.getElementById("server-next");
+  const count = document.getElementById("server-count");
   const statusUrl = {{ url_for('balance.server_status')|tojson }};
-  const labels = {queued:"Kuyrukta",connecting:"SSH bağlantısı kuruluyor",installing:"Kuruluyor",waiting_agent:"Ajanın ilk bağlantısı bekleniyor",updating:"Ajan güncelleniyor",restarting:"Yeniden başlatılıyor",shutting_down:"Kapatılıyor",complete:"Kurulum tamamlandı",failed:"Kurulum başarısız"};
-  async function pollBalance() {
+  let page = 1, sortKey = "id", ascending = true;
+  const normalize = value => String(value || "").toLocaleLowerCase("tr-TR");
+  function render() {
+    const term = normalize(search.value.trim());
+    const filtered = rows.filter(row => normalize(row.dataset.search).includes(term));
+    const perPage = Number(size.value);
+    const pages = Math.max(1, Math.ceil(filtered.length / perPage));
+    page = Math.min(page, pages);
+    rows.forEach(row => { row.hidden = true; });
+    filtered.slice((page - 1) * perPage, page * perPage).forEach(row => { row.hidden = false; });
+    const first = filtered.length ? (page - 1) * perPage + 1 : 0;
+    count.textContent = first + "–" + Math.min(page * perPage, filtered.length) + " / " + filtered.length + " sunucu · Sayfa " + page + " / " + pages;
+    prev.disabled = page <= 1;
+    next.disabled = page >= pages;
+  }
+  function sortRows() {
+    rows.sort((a, b) => {
+      const av = a.querySelector('[data-col="' + sortKey + '"]')?.dataset.value || "";
+      const bv = b.querySelector('[data-col="' + sortKey + '"]')?.dataset.value || "";
+      if (!av && bv) return 1;
+      if (av && !bv) return -1;
+      const diff = sortKey === "name" ? av.localeCompare(bv, "tr") : Number(av) - Number(bv);
+      return ascending ? diff : -diff;
+    });
+    rows.forEach(row => body.appendChild(row));
+  }
+  table.querySelectorAll("[data-sort]").forEach(button => button.addEventListener("click", () => {
+    const key = button.dataset.sort;
+    ascending = key === sortKey ? !ascending : true;
+    sortKey = key; page = 1; sortRows(); render();
+    table.querySelectorAll("th").forEach(th => th.removeAttribute("aria-sort"));
+    button.closest("th").setAttribute("aria-sort", ascending ? "ascending" : "descending");
+  }));
+  search.addEventListener("input", () => { page = 1; render(); });
+  size.addEventListener("change", () => { page = 1; render(); });
+  prev.addEventListener("click", () => { page--; render(); });
+  next.addEventListener("click", () => { page++; render(); });
+  table.querySelectorAll("[data-open-dialog]").forEach(button => button.addEventListener("click", () => {
+    document.getElementById(button.dataset.openDialog).showModal();
+  }));
+  table.querySelectorAll("[data-close-dialog]").forEach(button => button.addEventListener("click", () => {
+    button.closest("dialog").close();
+  }));
+  const labels = {queued:"Kuyrukta", connecting:"Bağlanıyor", installing:"Kuruluyor",
+    waiting_agent:"Ajan bekleniyor", updating:"Ajan güncelleniyor", repairing_gpu:"GPU onarılıyor",
+    diagnosing_gpu:"GPU tanısı", restarting:"Yeniden başlatılıyor", shutting_down:"Kapatılıyor", failed:"Kurulum başarısız"};
+  const busy = ["queued","connecting","installing","waiting_agent","updating","repairing_gpu","diagnosing_gpu","restarting","shutting_down"];
+  async function poll() {
     try {
-      const response = await fetch(statusUrl, {credentials:"same-origin",cache:"no-store"});
+      const response = await fetch(statusUrl, {credentials:"same-origin", cache:"no-store"});
       if (!response.ok) return;
       const payload = await response.json();
       for (const server of payload.servers || []) {
-        const card = document.querySelector('[data-balance-server-id="' + server.id + '"]');
-        if (!card) continue;
-        const state = card.querySelector("[data-balance-status]");
-        const progress = card.querySelector("[data-install-state]");
-        const log = card.querySelector("[data-install-log]");
-        const gpu = card.querySelector("[data-balance-gpu]");
-        const gpuWarning = card.querySelector("[data-balance-gpu-warning]");
-        if (gpu) {
-          gpu.hidden = !server.gpu_name;
-          gpu.textContent = server.gpu_name ? "GPU " + server.gpu_name + (server.gpu_driver ? " · " + server.gpu_driver : "") : "";
+        const row = table.querySelector('[data-balance-server-id="' + Number(server.id) + '"]');
+        if (!row) continue;
+        const put = (selector, value) => { const el = row.querySelector(selector); if (el) el.textContent = value; };
+        const metric = (key, value, raw) => {
+          put('[data-metric="' + key + '"]', value);
+          const cell = row.querySelector('[data-col="' + key + '"]');
+          if (cell) cell.dataset.value = raw == null ? "" : String(raw);
+        };
+        const state = row.querySelector("[data-balance-status]");
+        if (state) {
+          const working = busy.includes(server.install_status);
+          state.textContent = working ? labels[server.install_status] : server.last_status === "online" ? "Çevrimiçi" :
+            server.install_status === "failed" ? "Kurulum başarısız" : "Çevrimdışı";
+          state.className = "balance-state " + (working ? "unknown" : server.last_status === "online" ? "online" : "offline");
         }
-        if (gpuWarning) {
-          gpuWarning.hidden = !["test_failed", "testing"].includes(server.gpu_status);
-          gpuWarning.textContent = server.gpu_status === "test_failed" ? "GPU kodlama testi başarısız" : server.gpu_status === "testing" ? "GPU kodlama testi sürüyor" : "";
-        }
-        if (state && ["queued","connecting","installing","waiting_agent","updating","restarting","shutting_down"].includes(server.install_status)) {
-          state.textContent = labels[server.install_status] || server.install_status;
-          state.className = "balance-state unknown";
-        } else if (state && server.last_status === "online") {
-          state.textContent = "Çevrimiçi";
-          state.className = "balance-state online";
-        } else if (state && server.install_status === "failed") {
-          state.textContent = "Kurulum başarısız";
-          state.className = "balance-state offline";
-        } else if (state && server.install_status) {
-          state.textContent = "Kurulum: " + (labels[server.install_status] || server.install_status);
-          state.className = "balance-state unknown";
-        }
-        if (progress && server.install_log) progress.textContent = server.install_log.split("\n").filter(Boolean).slice(-1)[0] || "";
-        if (log && server.install_log) log.textContent = server.install_log;
-        if (server.last_error) {
-          let error = card.querySelector("[data-install-error]");
-          if (!error) {
-            error = document.createElement("p");
-            error.className = "balance-server-error";
-            error.dataset.installError = "";
-            card.querySelector(".balance-server-detail").prepend(error);
-          }
-          error.textContent = server.last_error;
-        }
+        put("[data-install-state]", labels[server.install_status] || server.install_status || "");
+        put("[data-install-log]", server.install_log || "");
+        put("[data-install-error]", server.last_error || "");
+        metric("cores", server.cpu_cores ? server.cpu_cores + " çekirdek" : "—");
+        metric("load", server.load_1m == null ? "" : "Yük " + Number(server.load_1m).toFixed(2));
+        metric("ram-total", server.ram_total_gib == null ? "" : "RAM " + server.ram_total_gib + " GiB");
+        const cpu = server.load_1m != null && server.cpu_cores ? Math.min(100, Math.round(server.load_1m * 100 / server.cpu_cores)) : null;
+        metric("cpu", cpu == null ? "—" : "%" + cpu, cpu);
+        metric("ram", server.ram_used_percent == null ? "—" : "%" + server.ram_used_percent, server.ram_used_percent);
+        metric("disk", server.disk_free_gib == null ? "—" : server.disk_free_gib + " GiB boş", server.disk_free_gib);
+        metric("rx", server.network_rx_mbps == null ? "—" : Number(server.network_rx_mbps).toFixed(2) + " Mbps", server.network_rx_mbps);
+        metric("tx", server.network_tx_mbps == null ? "—" : Number(server.network_tx_mbps).toFixed(2) + " Mbps", server.network_tx_mbps);
+        metric("jobs", server.active_jobs || 0, server.active_jobs || 0);
+        put("[data-balance-gpu]", server.gpu_name ? "GPU " + server.gpu_name : "");
       }
     } catch (_error) {}
   }
-  window.setInterval(pollBalance, 3000);
+  render();
+  window.setInterval(poll, 5000);
 })();
 </script>
 {% if helper_ready %}
