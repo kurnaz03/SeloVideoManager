@@ -189,7 +189,8 @@ log "Ajan yazılımı indiriliyor"
 install -d -m 755 "$APP_DIR" "$DATA_DIR"
 curl --fail --silent --show-error --location "https://raw.githubusercontent.com/kurnaz03/SeloVideoManager/$RELEASE_TAG/selovideomanager/balance_agent.py" -o "$APP_DIR/balance_agent.py"
 curl --fail --silent --show-error --location "https://raw.githubusercontent.com/kurnaz03/SeloVideoManager/$RELEASE_TAG/selovideomanager/updater.py" -o "$APP_DIR/updater.py"
-chmod 755 "$APP_DIR/balance_agent.py" "$APP_DIR/updater.py"
+curl --fail --silent --show-error --location "https://raw.githubusercontent.com/kurnaz03/SeloVideoManager/$RELEASE_TAG/selovideomanager/release_source.py" -o "$APP_DIR/release_source.py"
+chmod 755 "$APP_DIR/balance_agent.py" "$APP_DIR/updater.py" "$APP_DIR/release_source.py"
 
 log "YouTube çalışma zamanı güvenli SHA-256 doğrulamasıyla hazırlanıyor"
 PYTHONPATH="$APP_DIR" python3 -c 'from pathlib import Path; from updater import install_deno; install_deno(Path("/opt/selovideomanager-agent"))'
