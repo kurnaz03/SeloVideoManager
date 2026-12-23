@@ -1,0 +1,38 @@
+<div id="update-available-notice" class="notice error"
+     data-status-url="{{ url_for('main.update_status', availability=1) }}"
+     data-latest="{{ latest_version|default('', true) }}"
+     data-reload="{{ '1' if update_notice_reload|default(false) else '0' }}"
+     role="status" aria-live="polite"
+     {% if not update_available|default(false) %}hidden{% endif %}>
+  <strong>Yeni sürüm mevcuttur.</strong>
+  <span id="update-available-version">{% if latest_version|default(false) %}v{{ latest_version }}{% endif %}</span>
+  <a href="{{ url_for('main.updates') }}">Güncellemeleri aç</a>
+</div>
+<style>#update-available-notice{background:#fff0f1;border-color:#dc3545;color:#a61b2b;font-weight:600}#update-available-notice[hidden]{display:none}#update-available-notice a{color:inherit;text-decoration:underline;margin-left:.5rem}</style>
+<script>
+(() => {
+  const notice = document.getElementById("update-available-notice");
+  const version = document.getElementById("update-available-version");
+  async function check() {
+    try {
+      const response = await fetch(notice.dataset.statusUrl, {
+        credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" }
+      });
+      if (!response.ok) return;
+      const data = await response.json();
+      if (data.check_error || typeof data.update_available !== "boolean") return;
+      notice.hidden = !data.update_available;
+      version.textContent = data.update_available && data.latest_version ? "v" + data.latest_version : "";
+      if (data.update_available && notice.dataset.reload === "1" &&
+          !data.busy && data.latest_version !== notice.dataset.latest) {
+        window.location.reload();
+      }
+    } catch (_error) {
+      // Keep the last known notice until the next successful check.
+    }
+  }
+  check();
+  window.setInterval(check, 60000);
+})();
+</script>
+
