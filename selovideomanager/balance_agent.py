@@ -154,27 +154,40 @@ def _verify_gpu_encoders(devices, nvidia, render_devices):
 
     def encode(args):
         try:
-            return subprocess.run(
+            result = subprocess.run(
                 ["ffmpeg", "-hide_banner", "-loglevel", "error", *args],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15, check=False,
-            ).returncode == 0
-        except (OSError, subprocess.SubprocessError):
-            return False
+                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+                errors="replace", timeout=15, check=False,
+            )
+        except subprocess.TimeoutExpired as error:
+            stderr = error.stderr or ""
+            if isinstance(stderr, bytes):
+                stderr = stderr.decode("utf-8", "replace")
+            return False, ("FFmpeg zaman aşımı.\n" + stderr)[-4000:]
+        except OSError as error:
+            return False, f"FFmpeg başlatılamadı: {error}"[:4000]
+        if result.returncode:
+            detail = (result.stderr or "").strip()
+            detail = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", detail)
+            return False, f"FFmpeg çıkış kodu: {result.returncode}\n{detail[-3900:] or 'Hata çıktısı yok.'}"
+        return True, ""
 
     source = ["-f", "lavfi", "-i", "color=c=black:s=128x128:r=1", "-frames:v", "1"]
     if len(nvidia) < expected["NVIDIA"]:
         return False, "NVIDIA sürücüsü hazır değil"
     for index, _name, _driver in nvidia:
-        if not encode([*source, "-c:v", "h264_nvenc", "-gpu", index, "-f", "null", "-"]):
-            return False, "NVENC testi başarısız"
+        ok, detail = encode([*source, "-c:v", "h264_nvenc", "-gpu", index, "-f", "null", "-"])
+        if not ok:
+            return False, f"NVENC testi başarısız (GPU {index})\n{detail}"
     for vendor in ("AMD", "Intel"):
         paths = [path for kind, path in render_devices if kind == vendor]
         if len(paths) < expected[vendor]:
             return False, vendor + " render aygıtı yok"
         for path in paths:
-            if not encode(["-vaapi_device", path, *source, "-vf", "format=nv12,hwupload",
-                           "-c:v", "h264_vaapi", "-f", "null", "-"]):
-                return False, vendor + " VA-API testi başarısız"
+            ok, detail = encode(["-vaapi_device", path, *source, "-vf", "format=nv12,hwupload",
+                                 "-c:v", "h264_vaapi", "-f", "null", "-"])
+            if not ok:
+                return False, f"{vendor} VA-API testi başarısız ({path})\n{detail}"
     tested = (["NVENC"] if nvidia else []) + (["VA-API"] if expected["AMD"] or expected["Intel"] else [])
     return True, " / ".join(tested) + " testi başarılı"
 
@@ -184,10 +197,10 @@ def _gpu_metrics():
         pci = subprocess.run(["lspci", "-nn"], capture_output=True, text=True,
                              timeout=5, check=True).stdout
     except (OSError, subprocess.SubprocessError):
-        return "", "PCI bilgisi alınamadı", "unknown"
+        return "", "PCI bilgisi alınamadı", "unknown", ""
     devices = _parse_gpu_devices(pci)
     if not devices:
-        return "", "", "none"
+        return "", "", "none", ""
     nvidia = []
     if any(vendor == "NVIDIA" for vendor, _ in devices):
         try:
@@ -215,10 +228,10 @@ def _gpu_metrics():
         except OSError:
             state = ""
         if "install_failed" in state:
-            return name, "Sürücü kurulumu başarısız", "install_failed"
+            return name, "Sürücü kurulumu başarısız", "install_failed", ""
         if "installed_reboot_recommended" in state:
-            return name, "Yeniden başlatma gerekli", "reboot_required"
-        return name, "NVIDIA sürücüsü bekleniyor", "detected_driver_pending"
+            return name, "Yeniden başlatma gerekli", "reboot_required", ""
+        return name, "NVIDIA sürücüsü bekleniyor", "detected_driver_pending", ""
 
     key = (tuple(devices), tuple(nvidia), tuple(render_devices))
     with ACTIVE["lock"]:
@@ -228,20 +241,20 @@ def _gpu_metrics():
             ok, detail = GPU_CHECK["result"]
             if time.monotonic() - GPU_CHECK["checked_at"] < 600 or busy:
                 version = nvidia[0][2] + " · " if nvidia else ""
-                return name, (version + detail)[:40], "ready" if ok else "test_failed"
+                return name, (version + detail.split("\n", 1)[0])[:40], "ready" if ok else "test_failed", "" if ok else detail[:4000]
         if not GPU_CHECK["running"] and not busy:
             GPU_CHECK.update(key=key, result=None, running=True)
 
             def check():
                 try:
                     result = _verify_gpu_encoders(devices, nvidia, render_devices)
-                except Exception:
-                    result = False, "GPU testi tamamlanamadı"
+                except Exception as error:
+                    result = False, f"GPU testi tamamlanamadı: {error}"[:4000]
                 with GPU_CHECK["lock"]:
                     GPU_CHECK.update(result=result, checked_at=time.monotonic(), running=False)
 
             threading.Thread(target=check, name="selo-gpu-check", daemon=True).start()
-    return name, "GPU kodlama testi bekleniyor", "testing"
+    return name, "GPU kodlama testi bekleniyor", "testing", ""
 
 
 def collect_metrics():
@@ -257,7 +270,7 @@ def collect_metrics():
         disk_free = round(disk.free / 1024**3, 1)
     except OSError:
         disk_total = disk_free = None
-    gpu_name, gpu_driver, gpu_status = _gpu_metrics()
+    gpu_name, gpu_driver, gpu_status, gpu_test_detail = _gpu_metrics()
     network_rx_mbps, network_tx_mbps = _network_io_metrics()
     with ACTIVE["lock"]:
         active_jobs = 1 if ACTIVE["job_id"] else 0
@@ -265,7 +278,7 @@ def collect_metrics():
     return {
         "hostname": socket.gethostname()[:120],
         "platform": platform.platform()[:200],
-        "agent_version": "4",
+        "agent_version": "5",
         "cpu_cores": cores,
         "load_1m": round(load_1m, 2) if load_1m is not None else None,
         "ram_total_gib": ram_total,
@@ -275,6 +288,7 @@ def collect_metrics():
         "gpu_name": gpu_name,
         "gpu_driver": gpu_driver,
         "gpu_status": gpu_status,
+        "gpu_test_detail": gpu_test_detail,
         "network_rx_mbps": network_rx_mbps,
         "network_tx_mbps": network_tx_mbps,
         "active_jobs": active_jobs,
