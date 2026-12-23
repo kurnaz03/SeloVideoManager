@@ -6,6 +6,8 @@
   <div class="dashboard-health"><span class="status-dot"></span>Sistem çalışıyor <span class="dashboard-version">v{{ version }}</span></div>
 </header>
 
+{% include "_update_notice.html" %}
+
 <section class="dashboard-kpis" aria-label="Genel özet">
   <article class="dashboard-kpi dashboard-kpi-movies">
     <span class="summary-label">Film kayıtları</span>
@@ -193,3 +195,4 @@
   {% endif %}
 </section>
 {% endblock %}
+
