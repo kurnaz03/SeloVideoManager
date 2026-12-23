@@ -82,5 +82,32 @@ class TorrentTests(unittest.TestCase):
             torrent._compatibility_streams("sample.mkv")
 
 
+
+    def test_series_package_selection(self):
+        class Files:
+            paths = ["Show/Show 03.mkv", "Show/Show 01.mp4", "Show/sample.mp4", "Show/Show 02.mkv"]
+            def num_files(self): return len(self.paths)
+            def file_path(self, i): return self.paths[i]
+            def file_size(self, i): return 100
+
+        movies = types.ModuleType("torrent_test_package.movies")
+        movies.VIDEO_EXTENSIONS = {".mkv", ".mp4"}
+        archive = types.ModuleType("torrent_test_package.download_archive")
+        archive.episode_number = lambda path, season: None
+        info = types.SimpleNamespace(files=lambda: Files())
+        with patch.dict(sys.modules, {movies.__name__: movies, archive.__name__: archive}):
+            videos, priorities = torrent._video_selection(info, Path("stage"), series=True, season=1)
+            self.assertEqual([v[3] for v in videos], [1, 2, 3])
+            self.assertEqual(priorities, [4, 4, 0, 4])
+            with self.assertRaises(ValueError):
+                torrent._video_selection(info, Path("stage"), series=False)
+            Files.paths = ["Show 01.mkv", "Other 01.mp4"]
+            with self.assertRaises(ValueError):
+                torrent._video_selection(info, Path("stage"), series=True, season=1)
+            Files.paths = ["../Show 01.mkv"]
+            with self.assertRaises(ValueError):
+                torrent._video_selection(info, Path("stage"), series=True, season=1)
+
+
 if __name__ == "__main__":
     unittest.main()
