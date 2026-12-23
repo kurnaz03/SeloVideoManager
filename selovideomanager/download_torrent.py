@@ -1,5 +1,8 @@
 """Download a single video from a torrent, stopping sharing when requested."""
+import ipaddress
+import os
 import re
+import ssl
 import shutil
 import socket
 import time
@@ -8,6 +11,35 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from . import get_db
+
+
+def _configure_ca_bundle():
+    # OpenSSL uses this file for its default trust store on Debian/Ubuntu.
+    system_ca = Path("/etc/ssl/certs/ca-certificates.crt")
+    if system_ca.is_file():
+        os.environ.setdefault("SSL_CERT_FILE", str(system_ca))
+
+
+def _tracker_tls_check(url):
+    """Check the system trust store without sending the tracker URL or its credentials."""
+    try:
+        parts = urlsplit(url)
+        if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
+            return "Sistem TLS kontrolü yapılamadı."
+        addresses = socket.getaddrinfo(parts.hostname, parts.port or 443, type=socket.SOCK_STREAM)
+        if not addresses or any(not ipaddress.ip_address(a[4][0].split("%", 1)[0]).is_global for a in addresses):
+            return "Sistem TLS kontrolü özel ağ adresi için yapılmadı."
+        family, kind, proto, _, address = sorted(addresses, key=lambda a: a[0] != socket.AF_INET)[0]
+        context = ssl.create_default_context()
+        with socket.socket(family, kind, proto) as sock:
+            sock.settimeout(4)
+            sock.connect(address)
+            with context.wrap_socket(sock, server_hostname=parts.hostname):
+                return "Sistem sertifika doğrulaması başarılı."
+    except ssl.SSLCertVerificationError as error:
+        return "Sistem sertifika doğrulaması da başarısız: " + str(error.verify_message)[:140]
+    except (OSError, ValueError):
+        return "Sistem TLS bağlantısı kurulamadı."
 
 
 def valid_magnet(url):
@@ -42,6 +74,7 @@ def read_upload(upload):
     if not data or len(data) > 8 * 1024 * 1024:
         raise ValueError("Torrent dosyası boş veya 8 MB sınırını aşıyor.")
     try:
+        _configure_ca_bundle()
         import libtorrent as lt
         lt.torrent_info(lt.bdecode(data))
     except ImportError:
@@ -88,6 +121,7 @@ def _video_selection(info, stage):
 
 
 def run(app, row, target_dir):
+    _configure_ca_bundle()
     try:
         import libtorrent as lt
     except ImportError:
@@ -139,6 +173,8 @@ def run(app, row, target_dir):
         last_report = 0
         last_announce = time.monotonic()
         tracker_error = ""
+        tls_checks = {}
+        tls_result = ""
         seed_started = None
         started = time.monotonic()
         while True:
@@ -165,6 +201,11 @@ def run(app, row, target_dir):
                 if isinstance(alert, lt.tracker_error_alert):
                     # Tracker URLs can contain private passkeys. Store only the error code message.
                     tracker_error = alert.error.message()[:160]
+                    if "certificate" in tracker_error.lower() and len(tls_checks) < 5:
+                        tracker_url = alert.tracker_url()
+                        if tracker_url not in tls_checks:
+                            tls_checks[tracker_url] = _tracker_tls_check(tracker_url)
+                        tls_result = tls_checks[tracker_url]
             if not selected and status.has_metadata:
                 video_path, video_size, priorities = _video_selection(handle.torrent_file(), stage)
                 handle.prioritize_files(priorities)
@@ -202,6 +243,7 @@ def run(app, row, target_dir):
                         f"İnen bayt: {status.total_wanted_done} / {status.total_wanted}",
                         f"Yalnızca gönderme modu: {'Açık' if status.upload_mode else 'Kapalı'}",
                         f"Takipçi hatası: {tracker_error or 'Bildirilmedi'}",
+                        f"TLS kontrolü: {tls_result or 'Yapılmadı'}",
                         f"Geçen süre: {int(now - started)} sn",
                     ]
                     if not status.num_peers:
