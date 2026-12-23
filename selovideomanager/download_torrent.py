@@ -275,3 +275,129 @@ def run(app, row, target_dir):
         if handle is not None:
             session.remove_torrent(handle)
         _update(app, job_id, torrent_seeding=0, torrent_stop_requested=0)
+
+def _compatibility_streams(path):
+    """Select a real video stream, excluding cover art and invalid dimensions."""
+    import json
+    import subprocess
+
+    try:
+        result = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)],
+            capture_output=True, text=True, timeout=60, check=True,
+        )
+        data = json.loads(result.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        raise ValueError("Video bilgileri okunamadı. FFmpeg ve FFprobe kurulumunu kontrol edin.") from error
+    streams = data.get("streams", [])
+    videos = [
+        stream for stream in streams
+        if stream.get("codec_type") == "video"
+        and int(stream.get("width") or 0) > 0 and int(stream.get("height") or 0) > 0
+        and not any(stream.get("disposition", {}).get(key)
+                    for key in ("attached_pic", "timed_thumbnails", "still_image"))
+    ]
+    if not videos:
+        raise ValueError("Oynatılabilir video akışı bulunamadı. Orijinal torrent dosyası korundu.")
+    video = max(videos, key=lambda stream: (
+        stream.get("codec_name") not in {"mjpeg", "png", "jpeg2000", "bmp", "webp"},
+        bool(stream.get("disposition", {}).get("default")),
+        int(stream["width"]) * int(stream["height"]),
+    ))
+    return video, [s for s in streams if s.get("codec_type") == "audio"], [
+        s for s in streams if s.get("codec_type") == "subtitle"
+        and s.get("codec_name") in {"subrip", "ass", "ssa", "webvtt", "mov_text", "text"}
+    ], data.get("format", {})
+
+
+def clean_for_compatibility(app, row, source):
+    """Create an MP4 for external panels; retain the downloaded original."""
+    import signal
+    import subprocess
+    import uuid
+    from .downloader import (
+        DownloadCancelled, _safe_report, _unique_path, _update,
+        _wait_job_control, _signal_process_group,
+    )
+
+    source = Path(source)
+    job_id = int(row["id"])
+    backups = source.parent / ".selo-torrent-originals"
+    if source.suffix.lower() == ".mp4" and backups.is_dir() and any(
+        item.is_file() and item.stem == source.stem for item in backups.iterdir()
+    ):
+        return source
+    video, audio, subtitles, info = _compatibility_streams(source)
+    destination = source.with_suffix(".mp4")
+    if destination != source:
+        destination = _unique_path(destination)
+    temporary = source.parent / (".selo-clean-" + uuid.uuid4().hex + ".mp4")
+    command = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-n",
+               "-i", str(source), "-map", "0:" + str(video["index"])]
+    for stream in audio + subtitles:
+        command += ["-map", "0:" + str(stream["index"])]
+    if video.get("codec_name") == "h264":
+        command += ["-c:v", "copy"]
+    else:
+        command += ["-c:v", "libx264", "-preset", "fast", "-crf", "20", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-pix_fmt", "yuv420p"]
+    if audio:
+        command += ["-c:a", "copy" if all(s.get("codec_name") == "aac" for s in audio) else "aac"]
+    if subtitles:
+        command += ["-c:s", "mov_text"]
+    command += ["-map_metadata", "-1", "-movflags", "+faststart", "-progress", "pipe:1",
+                "-nostats", str(temporary)]
+    process = None
+    lines = []
+    try:
+        _wait_job_control(app, job_id)
+        _update(app, job_id, progress=99, speed="Uyumlu MP4 hazırlanıyor", eta_seconds=None)
+        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   text=True, encoding="utf-8", errors="replace", start_new_session=True)
+        _update(app, job_id, process_pid=process.pid)
+        try:
+            duration = float(info.get("duration") or 0)
+        except (ValueError, TypeError):
+            duration = 0
+        assert process.stdout is not None
+        for line in process.stdout:
+            _wait_job_control(app, job_id, process.pid)
+            key, _, value = line.strip().partition("=")
+            if key == "out_time_us" and duration > 0:
+                try:
+                    progress = min(99.9, 99 + max(0, int(value)) / 1000000 / duration * 0.9)
+                    _update(app, job_id, progress=progress)
+                except ValueError:
+                    pass
+            elif not key or not value:
+                lines.append(line.rstrip())
+        if process.wait() or not temporary.is_file() or not temporary.stat().st_size:
+            raise ValueError("MP4 hazırlanamadı. Orijinal dosya korundu. " + _safe_report(lines)[-500:])
+        _compatibility_streams(temporary)
+        _wait_job_control(app, job_id)
+        backups.mkdir(exist_ok=True)
+        backup = _unique_path(backups / source.name)
+        source.replace(backup)
+        try:
+            temporary.replace(destination)
+        except OSError:
+            backup.replace(source)
+            raise
+        return destination
+    except DownloadCancelled:
+        raise
+    except OSError as error:
+        raise ValueError("MP4 hazırlanamadı. Disk alanını ve FFmpeg kurulumunu kontrol edin.") from error
+    finally:
+        if process and process.poll() is None:
+            try:
+                _signal_process_group(process.pid, signal.SIGCONT)
+                _signal_process_group(process.pid, signal.SIGTERM)
+                process.wait(timeout=5)
+            except (OSError, subprocess.TimeoutExpired):
+                try:
+                    _signal_process_group(process.pid, signal.SIGKILL)
+                    process.wait(timeout=5)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+        temporary.unlink(missing_ok=True)
+        _update(app, job_id, process_pid=None)
