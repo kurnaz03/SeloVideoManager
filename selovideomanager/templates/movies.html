@@ -2,6 +2,7 @@
 {% block title %}Filmler · SeloVideoManager{% endblock %}
 {% block content %}
 <style>
+  .movie-delete{display:inline-block;margin-top:.4rem}.movie-delete button{background:#dc3545;border:1px solid #c82333;color:white;padding:.35rem .65rem;border-radius:5px;cursor:pointer}.movie-delete button:hover{background:#c82333}
   .movie-title-meta{display:grid;grid-template-columns:48px minmax(0,1fr);gap:.7rem;align-items:start}
   .movie-title-meta img{width:48px;height:72px;object-fit:cover;border-radius:6px;background:#edf1f5}
   .movie-title-meta-copy{height:72px;min-width:0;overflow:hidden}
@@ -51,6 +52,15 @@
                 <button type="submit">Bilgileri kaydet</button>
               </form>
             </details>
+            <form class="movie-delete" method="post" action="{{ url_for('movies.delete_movie', movie_id=movie.id) }}"
+                  onsubmit="return confirm('Bu film ve sunucudaki video dosyası kalıcı olarak silinsin mi?')">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="return_q" value="{{ query }}">
+              <input type="hidden" name="return_category" value="{{ category_value }}">
+              <input type="hidden" name="return_state" value="{{ state_filter }}">
+              <input type="hidden" name="return_page" value="{{ page }}">
+              <button type="submit" title="Sunucudan sil">Sil</button>
+            </form>
           </td>
         </tr>
       {% endfor %}
