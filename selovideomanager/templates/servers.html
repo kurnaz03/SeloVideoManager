@@ -189,6 +189,10 @@
             <small data-metric="ram-total">{{ ('RAM ' ~ server.ram_total_gib ~ ' GiB') if server.ram_total_gib is not none else '' }}</small>
             <small>{{ server.hostname or server.platform or '' }}</small>
             <small data-balance-gpu>{{ ('GPU ' ~ server.gpu_name) if server.gpu_name else '' }}</small>
+            <small data-gpu-status>{{ server.gpu_driver or '' }}</small>
+            <details data-gpu-details {% if not server.gpu_test_detail %}hidden{% endif %}>
+              <summary>GPU test hatası</summary><pre class="balance-install-log" data-gpu-detail>{{ server.gpu_test_detail or '' }}</pre>
+            </details>
             <small class="balance-server-error" data-install-error>{{ server.last_error or '' }}</small>
             <details><summary>İşlem günlüğü</summary><pre class="balance-install-log" data-install-log>{{ server.install_log or '' }}</pre></details>
           </td>
@@ -332,6 +336,13 @@
         metric("tx", server.network_tx_mbps == null ? "—" : Number(server.network_tx_mbps).toFixed(2) + " Mbps", server.network_tx_mbps);
         metric("jobs", server.active_jobs || 0, server.active_jobs || 0);
         put("[data-balance-gpu]", server.gpu_name ? "GPU " + server.gpu_name : "");
+        put("[data-gpu-status]", server.gpu_driver || "");
+        put("[data-gpu-detail]", server.gpu_test_detail || "");
+        const gpuDetails = row.querySelector("[data-gpu-details]");
+        if (gpuDetails) {
+          gpuDetails.hidden = !server.gpu_test_detail;
+          if (gpuDetails.hidden) gpuDetails.open = false;
+        }
       }
     } catch (_error) {}
   }
