@@ -1,6 +1,8 @@
 """Read the latest stable release, with a GitHub web fallback."""
 import json
 import re
+import threading
+import time
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
@@ -9,7 +11,7 @@ WEB = "https://github.com/kurnaz03/SeloVideoManager/releases/latest"
 TAG = re.compile(r"v?(\d+\.\d+\.\d+)")
 
 
-def latest_version():
+def _fetch_latest_version():
     try:
         request = Request(API, headers={"Accept": "application/vnd.github+json",
                                         "User-Agent": "SeloVideoManager-Updater"})
@@ -28,3 +30,29 @@ def latest_version():
     if location.scheme != "https" or location.hostname != "github.com" or not match:
         raise ValueError("GitHub kararlı sürüm adresi doğrulanamadı.")
     return TAG.fullmatch(match.group(1)).group(1)
+
+
+# Cache checks per worker so open dashboards do not repeatedly contact GitHub.
+_check_lock = threading.Lock()
+_cached_version = None
+_next_check = 0.0
+
+
+def latest_version():
+    global _cached_version, _next_check
+    with _check_lock:
+        now = time.monotonic()
+        if now < _next_check:
+            if _cached_version is None:
+                raise ValueError("GitHub sürümü şu anda kontrol edilemiyor.")
+            return _cached_version
+        try:
+            version = _fetch_latest_version()
+        except (OSError, ValueError, TimeoutError) as error:
+            _cached_version = None
+            _next_check = time.monotonic() + 30
+            raise ValueError("GitHub sürümü şu anda kontrol edilemiyor.") from error
+        _cached_version = version
+        _next_check = time.monotonic() + 60
+        return version
+
