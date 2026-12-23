@@ -7,6 +7,7 @@
 </header>
 <style>
 .transcode-layout{display:grid;grid-template-columns:minmax(300px,.9fr) minmax(360px,1.1fr);gap:1rem;align-items:start}
+.transcode-form input[name="replace_original"]{accent-color:#0d6efd;width:1rem;height:1rem;vertical-align:middle}
 .transcode-card{min-width:0}.transcode-form{display:grid;gap:.8rem}.transcode-form label{font-weight:650}.transcode-form select{width:100%;box-sizing:border-box}
 .transcode-hint{padding:.75rem .85rem;border:1px solid #d5e8ec;border-radius:12px;background:#f3fbfc;color:#36515b;font-size:.86rem}
 .transcode-list{display:grid;gap:.8rem}.transcode-row{display:grid;gap:.65rem;padding:.9rem 1rem;border:1px solid var(--border,#d9e1ea);border-radius:13px;background:var(--surface,#fff)}
@@ -76,6 +77,8 @@
         {% endfor %}
       </select>
       <div class="transcode-hint" id="server-hint">Devam etmeden önce dönüştürme sunucusunu elle seç.</div>
+      <label><input type="checkbox" name="replace_original" value="yes"> Orijinal dosyayı dönüştürülmüş video ile değiştir</label>
+      <div class="transcode-hint">Seçilirse başarılı işlemden sonra orijinal dosya aynı yolda kalıcı olarak değiştirilir. MP4 ve MKV desteklenir. Seçilmezse mevcut çıktı düzeni korunur.</div>
       <label><input type="checkbox" name="overlay_title_enabled" value="yes"> Film/dizi adını videoya ekle</label>
       <label for="overlay-position">İçerik adının ekrandaki yeri</label>
       <select id="overlay-position" name="overlay_position">
@@ -92,7 +95,7 @@
     <div id="draft-list" class="transcode-list">
       {% for item in draft_queue %}
       <article class="transcode-row" data-draft-id="{{ item.id }}">
-        <div class="transcode-row-top"><div><div class="transcode-row-title">{{ item.media_title }}</div><div class="transcode-row-meta">{{ item.profile_label }} · {{ item.server_label }} · {% if item.profile_settings.get('overlay_title_enabled') %}Başlık: {{ overlay_positions.get(item.profile_settings.get('overlay_title_position'), 'Sağ alt') }}{% else %}Başlık yazısı kapalı{% endif %}</div></div><span class="transcode-status" data-status="draft">Onay bekliyor</span></div>
+        <div class="transcode-row-top"><div><div class="transcode-row-title">{{ item.media_title }}</div><div class="transcode-row-meta">{{ item.profile_label }} · {{ item.server_label }} · {% if item.profile_settings.get('replace_original') %}Orijinal değiştirilecek · {% endif %}{% if item.profile_settings.get('overlay_title_enabled') %}Başlık: {{ overlay_positions.get(item.profile_settings.get('overlay_title_position'), 'Sağ alt') }}{% else %}Başlık yazısı kapalı{% endif %}</div></div><span class="transcode-status" data-status="draft">Onay bekliyor</span></div>
         <div class="transcode-preview-wrap">
           <video class="transcode-preview" controls controlslist="nofullscreen" preload="metadata" src="{{ url_for('transcodes.media_preview', movie_id=item.movie_id) }}"></video>
           <button class="preview-fullscreen" type="button" aria-label="Önizlemeyi tam ekran aç" title="Tam ekran">⛶</button>
@@ -355,7 +358,7 @@
     title.textContent = draft.title;
     const meta = document.createElement("div");
     meta.className = "transcode-row-meta";
-    meta.textContent = draft.profile + " · " + draft.server + (draft.overlay_title_enabled ? " · Başlık: " + (labels[draft.overlay_position] || draft.overlay_position) : " · Başlık yazısı kapalı");
+    meta.textContent = draft.profile + " · " + draft.server + (draft.replace_original ? " · Orijinal değiştirilecek" : "") + (draft.overlay_title_enabled ? " · Başlık: " + (labels[draft.overlay_position] || draft.overlay_position) : " · Başlık yazısı kapalı");
     text.append(title, meta);
     const status = document.createElement("span");
     status.className = "transcode-status";
@@ -577,3 +580,4 @@
 </script>
 {% endif %}
 {% endblock %}
+

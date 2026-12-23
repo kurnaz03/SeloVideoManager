@@ -959,11 +959,21 @@ def _finalize_output(app, job_id, staged_output, worker_server_id=None):
         if not source.is_file() or not staged_output.is_file():
             raise FileNotFoundError("Kaynak veya dönüştürülmüş dosya bulunamadı.")
         target.parent.mkdir(parents=True, exist_ok=True)
-        backup_dir = root / "_transcoded" / "originals"
-        backup_dir.mkdir(parents=True, exist_ok=True)
-        backup = backup_dir / f"{job_id}_{secure_filename(source.name)}.original"
-        if backup.exists():
-            backup = backup_dir / f"{job_id}_{int(time.time())}_{secure_filename(source.name)}.original"
+        profile_snapshot = _job_profile(job)
+        replace_original = bool(profile_snapshot.get("replace_original"))
+        if replace_original:
+            if target != source:
+                raise ValueError("Orijinal değiştirme için çıktı yolu kaynakla eşleşmiyor.")
+            stat = source.stat()
+            if profile_snapshot.get("source_signature") != [stat.st_size, stat.st_mtime_ns]:
+                raise ValueError("Kaynak video kuyruğa eklenmesinden sonra değişmiş. İş yeniden oluşturulmalı.")
+            backup = source.with_name(f".selo-backup-{job_id}-{secrets.token_hex(8)}.bak")
+        else:
+            backup_dir = root / "_transcoded" / "originals"
+            backup_dir.mkdir(parents=True, exist_ok=True)
+            backup = backup_dir / f"{job_id}_{secure_filename(source.name)}.original"
+            if backup.exists():
+                backup = backup_dir / f"{job_id}_{int(time.time())}_{secure_filename(source.name)}.original"
         technical = {"duration_seconds": None, "width": None, "height": None}
         try:
             probed = _probe_file(staged_output)
@@ -974,6 +984,8 @@ def _finalize_output(app, job_id, staged_output, worker_server_id=None):
             }
         except Exception:
             pass
+        if replace_original and (not technical["width"] or not technical["height"] or not technical["duration_seconds"]):
+            raise ValueError("Dönüştürülen videonun teknik bilgileri doğrulanamadı.")
         _validate_video_length(source, staged_output)
         try:
             repair = bool(json.loads(job["profile_json"] or "{}").get("_repair_of_job"))
@@ -1040,6 +1052,11 @@ def _finalize_output(app, job_id, staged_output, worker_server_id=None):
             if backup.exists() and not source.exists():
                 backup.replace(source)
             raise
+        if replace_original:
+            try:
+                backup.unlink(missing_ok=True)
+            except OSError:
+                current_app.logger.warning("Geçici transcode yedeği silinemedi: %s", backup)
 
 
 @bp.get("")
@@ -1224,6 +1241,17 @@ def create_draft():
             raise ValueError("Çıktı için ana sunucuda en az 1 GiB boş alan gerekli.")
     except (OSError, ValueError) as error:
         return jsonify(ok=False, error=str(error)), 400
+    replace_original = request.form.get("replace_original") == "yes"
+    if replace_original:
+        if source.suffix.lower() not in {".mp4", ".mkv"}:
+            return jsonify(ok=False, error="Orijinali değiştirmek için kaynak MP4 veya MKV olmalı."), 400
+        try:
+            source_stat = source.stat()
+        except OSError as error:
+            return jsonify(ok=False, error=str(error)), 400
+        profile["container"] = source.suffix.lower().lstrip(".")
+        profile["replace_original"] = True
+        profile["source_signature"] = [source_stat.st_size, source_stat.st_mtime_ns]
     profile["overlay_title_enabled"] = title_enabled
     profile["overlay_title_text"] = display_title if title_enabled else ""
     profile["overlay_title_position"] = title_position
@@ -1247,11 +1275,13 @@ def create_draft():
     job_id = cursor.lastrowid
     extension = profile.get("container", "mp4")
     output_name = f"{job_id}_{secure_filename(Path(media['relative_path']).stem)}_{preset.replace(':', '-')}.{extension}"
-    db.execute("UPDATE transcode_job SET output_path=? WHERE id=?", ((Path("_transcoded") / output_name).as_posix(), job_id))
+    output_path = media["relative_path"] if replace_original else (Path("_transcoded") / output_name).as_posix()
+    db.execute("UPDATE transcode_job SET output_path=? WHERE id=?", (output_path, job_id))
     db.commit()
     return jsonify(ok=True, draft={
         "id": job_id, "movie_id": media["id"], "title": display_title,
         "profile": profile.get("name") or PROFILES.get(preset, {}).get("label", preset),
+        "replace_original": replace_original,
         "preview_url": url_for("transcodes.media_preview", movie_id=media["id"]),
         "overlay_title_enabled": title_enabled, "overlay_position": title_position,
         "overlay_title_text": display_title if title_enabled else "",
@@ -1843,4 +1873,5 @@ def clear_job_history():
     changed = db.execute("DELETE FROM transcode_job WHERE status IN ('completed','failed','cancelled')").rowcount
     db.commit()
     return jsonify(ok=True, count=changed)
+
 
