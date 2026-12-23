@@ -7,6 +7,8 @@
   <div><h1>Güncellemeler</h1><span class="tag">GitHub kararlı sürüm denetimi</span></div>
   <a class="button-link" href="{{ url_for('main.dashboard') }}">Panele dön</a>
 </header>
+{% set update_notice_reload = true %}
+{% include "_update_notice.html" %}
 <section class="card" id="update-panel"
          data-current-version="{{ current_version }}"
          data-status-url="{{ url_for('main.update_status') }}"
@@ -134,3 +136,4 @@
 })();
 </script>
 {% endblock %}
+
