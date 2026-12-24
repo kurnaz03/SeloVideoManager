@@ -228,6 +228,7 @@
             <button class="button button-primary" type="button" data-job-action="start" data-url="{{ url_for('transcodes.start_job', job_id=job.id) }}">Başlat</button>
             <button class="button button-secondary" type="button" data-job-action="stop" data-url="{{ url_for('transcodes.stop_job', job_id=job.id) }}">Durdur</button>
             <button class="button button-secondary" type="button" data-job-action="preview">Önizle</button>
+            <button class="button button-secondary" type="button" data-compare-url="{{ url_for('transcodes.job_comparison', job_id=job.id) }}" {% if job.status != 'completed' %}hidden{% endif %}>Önce / Sonra</button>
             <button class="button button-secondary" type="button" data-job-action="report" {% if not job.error_report %}disabled{% endif %}>Hata raporu</button>
             <button class="button button-secondary" type="button" data-job-action="delete" data-url="{{ url_for('transcodes.delete_job', job_id=job.id) }}">Sil</button>
             <button class="button button-secondary" type="button" data-job-action="force-delete" data-url="{{ url_for('transcodes.delete_job', job_id=job.id) }}" hidden>Zorla temizle</button>
@@ -253,6 +254,79 @@
   </article>{% endfor %}</div>{% else %}<p class="muted">Henüz transcode işi yok.</p>{% endif %}
 </section>
 
+<style>
+.compare-dialog{width:min(1100px,94vw);max-width:94vw;border:1px solid #d5dce5;border-radius:14px;padding:1.2rem;background:var(--surface,#fff);color:var(--text,#182230)}
+.compare-dialog::backdrop{background:rgba(16,24,40,.65)}
+.compare-header{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:1rem}
+.compare-header h2{margin:0;font-size:1.25rem}
+.compare-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+.compare-grid[hidden],.compare-dialog [hidden]{display:none!important}
+.compare-grid video{display:block;width:100%;aspect-ratio:16/9;background:#101828;border-radius:8px;object-fit:contain}
+.compare-grid h3{margin:.4rem 0;font-size:1rem}
+@media(max-width:700px){.compare-grid{grid-template-columns:1fr}}
+</style>
+<dialog class="compare-dialog" id="compare-dialog" aria-labelledby="compare-title">
+  <div class="compare-header"><h2 id="compare-title">Önce / Sonra karşılaştırması</h2><button class="button button-secondary" type="button" id="compare-close">Kapat</button></div>
+  <p id="compare-message" role="status" aria-live="polite"></p>
+  <div class="compare-grid" id="compare-grid" hidden>
+    <div><h3>Orijinal</h3><video id="compare-original" controls playsinline preload="metadata"></video></div>
+    <div><h3>Dönüştürülmüş</h3><video id="compare-output" muted playsinline preload="metadata"></video></div>
+  </div>
+  <p class="muted" id="compare-help" hidden>Oynatma ve ileri geri sarma birlikte çalışır. Ses orijinal videodan gelir.</p>
+</dialog>
+<script>
+(() => {
+  const dialog = document.getElementById('compare-dialog');
+  const original = document.getElementById('compare-original');
+  const output = document.getElementById('compare-output');
+  const grid = document.getElementById('compare-grid');
+  const message = document.getElementById('compare-message');
+  const help = document.getElementById('compare-help');
+  let requestId = 0;
+  const syncTime = () => {
+    if (Number.isFinite(output.duration)) {
+      const t = Math.min(original.currentTime, output.duration);
+      if (Math.abs(output.currentTime - t) > 0.3) output.currentTime = t;
+    }
+  };
+  original.addEventListener('play', () => { syncTime(); output.play().catch(() => {}); });
+  original.addEventListener('pause', () => output.pause());
+  original.addEventListener('seeking', syncTime);
+  original.addEventListener('timeupdate', syncTime);
+  original.addEventListener('ratechange', () => { output.playbackRate = original.playbackRate; });
+  output.addEventListener('loadedmetadata', syncTime);
+  [original, output].forEach(video => video.addEventListener('error', () => {
+    if (dialog.open && video.getAttribute('src')) message.textContent = 'Video tarayıcıda oynatılamıyor. Dosya biçimi veya codec desteklenmiyor olabilir.';
+  }));
+  document.getElementById('compare-close').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', () => {
+    requestId++;
+    [original, output].forEach(video => { video.pause(); video.removeAttribute('src'); video.load(); });
+    grid.hidden = help.hidden = true;
+  });
+  document.addEventListener('click', async event => {
+    const button = event.target.closest('[data-compare-url]');
+    if (!button) return;
+    const current = ++requestId;
+    message.textContent = 'Videolar kontrol ediliyor…';
+    grid.hidden = help.hidden = true;
+    dialog.showModal();
+    try {
+      const response = await fetch(button.dataset.compareUrl);
+      if (!response.ok) throw new Error('Karşılaştırma bilgisi alınamadı.');
+      const data = await response.json();
+      if (current !== requestId) return;
+      if (!data.available) { message.textContent = data.reason || 'Karşılaştırma kullanılamıyor.'; return; }
+      message.textContent = '';
+      grid.hidden = help.hidden = false;
+      original.src = data.original;
+      output.src = data.output;
+    } catch (error) {
+      if (current === requestId) message.textContent = error.message || 'Karşılaştırma açılamadı.';
+    }
+  });
+})();
+</script>
 <script>
 (() => {
   const list = document.getElementById('job-list');
@@ -391,6 +465,7 @@
     card.querySelector('.job-inline-error').textContent = job.error || '';
     const report = card.querySelector('.job-error-report');
     report.textContent = job.error_report || '';
+    card.querySelector('[data-compare-url]').hidden = job.status !== 'completed';
     card.querySelector('[data-job-action="report"]').disabled = !job.error_report;
     card.querySelector('[data-job-action="start"]').hidden = !['draft','queued','failed'].includes(job.status);
     card.querySelector('[data-job-action="stop"]').hidden = !['draft','queued','processing'].includes(job.status);
