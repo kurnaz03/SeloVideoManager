@@ -24,7 +24,7 @@ from urllib.error import HTTPError, URLError
 import urllib.request
 from urllib.request import Request, urlopen
 
-AGENT_SOFTWARE_VERSION = 11
+AGENT_SOFTWARE_VERSION = 12
 
 CONFIG_PATH = Path(os.environ.get("SELO_AGENT_CONFIG", "/etc/selovideomanager-agent.env"))
 DATA_DIR = Path(os.environ.get("SELO_AGENT_DATA", "/var/lib/selovideomanager-agent"))
@@ -936,10 +936,10 @@ def _transcode_command(source, output, profile):
         ratio = max(5, min(50, int(profile.get("logo_width", 18)))) / 100
         opacity = max(10, min(100, int(profile.get("logo_opacity", 85)))) / 100
         graph = (
-            f"[0:v]{','.join(filters)}[base];"
+            f"[0:V]{','.join(filters)}[base];"
             f"[1:v]format=rgba,colorchannelmixer=aa={opacity:.2f}[logo0];"
             f"[logo0][base]scale2ref=w=main_w*{ratio:.2f}:h=-1[logo][base2];"
-            f"[base2][logo]overlay=x={x}:y={y}:shortest=1"
+            f"[base2][logo]overlay=x={x}:y={y}:eof_action=repeat:repeatlast=1:shortest=0"
         )
         if title_filter:
             graph += "," + title_filter
@@ -948,7 +948,7 @@ def _transcode_command(source, output, profile):
     else:
         if title_filter:
             filters.append(title_filter)
-        command += ["-map", "0:v:0", *audio_maps, "-vf", ",".join(filters)]
+        command += ["-map", "0:V:0", *audio_maps, "-vf", ",".join(filters)]
 
     command += ["-c:v", encoder]
     speed = profile.get("speed", "balanced")
