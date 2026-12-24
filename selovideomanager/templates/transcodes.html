@@ -157,7 +157,12 @@
       {% endif %}
       <label><input type="checkbox" name="replace_original" value="yes"> Orijinal dosyayı dönüştürülmüş video ile değiştir</label>
       <div class="transcode-hint">Seçilirse başarılı işlemden sonra orijinal dosya aynı yolda kalıcı olarak değiştirilir. MP4 ve MKV desteklenir. Seçilmezse mevcut çıktı düzeni korunur.</div>
-      <label><input type="checkbox" name="overlay_title_enabled" value="yes"> Film/dizi adını videoya ekle</label>
+      <label><input type="checkbox" name="overlay_title_enabled" value="yes" id="overlay-title-enabled"> Film/dizi adını videoya ekle</label>
+      <div id="overlay-title-field" hidden>
+        <label for="overlay-title-text">Videoda gösterilecek yazı</label>
+        <input id="overlay-title-text" name="overlay_title_text" maxlength="240" placeholder="Boş bırakırsan film/dizi adı kullanılır">
+        <small>Özel bir başlık yazabilir veya kayıtlı adı kullanabilirsin.</small>
+      </div>
       <label for="overlay-position">İçerik adının ekrandaki yeri</label>
       <select id="overlay-position" name="overlay_position">
         {% for key, label in overlay_positions.items() %}<option value="{{ key }}" {% if key == 'bottom_right' %}selected{% endif %}>{{ label }}</option>{% endfor %}
@@ -1043,6 +1048,17 @@
 })();
 </script>
 {% endif %}
+<script>
+(() => {
+  const enabled = document.getElementById("overlay-title-enabled");
+  const field = document.getElementById("overlay-title-field");
+  const input = document.getElementById("overlay-title-text");
+  if (!enabled || !field || !input) return;
+  const sync = () => { field.hidden = !enabled.checked; input.disabled = !enabled.checked; };
+  enabled.addEventListener("change", sync);
+  sync();
+})();
+</script>
 {% endblock %}
 
 
