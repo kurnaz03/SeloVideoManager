@@ -1,4 +1,5 @@
 import json
+import mimetypes
 import math
 import os
 import sqlite3
@@ -115,6 +116,8 @@ def init_db(app):
             connection.execute("ALTER TABLE transcode_job ADD COLUMN source_size INTEGER")
         if "telemetry_json" not in job_columns:
             connection.execute("ALTER TABLE transcode_job ADD COLUMN telemetry_json TEXT NOT NULL DEFAULT '{}'")
+        if "comparison_source_path" not in job_columns:
+            connection.execute("ALTER TABLE transcode_job ADD COLUMN comparison_source_path TEXT")
         if "queue_position" not in job_columns:
             connection.execute("ALTER TABLE transcode_job ADD COLUMN queue_position INTEGER")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_transcode_queue_position ON transcode_job(status, queue_position, id)")
@@ -1119,10 +1122,10 @@ def _finalize_output(app, job_id, staged_output, worker_server_id=None):
                 )
                 db.execute(
                     """UPDATE transcode_job SET status='completed', progress=100,
-                       output_size=?, error='', error_report='', completed_at=CURRENT_TIMESTAMP,
+                       output_size=?, comparison_source_path=?, error='', error_report='', completed_at=CURRENT_TIMESTAMP,
                        updated_at=CURRENT_TIMESTAMP
                        WHERE id=? AND status='processing'""",
-                    (stat.st_size, job_id),
+                    (stat.st_size, None if replace_original else backup.relative_to(root).as_posix(), job_id),
                 )
                 try:
                     profile_snapshot = json.loads(job["profile_json"] or "{}")
@@ -1554,6 +1557,53 @@ def job_report(job_id):
         f"Hata: {row['error'] or '-'}", "", row["error_report"] or "",
     ))
     return current_app.response_class(report, mimetype="text/plain")
+
+
+def _comparison_files(job_id):
+    job = get_db().execute("SELECT * FROM transcode_job WHERE id=?", (job_id,)).fetchone()
+    if not job or job["status"] != "completed":
+        raise ValueError("Tamamlanmış iş bulunamadı.")
+    if _job_profile(job).get("replace_original"):
+        raise ValueError("Orijinal dosya değiştirildiği için önceki sürüm saklanmadı.")
+    root, output = _media_paths(job["output_path"])
+    original_name = Path(job["source_path"]).name
+    saved = job["comparison_source_path"]
+    if saved:
+        _, original = _media_paths(saved)
+    else:
+        original = (root / "_transcoded" / "originals" / f"{job_id}_{secure_filename(original_name)}.original").resolve()
+    if not original.is_relative_to(root) or original == output or not original.is_file() or not output.is_file():
+        raise ValueError("Karşılaştırma için kaynak veya çıktı dosyası bulunamadı.")
+    if job["output_size"] and output.stat().st_size != job["output_size"]:
+        raise ValueError("Çıktı dosyası bu işlemden sonra değişmiş.")
+    return original, output, original_name
+
+
+@bp.get("/jobs/<int:job_id>/comparison")
+@login_required
+def job_comparison(job_id):
+    try:
+        _comparison_files(job_id)
+    except (ValueError, OSError) as error:
+        return jsonify(available=False, reason=str(error))
+    return jsonify(available=True,
+                   original=url_for("transcodes.comparison_video", job_id=job_id, side="original"),
+                   output=url_for("transcodes.comparison_video", job_id=job_id, side="output"))
+
+
+@bp.get("/jobs/<int:job_id>/comparison/<string:side>")
+@login_required
+def comparison_video(job_id, side):
+    if side not in {"original", "output"}:
+        return jsonify(error="Geçersiz video seçimi."), 404
+    try:
+        original, output, original_name = _comparison_files(job_id)
+        path = original if side == "original" else output
+        name = original_name if side == "original" else output.name
+        mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
+        return send_file(path, mimetype=mime, conditional=True, as_attachment=False, download_name=name)
+    except (ValueError, OSError) as error:
+        return jsonify(error=str(error)), 404
 
 
 @bp.get("/preview/<int:movie_id>")
