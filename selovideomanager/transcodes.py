@@ -219,6 +219,37 @@ def _job_profile(row):
             "aspect": "fit", "deinterlace": 0, "subtitle_mode": "drop", "logo_path": ""}
 
 
+def _target_duration(profile, known_duration, source):
+    if not profile.get("target_size_gb"):
+        return known_duration
+    def positive(value):
+        try:
+            number = float(value)
+            return number if math.isfinite(number) and number > 0 else None
+        except (TypeError, ValueError):
+            return None
+    duration = positive(known_duration)
+    if duration:
+        return duration
+    try:
+        result = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type,duration",
+             "-of", "json", str(source)],
+            capture_output=True, text=True, timeout=60, check=True,
+        )
+        data = json.loads(result.stdout)
+        duration = positive((data.get("format") or {}).get("duration"))
+        if not duration:
+            durations = [positive(stream.get("duration")) for stream in data.get("streams", [])
+                         if stream.get("codec_type") == "video"]
+            duration = max((value for value in durations if value), default=None)
+        if duration:
+            return duration
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError):
+        pass
+    raise ValueError("Kaynak videonun süresi FFprobe ile okunamadı. Dosyanın erişilebilir ve tamamlanmış olduğunu kontrol edin.")
+
+
 def _apply_target_size(profile, duration, audio_count):
     target = float(profile.get("target_size_gb") or 0)
     if not target:
@@ -1529,7 +1560,8 @@ def create_draft():
     if selected["subtitle"] and profile.get("container", "mp4") != "mkv":
         return jsonify(ok=False, error="Seçilen altyazıları korumak için MKV profili seçin."), 400
     try:
-        _apply_target_size(profile, media["duration_seconds"], len(selected["audio"]))
+        duration = _target_duration(profile, media["duration_seconds"], source)
+        _apply_target_size(profile, duration, len(selected["audio"]))
     except ValueError as error:
         return jsonify(ok=False, error=str(error)), 400
     profile["_selected_audio_streams"] = selected["audio"]
@@ -1564,7 +1596,7 @@ def create_draft():
         """INSERT INTO transcode_job
            (movie_id, source_path, preset, status, duration_seconds, worker_server_id, profile_json)
            VALUES (?, ?, ?, 'draft', ?, ?, ?)""",
-        (media["id"], media["relative_path"], preset, media["duration_seconds"], server_id,
+        (media["id"], media["relative_path"], preset, duration, server_id,
          json.dumps(profile, ensure_ascii=False)),
     )
     job_id = cursor.lastrowid
@@ -1769,13 +1801,14 @@ def create_job():
         flash(str(error), "error")
         return redirect(url_for("transcodes.index"))
 
-    if profile.get("target_size_gb"):
-        try:
+    try:
+        duration = _target_duration(profile, movie["duration_seconds"], source)
+        if profile.get("target_size_gb"):
             audio_count = sum(track["kind"] == "audio" for track in _probe_stream_tracks(source))
-            _apply_target_size(profile, movie["duration_seconds"], audio_count)
-        except (ValueError, OSError, subprocess.SubprocessError) as error:
-            flash(str(error), "error")
-            return redirect(url_for("transcodes.index"))
+            _apply_target_size(profile, duration, audio_count)
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        flash(str(error), "error")
+        return redirect(url_for("transcodes.index"))
     min_agent_version = _required_agent_version(profile)
     server_id = _choose_server(db, profile.get("acceleration", "auto"), min_agent_version)
     if profile.get("acceleration") in {"nvidia", "intel", "amd"} and not server_id:
@@ -1785,7 +1818,7 @@ def create_job():
         """INSERT INTO transcode_job
            (movie_id, source_path, preset, status, duration_seconds, worker_server_id, profile_json)
            VALUES (?, ?, ?, 'queued', ?, ?, ?)""",
-        (movie["id"], movie["relative_path"], preset, movie["duration_seconds"], server_id,
+        (movie["id"], movie["relative_path"], preset, duration, server_id,
          json.dumps(profile, ensure_ascii=False)),
     )
     job_id = cursor.lastrowid
