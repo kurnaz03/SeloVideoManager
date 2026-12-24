@@ -1146,6 +1146,11 @@ def index():
             "min_agent_version": 9,
             "container": settings.get("container", "mp4"),
         }
+    all_balance_servers = _compatible_servers(db, "auto", 2)
+    outdated_server_options = [
+        server for server in all_balance_servers
+        if int(server.get("last_version") or 0) < 9
+    ]
     server_options = _compatible_servers(db, "auto", 9)
     all_jobs = _load_jobs(db, limit=500)
     draft_queue = list(reversed([item for item in all_jobs if item["status"] == "draft"]))
@@ -1153,7 +1158,7 @@ def index():
     return render_template(
         "transcodes.html", movie_categories=movie_categories, series_categories=series_categories,
         profiles=profiles, draft_queue=draft_queue, jobs=jobs, overlay_positions=OVERLAY_POSITIONS,
-        server_options=server_options,
+        server_options=server_options, outdated_server_options=outdated_server_options,
     )
 
 
@@ -1187,7 +1192,8 @@ def media_options():
         return jsonify(error="Kategori seçin."), 400
     profile_id = None
     selected_profile = request.args.get("preset", "").strip()
-    if selected_profile.startswith("profile:"):
+    replace_original = request.args.get("replace_original") == "yes"
+    if not replace_original and selected_profile.startswith("profile:"):
         try:
             profile_id = int(selected_profile.split(":", 1)[1])
         except ValueError:
