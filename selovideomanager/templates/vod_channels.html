@@ -2,92 +2,137 @@
 {% block title %}VOD Channels · SeloVideoManager{% endblock %}
 {% block content %}
 <header class="page-intro">
-  <div><h1>VOD Channels</h1><p>Transcode profilindeki videoları kesintisiz döngü halinde yayınlayan HLS kanalları oluşturun.</p></div>
+  <div><h1>VOD Channels</h1><p>7/24 yayın kanallarını ve oynatma durumlarını yönet.</p></div>
   <div class="top-actions">
-    <a class="button button-secondary" href="{{ url_for('vod_channels.categories') }}">Kategorileri yönet</a>
-    <a class="button button-primary" href="{{ url_for('vod_channels.create') }}">Kanal oluştur</a>
+    <a class="button button-secondary" href="{{ url_for('vod_channels.categories') }}">Kategoriler</a>
+    <a class="button button-primary" href="{{ url_for('vod_channels.create') }}">+ Kanal oluştur</a>
   </div>
 </header>
 <section class="card">
-  <div class="section-heading"><div><h2>Kanallar</h2><p>Bir kanalı başlatınca videolar listedeki sırayla 7/24 oynatılır.</p></div></div>
-  {% if channels %}
-  <div class="vod-channel-list">
-    {% for channel in channels %}
-    <article class="vod-channel-card">
-      <div class="vod-channel-main">
-        <div class="vod-channel-icon" aria-hidden="true">▶</div>
-        <div>
-          <h3>{{ channel.name }}</h3>
-          <p>{{ channel.category_name or 'Kategorisiz' }} · {{ channel.profile_name }} profili · {{ channel.video_count }} video</p>
-        </div>
-      </div>
-      <div class="vod-channel-state">
-        {% if channel.is_running %}
-          <span class="vod-state is-live"><i></i> Yayında</span>
-        {% elif channel.last_error %}
-          <span class="vod-state is-error"><i></i> Hata</span><small>{{ channel.last_error }}</small>
-        {% elif channel.is_enabled %}
-          <span class="vod-state is-starting"><i></i> Başlatılıyor</span>
-        {% else %}
-          <span class="vod-state is-off"><i></i> Durduruldu</span>
-        {% endif %}
-      </div>
-      <div class="vod-playback" data-playback-channel="{{ channel.id }}" {% if not channel.playback %}hidden{% endif %}>
-        <div><small>Şu an oynuyor</small><strong data-current>{{ channel.playback.current if channel.playback else '' }}</strong></div>
-        <div><small>Sıradaki</small><strong data-next>{{ channel.playback.next if channel.playback else '' }}</strong></div>
-        <div class="vod-playback-progress"><progress data-progress max="100" value="0"></progress><small data-time></small></div>
-      </div>
-      <div class="vod-channel-url">
-        <label for="stream-{{ channel.id }}">HLS yayın adresi</label>
-        <div><input id="stream-{{ channel.id }}" readonly value="{{ channel.stream_url }}"><button class="button button-secondary" type="button" onclick="navigator.clipboard.writeText(document.getElementById('stream-{{ channel.id }}').value)">Kopyala</button></div>
-      </div>
-      <div class="vod-channel-actions">
-        <a class="button button-secondary" href="{{ url_for('vod_channels.edit', channel_id=channel.id) }}">Düzenle / Videolar</a>
-        <a class="button button-secondary" href="{{ url_for('vod_channels.diagnostics', channel_id=channel.id) }}">Yayın kontrolü</a>
-        {% if channel.is_enabled %}
-        <form method="post" action="{{ url_for('vod_channels.stop', channel_id=channel.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary" type="submit">Durdur</button></form>
-        {% else %}
-        <form method="post" action="{{ url_for('vod_channels.start', channel_id=channel.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-primary" type="submit">Başlat</button></form>
-        {% endif %}
-      </div>
-    </article>
-    {% endfor %}
+  <div class="vod-tools">
+    <label> <span class="sr-only">Kanal ara</span><input id="vod-search" type="search" placeholder="Kanal ara…"></label>
+    <select id="vod-server" aria-label="Sunucu"><option value="">Tüm sunucular</option><option value="main">Ana sunucu</option></select>
+    <select id="vod-category" aria-label="Kategori"><option value="">Tüm kategoriler</option>
+      {% for category in channels|map(attribute='category_name')|select|unique|list %}<option value="{{ category }}">{{ category }}</option>{% endfor %}
+    </select>
+    <select id="vod-status" aria-label="Durum"><option value="">Tüm durumlar</option><option value="live">Yayında</option><option value="starting">Hazırlanıyor</option><option value="error">Hata</option><option value="off">Durduruldu</option></select>
+    <label class="vod-size">Göster <select id="vod-size"><option>10</option><option>25</option><option>50</option><option>100</option></select></label>
   </div>
-  {% else %}
-  <div class="empty-state"><strong>Henüz VOD kanalı yok</strong><p>Bir transcode profilindeki videoları seçerek ilk 7/24 kanalını oluşturun.</p><a class="button button-primary" href="{{ url_for('vod_channels.create') }}">İlk kanalı oluştur</a></div>
-  {% endif %}
+  <div class="vod-table-wrap">
+    <table class="vod-table">
+      <thead><tr>
+        <th><button data-sort="id">ID ↕</button></th><th>İkon</th><th><button data-sort="name">Name ↕</button></th>
+        <th><button data-sort="source">Source ↕</button></th><th><button data-sort="clients">Clients ↕</button></th>
+        <th><button data-sort="uptime">Uptime ↕</button></th><th>Actions</th><th>Player</th><th>EPG</th><th>Stream info</th>
+      </tr></thead>
+      <tbody id="vod-rows">
+        {% for channel in channels %}
+        {% set state = 'live' if channel.is_running else 'error' if channel.last_error else 'starting' if channel.is_enabled else 'off' %}
+        <tr data-id="{{ channel.id }}" data-name="{{ channel.name }}" data-source="Ana sunucu" data-server="main"
+            data-category="{{ channel.category_name or '' }}" data-state="{{ state }}" data-clients="{{ channel.client_count }}"
+            data-uptime="{{ channel.uptime_seconds if channel.uptime_seconds is not none else -1 }}">
+          <td>{{ channel.id }}</td>
+          <td><span class="vod-icon" aria-hidden="true">▶</span></td>
+          <td class="vod-name"><strong>{{ channel.name }}</strong><small>{{ channel.category_name or 'Kategorisiz' }} · {{ channel.profile_name }}</small></td>
+          <td>Ana sunucu</td>
+          <td><span class="vod-count" data-client-count>{{ channel.client_count }}</span></td>
+          <td><span class="vod-state {{ state }}">{{ {'live':'UP','starting':'WAIT','error':'ERROR','off':'DOWN'}[state] }}</span>
+            {% if channel.uptime_seconds is not none %}<small data-uptime-label="{{ channel.uptime_seconds }}"></small>{% endif %}
+          </td>
+          <td><div class="vod-actions">
+            <a href="{{ url_for('vod_channels.edit', channel_id=channel.id) }}" title="Düzenle" aria-label="Düzenle">✎</a>
+            <form method="post" action="{{ url_for('vod_channels.stop' if channel.is_enabled else 'vod_channels.start', channel_id=channel.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button title="{{ 'Durdur' if channel.is_enabled else 'Başlat' }}" aria-label="{{ 'Durdur' if channel.is_enabled else 'Başlat' }}">{{ '■' if channel.is_enabled else '▶' }}</button>
+            </form>
+            <a href="{{ url_for('vod_channels.diagnostics', channel_id=channel.id) }}" title="Yayın kontrolü" aria-label="Yayın kontrolü">ⓘ</a>
+            <form method="post" action="{{ url_for('vod_channels.delete', channel_id=channel.id) }}" onsubmit="return confirm('Kanal silinsin mi? Kaynak videolar korunur.')">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="delete" title="Sil" aria-label="Sil">×</button>
+            </form>
+          </div></td>
+          <td><button class="vod-player" type="button" data-preview="{{ url_for('vod_channels.preview_hls', channel_id=channel.id, filename='index.m3u8') }}" {% if not channel.is_running %}disabled{% endif %} title="Oynatıcı" aria-label="Oynatıcı">▶</button></td>
+          <td>—</td>
+          <td><strong>{{ channel.profile_info.get('video_codec','h264')|upper }} · {{ channel.profile_info.get('width',1920) }}×{{ channel.profile_info.get('height',1080) }}</strong>
+            <small>{{ channel.profile_info.get('audio_codec','aac')|upper }} · Profil bilgisi</small>
+            <small data-playing>{% if channel.playback %}Şimdi: {{ channel.playback.current }}{% endif %}</small>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="vod-footer"><span id="vod-count" role="status"></span><div><button id="vod-prev" type="button">‹</button><button id="vod-next" type="button">›</button></div></div>
+  {% if not channels %}<p>Henüz kanal yok. Kanal oluştur düğmesiyle başlayabilirsin.</p>{% endif %}
 </section>
+<dialog id="vod-player-dialog" class="vod-dialog">
+  <div><strong>Kanal önizleme</strong><button type="button" id="vod-player-close">Kapat</button></div>
+  <video id="vod-video" controls playsinline></video>
+  <p id="vod-player-message" role="status"></p>
+</dialog>
 <style>
-.vod-channel-list{display:grid;gap:14px}.vod-channel-card{display:grid;grid-template-columns:minmax(220px,1fr) auto;gap:14px 22px;align-items:center;padding:18px;border:1px solid var(--border,#d9e1ea);border-radius:16px;background:var(--surface,#fff)}.vod-channel-main{display:flex;gap:13px;align-items:center}.vod-channel-icon{width:44px;height:44px;display:grid;place-items:center;border-radius:13px;background:#e8f7f0;color:#15804a;font-size:19px}.vod-channel-main h3{margin:0 0 4px}.vod-channel-main p,.vod-channel-state small{margin:0;color:var(--muted,#667085);font-size:.88rem}.vod-state{display:inline-flex;align-items:center;gap:8px;font-size:.88rem;font-weight:700;white-space:nowrap}.vod-state i{width:9px;height:9px;border-radius:50%;background:#98a2b3}.vod-state.is-live i{background:#12b76a;box-shadow:0 0 0 4px #12b76a22}.vod-state.is-error i{background:#f04438}.vod-state.is-starting i{background:#f79009}.vod-channel-url label{display:block;color:var(--muted,#667085);font-size:.78rem;margin-bottom:5px}.vod-channel-url>div{display:flex;gap:7px}.vod-channel-url input{width:min(650px,55vw);min-width:220px}.vod-channel-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}.vod-channel-actions form{margin:0}.empty-state{text-align:center;padding:40px 18px}.empty-state p{color:var(--muted,#667085)}@media(max-width:760px){.vod-channel-card{grid-template-columns:1fr}.vod-channel-actions{justify-content:flex-start}.vod-channel-url input{width:100%;min-width:0}.vod-channel-url>div{flex-wrap:wrap}}
-</style>
-<style>
-.vod-playback{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:8px 18px;padding:12px;border:1px solid var(--border,#d9e1ea);border-radius:10px}
-.vod-playback[hidden]{display:none!important}.vod-playback small,.vod-playback strong{display:block}.vod-playback small{color:var(--muted,#667085)}.vod-playback-progress{grid-column:1/-1;display:flex;align-items:center;gap:10px}.vod-playback progress{width:100%;height:8px;accent-color:#12b76a}.vod-playback-progress small{white-space:nowrap}
+.vod-tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}.vod-tools>label:first-child{flex:1;min-width:160px}.vod-tools input,.vod-tools select{box-sizing:border-box;min-height:38px;border:1px solid var(--border,#d9e1ea);border-radius:8px;padding:7px 10px;background:var(--surface,#fff);color:inherit}.vod-tools input{width:100%}.vod-tools>select{flex:1;min-width:130px}.vod-size{display:flex;align-items:center;gap:8px}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+.vod-table-wrap{overflow-x:auto}.vod-table{border-collapse:collapse;width:100%;font-size:.87rem;white-space:nowrap}.vod-table th,.vod-table td{border:1px solid var(--border,#d9e1ea);padding:10px 12px;text-align:left;vertical-align:middle}.vod-table th{background:#eef1f4;color:#475467;text-transform:uppercase;font-size:.73rem;font-weight:650}.vod-table th button{border:0;background:none;color:inherit;font:inherit;cursor:pointer;padding:0}.vod-table tbody tr[hidden]{display:none}.vod-table td small{display:block;color:var(--muted,#667085);font-size:.76rem;margin-top:3px}.vod-name{min-width:165px}.vod-icon{display:grid;place-items:center;width:34px;height:34px;border-radius:6px;background:#e8f4f4;color:#16838c}.vod-count,.vod-state{display:inline-block;padding:5px 9px;border-radius:3px;background:#e8edf1;color:#475467;font-weight:650}.vod-state.live{background:#16a36a;color:white}.vod-state.off,.vod-state.error{background:#dc5231;color:white}.vod-state.starting{background:#e5a02d;color:#29200d}
+.vod-actions{display:flex;align-items:center;gap:1px}.vod-actions a,.vod-actions button,.vod-player{display:grid;place-items:center;border:0;background:#344054;color:white;text-decoration:none;width:30px;height:30px;font-size:16px;cursor:pointer}.vod-actions form{margin:0}.vod-actions .delete{background:#c63d35}.vod-player{background:#46a8b5;border-radius:8px;width:34px}.vod-player:disabled{opacity:.45;cursor:default}.vod-footer{display:flex;justify-content:space-between;align-items:center;margin-top:14px;font-size:.85rem}.vod-footer button,.vod-dialog button{border:1px solid #cbd5e1;background:var(--surface,#fff);color:inherit;border-radius:6px;padding:6px 12px;cursor:pointer}.vod-dialog{width:min(850px,90vw);border:1px solid #d5dce5;border-radius:12px;background:var(--surface,#fff);color:inherit}.vod-dialog::backdrop{background:#0009}.vod-dialog>div{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}.vod-dialog video{width:100%;aspect-ratio:16/9;background:#111}
 </style>
 <script>
 (() => {
-  const format = seconds => {
-    const n = Math.max(0, Math.floor(Number(seconds) || 0));
-    return Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0");
-  };
-  async function refreshPlayback() {
+  const rows = [...document.querySelectorAll("#vod-rows tr")];
+  const search = document.getElementById("vod-search"), server = document.getElementById("vod-server"),
+    category = document.getElementById("vod-category"), status = document.getElementById("vod-status"),
+    size = document.getElementById("vod-size"), count = document.getElementById("vod-count"),
+    prev = document.getElementById("vod-prev"), next = document.getElementById("vod-next");
+  let page = 1, sort = "id", ascending = true;
+  function render() {
+    const term = search.value.toLocaleLowerCase("tr-TR").trim();
+    const filtered = rows.filter(row => (!term || (row.dataset.name + " " + row.dataset.category).toLocaleLowerCase("tr-TR").includes(term)) &&
+      (!server.value || row.dataset.server === server.value) && (!category.value || row.dataset.category === category.value) &&
+      (!status.value || row.dataset.state === status.value));
+    const perPage = Number(size.value), pages = Math.max(1, Math.ceil(filtered.length / perPage));
+    page = Math.min(Math.max(1, page), pages);
+    rows.forEach(row => row.hidden = true);
+    filtered.slice((page-1)*perPage, page*perPage).forEach(row => row.hidden = false);
+    count.textContent = filtered.length ? ((page-1)*perPage+1) + "–" + Math.min(page*perPage, filtered.length) + " / " + filtered.length + " kanal" : "Kanal bulunamadı";
+    prev.disabled = page === 1; next.disabled = page === pages;
+  }
+  [search, server, category, status, size].forEach(el => el.addEventListener(el === search ? "input" : "change", () => { page=1; render(); }));
+  prev.onclick = () => { page--; render(); }; next.onclick = () => { page++; render(); };
+  document.querySelectorAll(".vod-table th [data-sort]").forEach(button => button.onclick = () => {
+    const key = button.dataset.sort; ascending = key === sort ? !ascending : true; sort = key;
+    const numeric = ["id","clients","uptime"].includes(key);
+    rows.sort((a,b) => (numeric ? Number(a.dataset[key])-Number(b.dataset[key]) : a.dataset[key].localeCompare(b.dataset[key], "tr")) * (ascending ? 1 : -1));
+    rows.forEach(row => document.getElementById("vod-rows").append(row)); page=1; render();
+  });
+  const began = Date.now();
+  function updateUptime() {
+    document.querySelectorAll("[data-uptime-label]").forEach(el => {
+      const n = Number(el.dataset.uptimeLabel) + Math.floor((Date.now()-began)/1000);
+      el.textContent = Math.floor(n/3600) + "s " + String(Math.floor(n%3600/60)).padStart(2,"0") + "dk";
+    });
+  }
+  const dialog = document.getElementById("vod-player-dialog"), video = document.getElementById("vod-video"),
+    message = document.getElementById("vod-player-message");
+  document.querySelectorAll("[data-preview]").forEach(button => button.onclick = () => {
+    message.textContent = ""; dialog.showModal(); video.src = button.dataset.preview;
+    video.play().catch(() => { message.textContent = "Tarayıcı HLS oynatmayı desteklemiyorsa yayın kontrolünü kullanabilirsin."; });
+  });
+  document.getElementById("vod-player-close").onclick = () => dialog.close();
+  dialog.addEventListener("close", () => { video.pause(); video.removeAttribute("src"); video.load(); });
+  async function refreshMetrics() {
     try {
-      const response = await fetch("{{ url_for('vod_channels.playback_status') }}", {cache:"no-store"});
+      const response = await fetch("{{ url_for('vod_channels.table_status') }}", {cache:"no-store"});
       if (!response.ok) return;
       const data = await response.json();
-      document.querySelectorAll("[data-playback-channel]").forEach(box => {
-        const info = data.channels[box.dataset.playbackChannel];
-        box.hidden = !info;
+      rows.forEach(row => {
+        const info = data.channels[row.dataset.id];
         if (!info) return;
-        box.querySelector("[data-current]").textContent = info.current;
-        box.querySelector("[data-next]").textContent = info.next;
-        box.querySelector("[data-progress]").value = info.duration ? Math.min(100, info.elapsed / info.duration * 100) : 0;
-        box.querySelector("[data-time]").textContent = format(info.elapsed) + " / " + format(info.duration);
+        row.querySelector("[data-client-count]").textContent = info.clients;
+        row.dataset.clients = info.clients;
+        row.querySelector("[data-playing]").textContent = info.playback ? "Şimdi: " + info.playback.current : "";
       });
     } catch (_) {}
   }
-  refreshPlayback();
-  window.setInterval(refreshPlayback, 10000);
+  render(); updateUptime(); refreshMetrics();
+  window.setInterval(updateUptime, 1000);
+  window.setInterval(refreshMetrics, 10000);
 })();
 </script>
 {% endblock %}
