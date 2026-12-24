@@ -834,6 +834,34 @@ def _title_overlay_filter(profile, output):
     return f"drawtext=textfile='{path}':expansion=none:fontcolor={font_color}:fontsize={font_size}:x={x}:y={y}:{box}"
 
 
+def _aac_layout_options(source, profile):
+    """Specify a standard layout only when the source has a channel count but no layout."""
+    if profile.get("audio_codec", "aac") != "aac":
+        return []
+    try:
+        result = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries",
+             "stream=index,channels,channel_layout", "-of", "json", str(source)],
+            capture_output=True, text=True, timeout=30, check=True,
+        )
+        streams = json.loads(result.stdout).get("streams", [])
+        selected = profile.get("_selected_audio_streams")
+        if isinstance(selected, list):
+            by_index = {int(stream["index"]): stream for stream in streams}
+            indexes = list(dict.fromkeys(int(index) for index in selected))
+            streams = [by_index[index] for index in indexes if index in by_index]
+        layouts = {1: "mono", 2: "stereo", 3: "3.0", 4: "4.0", 5: "5.0", 6: "5.1", 7: "6.1", 8: "7.1"}
+        options = []
+        for output_index, stream in enumerate(streams):
+            layout = str(stream.get("channel_layout") or "").strip().lower()
+            channels = int(stream.get("channels") or 0)
+            if layout in {"", "unknown", "unspecified"} and channels in layouts:
+                options += [f"-ch_layout:a:{output_index}", layouts[channels]]
+        return options
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError):
+        return []
+
+
 def _ffmpeg_command(source, output, profile):
     backend, encoder = _select_encoder(profile)
     width, height = int(profile["width"]), int(profile["height"])
@@ -931,6 +959,7 @@ def _ffmpeg_command(source, output, profile):
         command += ["-c:a", "copy"]
     else:
         command += ["-c:a", audio_codec, "-b:a", f"{int(profile.get('audio_kbps', 160))}k"]
+        command += _aac_layout_options(source, profile)
     selected_subtitles = profile.get("_selected_subtitle_streams")
     if isinstance(selected_subtitles, list):
         subtitle_maps = _selected_stream_maps(profile, "_selected_subtitle_streams", "s?")
