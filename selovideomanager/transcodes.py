@@ -143,6 +143,8 @@ def _default_profile(preset):
         "subtitle_mode": "drop",
         "logo_position": "top_left",
         "logo_width": 18,
+        "logo_width_px": 320,
+        "logo_height_px": 210,
         "logo_opacity": 85,
         "logo_margin": 24,
         "logo_path": "",
@@ -213,7 +215,8 @@ def _validate_profile(form):
         quality = int(form.get("quality", "23"))
         video_kbps = int(form.get("video_kbps", "0") or 0)
         audio_kbps = int(form.get("audio_kbps", "160"))
-        logo_width = int(form.get("logo_width", "18"))
+        logo_width = int(form.get("logo_width_px", "320"))
+        logo_height = int(form.get("logo_height_px", "210"))
         logo_opacity = int(form.get("logo_opacity", "85"))
         logo_margin = int(form.get("logo_margin", "24"))
         title_font_size = int(form.get("overlay_title_font_size", "36"))
@@ -226,7 +229,7 @@ def _validate_profile(form):
         raise ValueError("Video kalite değeri 0–51, bitrate değeri 0–100000 kbps olmalı.")
     if audio_kbps not in {64, 96, 128, 160, 192, 224, 256, 320, 384, 512}:
         raise ValueError("Ses bitrate değeri geçersiz.")
-    if not 5 <= logo_width <= 50 or not 10 <= logo_opacity <= 100 or not 0 <= logo_margin <= 300:
+    if not 1 <= logo_width <= width or not 0 <= logo_height <= height or not 10 <= logo_opacity <= 100 or not 0 <= logo_margin <= 300:
         raise ValueError("Logo boyutu, saydamlığı veya kenar boşluğu sınır dışında.")
     if not 16 <= title_font_size <= 96 or not 0 <= title_background_opacity <= 100:
         raise ValueError("Yazı boyutu 16–96 px, arka plan saydamlığı 0–100 arasında olmalı.")
@@ -246,7 +249,7 @@ def _validate_profile(form):
         "aspect": choice("aspect", "fit"), "deinterlace": 1 if form.get("deinterlace") == "yes" else 0,
         "subtitle_mode": choice("subtitle_mode", "drop"),
         "logo_position": choice("logo_position", "top_left"),
-        "logo_width": logo_width, "logo_opacity": logo_opacity, "logo_margin": logo_margin,
+        "logo_width_px": logo_width, "logo_height_px": logo_height, "logo_opacity": logo_opacity, "logo_margin": logo_margin,
         "overlay_title_font_size": title_font_size,
         "overlay_title_color": title_color,
         "overlay_title_background_enabled": 1 if form.get("overlay_title_background_enabled") == "yes" else 0,
@@ -394,7 +397,7 @@ def _choose_server(db, acceleration="auto", min_agent_version=2):
 def _select_server(db, requested, profile):
     choice = str(requested or "auto").strip().lower()
     acceleration = profile.get("acceleration", "auto")
-    min_agent_version = 9
+    min_agent_version = 14
     if choice == "auto":
         server_id = _choose_server(db, acceleration, min_agent_version)
         if acceleration in {"nvidia", "intel", "amd"} and server_id is None:
@@ -764,6 +767,15 @@ def _select_encoder(profile):
     raise RuntimeError(f"Seçilen {acceleration} kodlayıcısı bu sunucuda hazır değil. Otomatik veya CPU seçin.")
 
 
+def _logo_scale(profile):
+    if profile.get("logo_width_px"):
+        width = max(1, min(3840, int(profile["logo_width_px"])))
+        height = max(0, min(2160, int(profile.get("logo_height_px") or 0)))
+        return str(width), str(height or -1)
+    ratio = max(5, min(50, int(profile.get("logo_width", 18)))) / 100
+    return f"main_w*{ratio:.2f}", "-1"
+
+
 def _title_overlay_filter(profile, output):
     title = str(profile.get("overlay_title_text") or "").replace("\r", " ").replace("\n", " ").strip()[:240]
     if not profile.get("overlay_title_enabled") or not title:
@@ -839,13 +851,13 @@ def _ffmpeg_command(source, output, profile):
              "bottom_right": "W-w-" + str(margin), "center": "(W-w)/2"}.get(position, str(margin))
         y = {"top_left": str(margin), "top_right": str(margin), "bottom_left": "H-h-" + str(margin),
              "bottom_right": "H-h-" + str(margin), "center": "(H-h)/2"}.get(position, str(margin))
-        ratio = max(5, min(50, int(profile.get("logo_width", 18)))) / 100
+        logo_scale = _logo_scale(profile)
         opacity = max(10, min(100, int(profile.get("logo_opacity", 85)))) / 100
         base_filter = ",".join(filters)
         filter_complex = (
             f"[0:v]{base_filter}[base];"
             f"[1:v]format=rgba,colorchannelmixer=aa={opacity:.2f}[logo0];"
-            f"[logo0][base]scale2ref=w=main_w*{ratio:.2f}:h=-1[logo][base2];"
+            f"[logo0][base]scale2ref=w={logo_scale[0]}:h={logo_scale[1]}[logo][base2];"
             f"[base2][logo]overlay=x={x}:y={y}:eof_action=repeat:repeatlast=1:shortest=0"
         )
         if title_filter:
@@ -1187,7 +1199,7 @@ def index():
         profiles[f"profile:{row['id']}"] = {
             "label": row["name"],
             "acceleration": settings.get("acceleration", "auto"),
-            "min_agent_version": 9,
+            "min_agent_version": 14,
             "container": settings.get("container", "mp4"),
         }
     all_balance_servers = _compatible_servers(db, "auto", 2)
@@ -1195,7 +1207,7 @@ def index():
         server for server in all_balance_servers
         if int(server.get("last_version") or 0) < 9
     ]
-    server_options = _compatible_servers(db, "auto", 9)
+    server_options = _compatible_servers(db, "auto", 14)
     all_jobs = _load_jobs(db, limit=500)
     draft_queue = list(reversed([item for item in all_jobs if item["status"] == "draft"]))
     jobs = [item for item in all_jobs if item["status"] != "draft"][:40]
@@ -1442,7 +1454,7 @@ def create_draft():
         return jsonify(ok=False, error=str(error)), 400
     profile["server_choice"] = server_choice
     if server_id and profile.get("acceleration", "auto") == "auto":
-        server = next((item for item in _compatible_servers(db, "auto", 9)
+        server = next((item for item in _compatible_servers(db, "auto", 14)
                        if item["id"] == server_id), None)
         if server and server["gpu_status"] == "ready" and server["gpu_vendor"]:
             profile["acceleration"] = server["gpu_vendor"]
@@ -1472,7 +1484,9 @@ def create_draft():
         "overlay_title_text": profile["overlay_title_text"],
         "logo_url": url_for("transcodes.profile_logo", profile_id=profile["profile_id"]) if profile.get("profile_id") and profile.get("logo_path") else "",
         "logo_position": profile.get("logo_position", "top_left"),
-        "logo_width": profile.get("logo_width", 18), "logo_opacity": profile.get("logo_opacity", 85),
+        "logo_width": profile.get("logo_width", 18), "logo_width_px": profile.get("logo_width_px"),
+        "logo_height_px": profile.get("logo_height_px"), "output_height": profile.get("height", 1080),
+        "logo_opacity": profile.get("logo_opacity", 85),
         "logo_margin": profile.get("logo_margin", 24), "output_width": profile.get("width", 1920),
         "title_font_size": profile.get("overlay_title_font_size", 36),
         "title_color": profile.get("overlay_title_color", "#ffffff"),
@@ -1481,7 +1495,7 @@ def create_draft():
         "title_background_opacity": profile.get("overlay_title_background_opacity", 65),
         "server_choice": server_choice,
         "server": ("Ana sunucu" if server_choice == "main" else
-                   next((item["name"] for item in _compatible_servers(db, profile.get("acceleration", "auto"), 9) if item["id"] == server_id), "Otomatik seçim") if server_id else "Ana sunucu"),
+                   next((item["name"] for item in _compatible_servers(db, profile.get("acceleration", "auto"), 14) if item["id"] == server_id), "Otomatik seçim") if server_id else "Ana sunucu"),
     })
 
 
@@ -1655,7 +1669,7 @@ def create_job():
         flash(str(error), "error")
         return redirect(url_for("transcodes.index"))
 
-    min_agent_version = 9
+    min_agent_version = 14
     server_id = _choose_server(db, profile.get("acceleration", "auto"), min_agent_version)
     if profile.get("acceleration") in {"nvidia", "intel", "amd"} and not server_id:
         flash("Bu profil için uyumlu GPU'ya ve güncel denge ajanına sahip çevrimiçi sunucu bulunamadı.", "error")
