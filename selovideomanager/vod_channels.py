@@ -972,6 +972,12 @@ def hls_file(access_token, filename):
     ).fetchone()
     if not channel or not channel["is_enabled"]:
         abort(404)
+    return serve_channel_hls(channel, filename)
+
+
+def serve_channel_hls(channel, filename, segment_url=None):
+    if not channel["is_enabled"]:
+        abort(404)
     try:
         _root, output = _channel_output_dir(channel["id"])
     except ValueError:
@@ -981,6 +987,11 @@ def hls_file(access_token, filename):
         if not schedule:
             return Response("Yayın hazırlanıyor.", status=503, headers={"Retry-After": "10"})
         playlist, _segment = vod_hls.playlist_for_schedule(schedule)
+        if segment_url:
+            playlist = "\n".join(
+                segment_url(line) if vod_hls.segment_file(line) else line
+                for line in playlist.splitlines()
+            ) + "\n"
         return Response(playlist, mimetype="application/vnd.apple.mpegurl",
                         headers={"Cache-Control": "no-store, no-cache, must-revalidate"})
     directory = vod_hls.available_segment_directory(output, filename, channel["stream_revision"])
