@@ -112,6 +112,8 @@ def _init_db(app):
             ("ssh_fingerprint", "TEXT NOT NULL DEFAULT ''"),
             ("install_status", "TEXT NOT NULL DEFAULT ''"),
             ("install_log", "TEXT NOT NULL DEFAULT ''"),
+            ("agent_updated_at", "TEXT NOT NULL DEFAULT ''"),
+            ("agent_previous_version", "TEXT NOT NULL DEFAULT ''"),
         ):
             if name not in balance_columns:
                 connection.execute(f"ALTER TABLE balance_server ADD COLUMN {name} {declaration}")
