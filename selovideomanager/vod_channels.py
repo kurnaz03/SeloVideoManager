@@ -70,6 +70,8 @@ def init_db(app):
             )"""
         )
         channel_columns = {row[1] for row in connection.execute("PRAGMA table_info(vod_live_channel)").fetchall()}
+        if "enabled_at" not in channel_columns:
+            connection.execute("ALTER TABLE vod_live_channel ADD COLUMN enabled_at TEXT")
         if "stream_revision" not in channel_columns:
             connection.execute("ALTER TABLE vod_live_channel ADD COLUMN stream_revision INTEGER NOT NULL DEFAULT 0")
         connection.execute("CREATE TABLE IF NOT EXISTS vod_channel_cleanup (channel_id INTEGER PRIMARY KEY)")
@@ -552,6 +554,31 @@ def _playback_info(db, channel_id, output, revision):
         return None
 
 
+@bp.get("/api/table-status")
+@login_required
+def table_status():
+    db = get_db()
+    rows = db.execute(
+        """SELECT ch.id, ch.stream_revision, ch.is_enabled,
+                  (SELECT COUNT(*) FROM media_user_stream_session ss WHERE ss.media_type='live'
+                   AND ss.media_id=ch.id AND datetime(ss.last_seen_at)>=datetime('now','-2 minutes')) AS clients
+           FROM vod_live_channel ch"""
+    ).fetchall()
+    result = {}
+    for row in rows:
+        playback = None
+        if row["is_enabled"]:
+            try:
+                _root, output = _channel_output_dir(row["id"])
+                playback = _playback_info(db, row["id"], output, row["stream_revision"])
+            except (OSError, ValueError):
+                pass
+        result[row["id"]] = {"clients": row["clients"], "playback": playback}
+    response = jsonify(channels=result)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @bp.get("/api/playback")
 @login_required
 def playback_status():
@@ -576,7 +603,9 @@ def playback_status():
 def index():
     db = get_db()
     channels = db.execute(
-        """SELECT ch.*, p.name AS profile_name, c.name AS category_name,
+        """SELECT ch.*, p.name AS profile_name, p.settings_json AS profile_settings, c.name AS category_name,
+                  (SELECT COUNT(*) FROM media_user_stream_session ss WHERE ss.media_type='live'
+                   AND ss.media_id=ch.id AND datetime(ss.last_seen_at)>=datetime('now','-2 minutes')) AS client_count,
                   (SELECT COUNT(*) FROM vod_live_channel_item i
                    WHERE i.channel_id=ch.id) AS video_count
            FROM vod_live_channel ch JOIN transcode_profile p ON p.id=ch.profile_id
@@ -586,10 +615,18 @@ def index():
     items = []
     for row in channels:
         item = dict(row)
-        item["stream_url"] = url_for(
-            "vod_channels.hls_file", access_token=item["access_token"],
-            filename="index.m3u8", _external=True,
-        )
+        try:
+            item["profile_info"] = json.loads(item.get("profile_settings") or "{}")
+        except (TypeError, ValueError):
+            item["profile_info"] = {}
+        item["uptime_seconds"] = None
+        if item["is_enabled"] and item.get("enabled_at"):
+            try:
+                from datetime import datetime, timezone
+                started = datetime.strptime(item["enabled_at"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+                item["uptime_seconds"] = max(0, int((datetime.now(timezone.utc) - started).total_seconds()))
+            except ValueError:
+                pass
         try:
             _root, output_dir = _channel_output_dir(item["id"])
             item["is_running"] = bool(item["is_enabled"] and
@@ -747,7 +784,7 @@ def start(channel_id):
         flash("Yayın için kanala en az bir video ekleyin.", "error")
     else:
         db.execute(
-            "UPDATE vod_live_channel SET is_enabled=1, last_error='', updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            "UPDATE vod_live_channel SET is_enabled=1, enabled_at=CASE WHEN is_enabled=0 THEN CURRENT_TIMESTAMP ELSE enabled_at END, last_error='', updated_at=CURRENT_TIMESTAMP WHERE id=?",
             (channel_id,),
         )
         db.commit()
@@ -760,7 +797,7 @@ def start(channel_id):
 def stop(channel_id):
     db = get_db()
     db.execute(
-        "UPDATE vod_live_channel SET is_enabled=0, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        "UPDATE vod_live_channel SET is_enabled=0, enabled_at=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=?",
         (channel_id,),
     )
     db.commit()
@@ -963,6 +1000,21 @@ def diagnostics(channel_id):
         video_ok=any(s.get("codec_type") == "video" for s in streams),
         audio_ok=any(s.get("codec_type") == "audio" for s in streams),
     )
+
+
+@bp.get("/<int:channel_id>/preview/<filename>")
+@login_required
+def preview_hls(channel_id, filename):
+    channel = get_db().execute(
+        "SELECT id, is_enabled, stream_revision FROM vod_live_channel WHERE id=?", (channel_id,)
+    ).fetchone()
+    if not channel or not channel["is_enabled"] or (filename != "index.m3u8" and not vod_hls.segment_file(filename)):
+        abort(404)
+    response = serve_channel_hls(channel, filename, segment_url=lambda name: url_for(
+        "vod_channels.preview_hls", channel_id=channel_id, filename=name
+    ))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @bp.get("/stream/<access_token>/<path:filename>")
