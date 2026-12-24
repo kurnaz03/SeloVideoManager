@@ -21,7 +21,13 @@
   <div class="vod-filter-head"><button type="button" class="vod-classic" id="vod-filter-toggle" aria-expanded="false" aria-controls="vod-filter-panel">Filtrele ▾</button></div>
   <div id="vod-filter-panel" hidden><div class="vod-tools">
     <label> <span class="sr-only">Kanal ara</span><input id="vod-search" type="search" placeholder="Kanal ara…"></label>
-    <select id="vod-server" aria-label="Sunucu"><option value="">Tüm sunucular</option><option value="main">Ana sunucu</option></select>
+    <select id="vod-server" aria-label="Sunucu"><option value="">Tüm sunucular</option><option value="main">Ana sunucu</option>
+      {% set seen = namespace(ids=[]) %}
+      {% for channel in channels if channel.stream_server_id and channel.stream_server_name %}
+      {% if channel.stream_server_id not in seen.ids %}
+      <option value="{{ channel.stream_server_id }}">{{ channel.stream_server_name }}</option>
+      {% set seen.ids = seen.ids + [channel.stream_server_id] %}{% endif %}
+      {% endfor %}</select>
     <select id="vod-category" aria-label="Kategori"><option value="">Tüm kategoriler</option>
       {% for category in channels|map(attribute='category_name')|select|unique|list %}<option value="{{ category }}">{{ category }}</option>{% endfor %}
     </select>
@@ -38,13 +44,13 @@
       <tbody id="vod-rows">
         {% for channel in channels %}
         {% set state = 'live' if channel.is_running else 'error' if channel.last_error else 'starting' if channel.is_enabled else 'off' %}
-        <tr data-id="{{ channel.id }}" data-name="{{ channel.name }}" data-source="Ana sunucu" data-server="main"
+        <tr data-id="{{ channel.id }}" data-name="{{ channel.name }}" data-source="{{ channel.stream_server_name or 'Ana sunucu' }}" data-server="{{ channel.stream_server_id or 'main' }}"
             data-category="{{ channel.category_name or '' }}" data-state="{{ state }}" data-clients="{{ channel.client_count }}"
             data-uptime="{{ channel.uptime_seconds if channel.uptime_seconds is not none else -1 }}">
           <td>{{ channel.id }}</td>
           <td><span class="vod-icon" aria-hidden="true">▶</span></td>
           <td class="vod-name"><strong>{{ channel.name }}</strong><small>{{ channel.category_name or 'Kategorisiz' }} · {{ channel.profile_name }}</small></td>
-          <td>Ana sunucu</td>
+          <td>{{ channel.stream_server_name or 'Ana sunucu' }}</td>
           <td><span class="vod-count" data-client-count>{{ channel.client_count }}</span></td>
           <td><span class="vod-state {{ state }}">{{ {'live':'UP','starting':'WAIT','error':'ERROR','off':'DOWN'}[state] }}</span>
             {% if channel.uptime_seconds is not none %}<small data-uptime-label="{{ channel.uptime_seconds }}"></small>{% endif %}
