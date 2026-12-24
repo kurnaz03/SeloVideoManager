@@ -333,7 +333,7 @@ def _choose_server(db, acceleration="auto", min_agent_version=2):
 def _select_server(db, requested, profile):
     choice = str(requested or "auto").strip().lower()
     acceleration = profile.get("acceleration", "auto")
-    min_agent_version = 6
+    min_agent_version = 8
     if choice == "auto":
         server_id = _choose_server(db, acceleration, min_agent_version)
         if acceleration in {"nvidia", "intel", "amd"} and server_id is None:
@@ -835,8 +835,10 @@ def _ffmpeg_command(source, output, profile):
         command += ["-sn"]
     if profile.get("container") == "mp4":
         command += ["-movflags", "+faststart"]
+    container = profile.get("container", "mp4")
+    muxer = {"mkv": "matroska"}.get(container, container)
     command += ["-progress", "pipe:1", "-nostats", "-stats_period", "1",
-                "-f", profile.get("container", "mp4"), str(output)]
+                "-f", muxer, str(output)]
     return command
 
 
@@ -1083,9 +1085,9 @@ def index():
         profiles[f"profile:{row['id']}"] = {
             "label": row["name"],
             "acceleration": settings.get("acceleration", "auto"),
-            "min_agent_version": 6,
+            "min_agent_version": 8,
         }
-    server_options = _compatible_servers(db, "auto", 6)
+    server_options = _compatible_servers(db, "auto", 8)
     all_jobs = _load_jobs(db, limit=500)
     draft_queue = list(reversed([item for item in all_jobs if item["status"] == "draft"]))
     jobs = [item for item in all_jobs if item["status"] != "draft"][:40]
@@ -1264,7 +1266,7 @@ def create_draft():
         return jsonify(ok=False, error=str(error)), 400
     profile["server_choice"] = server_choice
     if server_id and profile.get("acceleration", "auto") == "auto":
-        server = next((item for item in _compatible_servers(db, "auto", 6)
+        server = next((item for item in _compatible_servers(db, "auto", 8)
                        if item["id"] == server_id), None)
         if server and server["gpu_status"] == "ready" and server["gpu_vendor"]:
             profile["acceleration"] = server["gpu_vendor"]
@@ -1393,7 +1395,7 @@ def create_job():
         flash(str(error), "error")
         return redirect(url_for("transcodes.index"))
 
-    min_agent_version = 6
+    min_agent_version = 8
     server_id = _choose_server(db, profile.get("acceleration", "auto"), min_agent_version)
     if profile.get("acceleration") in {"nvidia", "intel", "amd"} and not server_id:
         flash("Bu profil için uyumlu GPU'ya ve güncel denge ajanına sahip çevrimiçi sunucu bulunamadı.", "error")
