@@ -563,10 +563,15 @@ def _playlist_response(user, auth_mode, token=None, password=None):
                 )
         else:
             title = item["name"]
-            media_url = url_for(
-                "vod_channels.hls_file", access_token=item["access_token"],
-                filename="index.m3u8", _external=True,
-            )
+            if auth_mode == "xtream":
+                media_url = url_for(
+                    "customers.xtream_live_channel", username=user["username"],
+                    password=password, channel_id=item["id"], _external=True,
+                )
+            else:
+                media_url = url_for(
+                    "customers.live_channel", token=token, channel_id=item["id"], _external=True,
+                )
         group = _clean_tag(item["category_name"])
         lines.append(f'#EXTINF:-1 group-title="{group}",{_clean_tag(title)}')
         lines.append(media_url)
@@ -687,6 +692,86 @@ def _release_stream_slot(app, session_id):
             (session_id,),
         )
         db.commit()
+
+
+def _finish_live_request(app, session_id):
+    # Keep the HLS session leased between segment requests.
+    with app.app_context():
+        db = get_db()
+        db.execute(
+            """UPDATE media_user_stream_session SET active_requests=MAX(active_requests-1, 0),
+               last_seen_at=? WHERE id=?""",
+            (datetime.now(timezone.utc).isoformat(), session_id),
+        )
+        db.commit()
+
+
+def _authorized_live_channel(user, channel_id, filename, segment_url):
+    _movies, _series, categories = _allowed_categories(user)
+    if not categories:
+        abort(404)
+    marks = ",".join("?" for _ in categories)
+    channel = get_db().execute(
+        f"""SELECT id, name, is_enabled, stream_revision FROM vod_live_channel
+            WHERE id=? AND is_enabled=1 AND live_category_id IN ({marks})""",
+        (channel_id, *sorted(categories)),
+    ).fetchone()
+    if not channel:
+        abort(404)
+    from .vod_channels import serve_channel_hls
+    response = serve_channel_hls(channel, filename, segment_url=segment_url)
+    try:
+        session_id = _reserve_stream_slot(user, "live", channel_id, channel["name"])
+    except Exception:
+        response.close()
+        raise
+    app = current_app._get_current_object()
+    response.direct_passthrough = False
+    response.call_on_close(lambda: _finish_live_request(app, session_id))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@bp.get("/live/<username>/<password>/<int:channel_id>.m3u8")
+def xtream_live_channel(username, password, channel_id):
+    user = _active_xtream_user(username, password)
+    if not user:
+        abort(404)
+    return _authorized_live_channel(user, channel_id, "index.m3u8", lambda filename: url_for(
+        "customers.xtream_live_segment", username=username, password=password,
+        channel_id=channel_id, filename=filename, _external=True,
+    ))
+
+
+@bp.get("/live/<username>/<password>/<int:channel_id>/<filename>")
+def xtream_live_segment(username, password, channel_id, filename):
+    if not filename.endswith(".ts"):
+        abort(404)
+    user = _active_xtream_user(username, password)
+    if not user:
+        abort(404)
+    return _authorized_live_channel(user, channel_id, filename, None)
+
+
+@bp.get("/playlist/<token>/live/<int:channel_id>/index.m3u8")
+def live_channel(token, channel_id):
+    user = _active_user(token)
+    if not user:
+        abort(404)
+    return _authorized_live_channel(user, channel_id, "index.m3u8", lambda filename: url_for(
+        "customers.live_segment", token=token, channel_id=channel_id,
+        filename=filename, _external=True,
+    ))
+
+
+@bp.get("/playlist/<token>/live/<int:channel_id>/<filename>")
+def live_segment(token, channel_id, filename):
+    if not filename.endswith(".ts"):
+        abort(404)
+    user = _active_user(token)
+    if not user:
+        abort(404)
+    return _authorized_live_channel(user, channel_id, filename, None)
 
 
 def _stream_file_for_authorized_user(user, media_type, media_id, extension=None):
