@@ -337,7 +337,7 @@ def collect_metrics():
     return {
         "hostname": socket.gethostname()[:120],
         "platform": platform.platform()[:200],
-        "agent_version": "8",
+        "agent_version": "9",
         "cpu_cores": cores,
         "load_1m": round(load_1m, 2) if load_1m is not None else None,
         "ram_total_gib": ram_total,
@@ -869,6 +869,23 @@ def _title_overlay_filter(profile, output):
     )
 
 
+def _selected_stream_maps(profile, key, fallback):
+    selected = profile.get(key)
+    if not isinstance(selected, list):
+        return ["-map", f"0:{fallback}"]
+    result, seen = [], set()
+    for value in selected:
+        try:
+            index = int(value)
+        except (TypeError, ValueError):
+            continue
+        if index < 0 or index in seen:
+            continue
+        seen.add(index)
+        result.extend(["-map", f"0:{index}"])
+    return result
+
+
 def _transcode_command(source, output, profile):
     backend, encoder = _select_transcode_encoder(profile)
     width, height = int(profile.get("width", 1920)), int(profile.get("height", 1080))
@@ -890,6 +907,7 @@ def _transcode_command(source, output, profile):
     else:
         filters.append("format=yuv420p")
 
+    audio_maps = _selected_stream_maps(profile, "_selected_audio_streams", "a?")
     logo = str(profile.get("logo_path") or "")
     title_filter = _title_overlay_filter(profile, output)
     command = ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-loglevel", "error"]
@@ -920,11 +938,11 @@ def _transcode_command(source, output, profile):
         if title_filter:
             graph += "," + title_filter
         graph += ",format=nv12,hwupload" if backend == "amd" else ",format=nv12" if backend == "intel" else ",format=yuv420p"
-        command += ["-filter_complex", graph + "[vout]", "-map", "[vout]", "-map", "0:a?"]
+        command += ["-filter_complex", graph + "[vout]", "-map", "[vout]", *audio_maps]
     else:
         if title_filter:
             filters.append(title_filter)
-        command += ["-map", "0:v:0", "-map", "0:a?", "-vf", ",".join(filters)]
+        command += ["-map", "0:v:0", *audio_maps, "-vf", ",".join(filters)]
 
     command += ["-c:v", encoder]
     speed = profile.get("speed", "balanced")
@@ -956,7 +974,14 @@ def _transcode_command(source, output, profile):
         command += ["-c:a", "copy"]
     else:
         command += ["-c:a", audio_codec, "-b:a", f"{int(profile.get('audio_kbps', 160))}k"]
-    if profile.get("subtitle_mode") == "copy":
+    selected_subtitles = profile.get("_selected_subtitle_streams")
+    if isinstance(selected_subtitles, list):
+        subtitle_maps = _selected_stream_maps(profile, "_selected_subtitle_streams", "s?")
+        if subtitle_maps:
+            command += [*subtitle_maps, "-c:s", "copy"]
+        else:
+            command += ["-sn"]
+    elif profile.get("subtitle_mode") == "copy":
         command += ["-map", "0:s?", "-c:s", "copy"]
     else:
         command += ["-sn"]
