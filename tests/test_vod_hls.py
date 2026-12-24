@@ -126,6 +126,36 @@ class VodHlsTests(unittest.TestCase):
         self.assertEqual(hashes(self.source), hashes(stage / parts[0]["file"]))
         self.assertEqual(len(hashes(self.source)), 10)
 
+    def test_timestamps_continue_across_videos_and_loops(self):
+        from selovideomanager import vod_hls
+        video, audio = vod._probe_source(self.source)
+        stage = self.root / "timeline"
+        stage.mkdir()
+        segments = []
+        for position in range(2):
+            command = vod._copy_hls_command(self.source, video, audio, stage, 0, position, self.root)
+            subprocess.run(command, capture_output=True, check=True, timeout=30)
+            segments.extend(vod_hls.read_part(stage, 0, position))
+        schedule = {"start_at": 100, "segments": segments}
+        index = next(i for i, part in enumerate(segments) if i and part["boundary"])
+        name = segments[index]["file"][:-3] + "_seq_" + str(index) + ".ts"
+        ticks = vod_hls.segment_timestamp_offset(schedule, name)
+        expected = round(sum(float(s["duration"]) for s in segments[:index]) * 90000)
+        self.assertEqual(ticks, expected)
+        shifted = self.root / "shifted.ts"
+        shifted.write_bytes(b"".join(vod_hls.shifted_segment(stage / segments[index]["file"], ticks)))
+        def first_pts(path):
+            result = subprocess.run(
+                ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_packets",
+                 "-show_entries", "packet=pts_time", "-of", "json", str(path)],
+                capture_output=True, text=True, check=True, timeout=30)
+            return float(json.loads(result.stdout)["packets"][0]["pts_time"])
+        original = first_pts(stage / segments[index]["file"])
+        self.assertAlmostEqual(first_pts(shifted) - original, ticks / 90000, places=3)
+        loop_name = segments[0]["file"][:-3] + "_seq_" + str(len(segments)) + ".ts"
+        self.assertEqual(vod_hls.segment_timestamp_offset(schedule, loop_name),
+                         round(sum(float(s["duration"]) for s in segments) * 90000) % (1 << 33))
+
     def test_rejects_unsupported_codec_without_encoding(self):
         other = self.root / "mpeg4.mp4"
         subprocess.run(["ffmpeg", "-v", "error", "-i", str(self.source), "-t", "1",
