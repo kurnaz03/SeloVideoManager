@@ -1458,8 +1458,23 @@ def remove_draft(job_id):
 @bp.post("/jobs/approve")
 @login_required
 def approve_queue():
+    return _approve_drafts()
+
+
+@bp.post("/jobs/drafts/<int:job_id>/approve")
+@login_required
+def approve_draft(job_id):
+    return _approve_drafts(job_id)
+
+
+def _approve_drafts(job_id=None):
     db = get_db()
-    drafts = db.execute("SELECT id, preset, profile_json FROM transcode_job WHERE status='draft' ORDER BY id").fetchall()
+    query = "SELECT id, preset, profile_json FROM transcode_job WHERE status='draft'"
+    params = ()
+    if job_id is not None:
+        query += " AND id=?"
+        params = (job_id,)
+    drafts = db.execute(query + " ORDER BY id", params).fetchall()
     if not drafts:
         return jsonify(ok=False, error="Onaylanacak taslak bulunamadı."), 400
     assignments = []
@@ -1473,11 +1488,31 @@ def approve_queue():
         except ValueError as error:
             return jsonify(ok=False, error=f"{profile.get('name', row['preset'])}: {error}"), 400
         assignments.append((server_id, row["id"]))
-    for server_id, job_id in assignments:
-        db.execute("UPDATE transcode_job SET status='queued', worker_server_id=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='draft'", (server_id, job_id))
+    count = 0
+    for server_id, selected_id in assignments:
+        count += db.execute("UPDATE transcode_job SET status='queued', worker_server_id=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='draft'", (server_id, selected_id)).rowcount
     db.commit()
+    if not count:
+        return jsonify(ok=False, error="Taslak artık onay beklemiyor."), 409
     ensure_worker(current_app._get_current_object())
-    return jsonify(ok=True, count=len(assignments))
+    return jsonify(ok=True, count=count)
+
+
+@bp.get("/jobs/<int:job_id>/report")
+@login_required
+def job_report(job_id):
+    row = get_db().execute(
+        "SELECT id, preset, status, progress, error, error_report, created_at FROM transcode_job WHERE id=?",
+        (job_id,),
+    ).fetchone()
+    if not row:
+        return current_app.response_class("İş kaydı bulunamadı.", status=404, mimetype="text/plain")
+    report = "\n".join((
+        f"İş ID: {row['id']}", f"Profil: {row['preset']}", f"Durum: {row['status']}",
+        f"İlerleme: %{row['progress'] or 0:.1f}", f"Eklendi: {row['created_at']}",
+        f"Hata: {row['error'] or '-'}", "", row["error_report"] or "",
+    ))
+    return current_app.response_class(report, mimetype="text/plain")
 
 
 @bp.get("/preview/<int:movie_id>")
