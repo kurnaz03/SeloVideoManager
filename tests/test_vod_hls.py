@@ -250,11 +250,11 @@ class ReleaseSourceTests(unittest.TestCase):
         response.__enter__.return_value = response
         response.geturl.return_value = "https://github.com/kurnaz03/SeloVideoManager/releases/tag/v1.9.69"
         with patch.object(release_source, "urlopen", side_effect=[OSError("rate limit"), response]):
-            self.assertEqual(release_source.latest_version(), "1.9.69")
+            self.assertEqual(release_source._fetch_latest_version(), "1.9.69")
         response.geturl.return_value = "https://example.com/kurnaz03/SeloVideoManager/releases/tag/v1.9.69"
         with patch.object(release_source, "urlopen", side_effect=[OSError("rate limit"), response]):
             with self.assertRaises(ValueError):
-                release_source.latest_version()
+                release_source._fetch_latest_version()
 
 
 if __name__ == "__main__":
