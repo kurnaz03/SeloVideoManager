@@ -1,7 +1,9 @@
 import json
+from collections import deque
 import mimetypes
 import math
 import os
+import re
 import sqlite3
 import shutil
 import subprocess
@@ -1977,7 +1979,7 @@ def agent_fail(job_id):
     if not server:
         return jsonify(error="Ajan anahtarı geçersiz."), 401
     payload = request.get_json(silent=True) or {}
-    error = str(payload.get("error") or "Dönüştürme ajanında hata oluştu.")[:1000]
+    error = str(payload.get("error") or "Dönüştürme ajanında hata oluştu.")[:8000]
     db = get_db()
     changed = db.execute(
         """UPDATE transcode_job SET status='failed', progress=0,
@@ -2017,8 +2019,15 @@ def _local_process(app, row):
         progress_value = None
         last_update = 0.0
         metrics = {"encoder": encoder}
+        error_lines = deque(maxlen=64)
         for line in iter(process.stdout.readline, ""):
             key, separator, value = line.strip().partition("=")
+            if line.strip() and not (separator and (
+                key in {"frame", "fps", "bitrate", "total_size", "out_time_us", "out_time_ms",
+                        "out_time", "dup_frames", "drop_frames", "speed", "progress"} or
+                re.fullmatch(r"stream_\d+_\d+_q", key)
+            )):
+                error_lines.append(line.rstrip()[:500])
             if separator and key in {"fps", "speed", "out_time_ms", "total_size"}:
                 metrics[key] = value
             if key == "out_time_ms" and row["duration_seconds"]:
@@ -2046,7 +2055,9 @@ def _local_process(app, row):
                 return
         exit_code = process.wait()
         if exit_code or not staged.is_file():
-            raise RuntimeError("FFmpeg yerel dönüştürme işlemini tamamlayamadı.")
+            details = "\n".join(error_lines)[-7000:]
+            raise RuntimeError(f"FFmpeg yerel dönüştürme işlemini tamamlayamadı (çıkış kodu {exit_code}).\n" +
+                               (details or "FFmpeg hata metni alınamadı."))
         _finalize_output(app, job_id, staged, None)
     except Exception as error:
         if process and process.poll() is None:
@@ -2056,7 +2067,7 @@ def _local_process(app, row):
         db.execute(
             """UPDATE transcode_job SET status='failed', error=?, error_report=?,
                completed_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE id=?""",
-            (str(error)[:500], str(error)[:1000], job_id),
+            (str(error)[:500], str(error)[:8000], job_id),
         )
         db.commit()
     finally:
