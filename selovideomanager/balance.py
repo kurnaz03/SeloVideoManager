@@ -1040,12 +1040,14 @@ def server_retry(server_id):
 def server_status():
     rows = get_db().execute(
         """SELECT id, last_status, install_status, install_log, last_error, last_seen_at,
+                  last_version, agent_updated_at, agent_previous_version,
                   gpu_name, gpu_driver, gpu_status, gpu_test_detail, cpu_cores, load_1m, ram_total_gib,
                   ram_used_percent, disk_total_gib, disk_free_gib, network_rx_mbps,
                   network_tx_mbps, active_jobs
            FROM balance_server ORDER BY id"""
     ).fetchall()
-    return jsonify(servers=[dict(row) for row in rows])
+    from .balance_agent import AGENT_SOFTWARE_VERSION
+    return jsonify(servers=[dict(row) for row in rows], agent_target_version=AGENT_SOFTWARE_VERSION)
 
 
 @bp.post("/api/balance/agent/enroll")
@@ -1113,6 +1115,13 @@ def agent_heartbeat():
     if not isinstance(payload, dict):
         return jsonify(error="Geçersiz ölçüm verisi."), 400
     db = get_db()
+    previous = str(server["last_version"] or "")
+    reported = str(payload.get("agent_version") or "")[:32]
+    if previous.isdecimal() and reported.isdecimal() and int(reported) > int(previous):
+        db.execute(
+            "UPDATE balance_server SET agent_previous_version=?, agent_updated_at=? WHERE id=?",
+            (previous, _now_utc(), server["id"]),
+        )
     db.execute(
         """UPDATE balance_server SET
            last_status = 'online', last_error = '', last_seen_at = ?, last_checked_at = ?,
