@@ -1,5 +1,9 @@
 import fcntl
 import json
+import hashlib
+import hmac
+import ipaddress
+import tarfile
 import os
 import re
 import shutil
@@ -9,6 +13,7 @@ import subprocess
 import threading
 import time
 import urllib.request
+import urllib.error
 import urllib.parse
 from pathlib import Path
 from fractions import Fraction
@@ -19,7 +24,7 @@ from flask_login import login_required
 
 from flask import Response, jsonify
 from . import vod_hls
-from . import get_db
+from . import get_db, csrf
 from .movies import _media_root
 
 bp = Blueprint("vod_channels", __name__, url_prefix="/vod-channels")
@@ -70,6 +75,12 @@ def init_db(app):
             )"""
         )
         channel_columns = {row[1] for row in connection.execute("PRAGMA table_info(vod_live_channel)").fetchall()}
+        if "stream_server_id" not in channel_columns:
+            connection.execute("ALTER TABLE vod_live_channel ADD COLUMN stream_server_id INTEGER")
+        if "origin_ready_revision" not in channel_columns:
+            connection.execute("ALTER TABLE vod_live_channel ADD COLUMN origin_ready_revision INTEGER NOT NULL DEFAULT -1")
+        if "origin_error" not in channel_columns:
+            connection.execute("ALTER TABLE vod_live_channel ADD COLUMN origin_error TEXT NOT NULL DEFAULT ''")
         if "enabled_at" not in channel_columns:
             connection.execute("ALTER TABLE vod_live_channel ADD COLUMN enabled_at TEXT")
         if "stream_revision" not in channel_columns:
@@ -95,6 +106,26 @@ def init_db(app):
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_vod_live_category ON vod_live_channel(live_category_id)"
         )
+
+
+def _stream_servers(db):
+    return db.execute(
+        """SELECT id, name, ssh_host, last_version, last_seen_at FROM balance_server
+           WHERE agent_enabled=1 AND agent_token_hash!='' AND ssh_host!=''
+           ORDER BY name COLLATE NOCASE"""
+    ).fetchall()
+
+
+def _selected_stream_server(db, value):
+    if str(value or "main") == "main":
+        return None
+    try:
+        server_id = int(value)
+    except (TypeError, ValueError):
+        raise ValueError("Yayın sunucusu seçimi geçersiz.")
+    if not any(row["id"] == server_id for row in _stream_servers(db)):
+        raise ValueError("Seçilen balance sunucusunda etkin ajan bulunamadı.")
+    return server_id
 
 
 def _channel_output_dir(channel_id):
@@ -604,12 +635,14 @@ def index():
     db = get_db()
     channels = db.execute(
         """SELECT ch.*, p.name AS profile_name, p.settings_json AS profile_settings, c.name AS category_name,
+                  bs.name AS stream_server_name,
                   (SELECT COUNT(*) FROM media_user_stream_session ss WHERE ss.media_type='live'
                    AND ss.media_id=ch.id AND datetime(ss.last_seen_at)>=datetime('now','-2 minutes')) AS client_count,
                   (SELECT COUNT(*) FROM vod_live_channel_item i
                    WHERE i.channel_id=ch.id) AS video_count
            FROM vod_live_channel ch JOIN transcode_profile p ON p.id=ch.profile_id
            LEFT JOIN live_channel_category c ON c.id=ch.live_category_id
+           LEFT JOIN balance_server bs ON bs.id=ch.stream_server_id
            ORDER BY ch.name COLLATE NOCASE"""
     ).fetchall()
     items = []
@@ -630,7 +663,10 @@ def index():
         try:
             _root, output_dir = _channel_output_dir(item["id"])
             item["is_running"] = bool(item["is_enabled"] and
+                (not item["stream_server_id"] or item["origin_ready_revision"] == item["stream_revision"]) and
                 vod_hls.available_schedule(output_dir, item["stream_revision"]))
+            if item.get("origin_error"):
+                item["last_error"] = item["origin_error"]
             item["playback"] = _playback_info(db, item["id"], output_dir, item["stream_revision"]) if item["is_running"] else None
         except (OSError, ValueError):
             item["is_running"] = False
@@ -672,7 +708,14 @@ def create():
                 continue
         available_ids = {row["id"] for row in videos}
         playlist_ids = list(dict.fromkeys(movie_id for movie_id in submitted_ids if movie_id in available_ids))
-        if not category:
+        try:
+            stream_server_id = _selected_stream_server(db, request.form.get("stream_server_id"))
+        except ValueError as exc:
+            flash(str(exc), "error")
+            stream_server_id = None
+        if request.form.get("stream_server_id", "main") != "main" and stream_server_id is None:
+            pass
+        elif not category:
             flash("Bir VOD Channels kategorisi seçin.", "error")
         elif not profile:
             flash("Önce transcode profili seçin.", "error")
@@ -683,8 +726,8 @@ def create():
         else:
             try:
                 cursor = db.execute(
-                    "INSERT INTO vod_live_channel(name, profile_id, live_category_id, access_token) VALUES(?,?,?,?)",
-                    (name, profile_id, live_category_id, token_urlsafe(24)),
+                    "INSERT INTO vod_live_channel(name, profile_id, live_category_id, access_token, stream_server_id) VALUES(?,?,?,?,?)",
+                    (name, profile_id, live_category_id, token_urlsafe(24), stream_server_id),
                 )
                 channel_id = cursor.lastrowid
                 db.executemany(
@@ -700,6 +743,7 @@ def create():
     return render_template(
         "vod_channel_form.html", mode="new", channel=None, profiles=profiles,
         categories=categories, profile=profile, videos=videos, playlist_ids=playlist_ids,
+        stream_servers=_stream_servers(db),
     )
 
 
@@ -742,6 +786,13 @@ def edit(channel_id):
             if movie_id in available_ids:
                 submitted_ids.append(movie_id)
         playlist_ids = list(dict.fromkeys(submitted_ids))
+        try:
+            stream_server_id = _selected_stream_server(db, request.form.get("stream_server_id"))
+        except ValueError as exc:
+            flash(str(exc), "error")
+            return render_template("vod_channel_form.html", mode="edit", channel=dict(channel),
+                                   profiles=_profile_map(db), categories=categories, profile=profile,
+                                   videos=videos, playlist_ids=playlist_ids, stream_servers=_stream_servers(db)), 400
         if not category:
             flash("Bir VOD Channels kategorisi seçin.", "error")
         elif not name:
@@ -751,8 +802,8 @@ def edit(channel_id):
         else:
             try:
                 db.execute(
-                    "UPDATE vod_live_channel SET name=?, live_category_id=?, last_error='', stream_revision=stream_revision+1, updated_at=CURRENT_TIMESTAMP WHERE id=?",
-                    (name, live_category_id, channel_id),
+                    "UPDATE vod_live_channel SET name=?, live_category_id=?, stream_server_id=?, origin_ready_revision=-1, origin_error='', last_error='', stream_revision=stream_revision+1, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                    (name, live_category_id, stream_server_id, channel_id),
                 )
                 db.execute("DELETE FROM vod_live_channel_item WHERE channel_id=?", (channel_id,))
                 db.executemany(
@@ -768,7 +819,7 @@ def edit(channel_id):
     return render_template(
         "vod_channel_form.html", mode="edit", channel=dict(channel),
         profiles=_profile_map(db), categories=categories, profile=profile,
-        videos=videos, playlist_ids=playlist_ids,
+        videos=videos, playlist_ids=playlist_ids, stream_servers=_stream_servers(db),
     )
 
 
@@ -784,7 +835,7 @@ def start(channel_id):
         flash("Yayın için kanala en az bir video ekleyin.", "error")
     else:
         db.execute(
-            "UPDATE vod_live_channel SET is_enabled=1, enabled_at=CASE WHEN is_enabled=0 THEN CURRENT_TIMESTAMP ELSE enabled_at END, last_error='', updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            "UPDATE vod_live_channel SET is_enabled=1, enabled_at=CASE WHEN is_enabled=0 THEN CURRENT_TIMESTAMP ELSE enabled_at END, origin_ready_revision=CASE WHEN is_enabled=0 THEN -1 ELSE origin_ready_revision END, origin_error='', last_error='', updated_at=CURRENT_TIMESTAMP WHERE id=?",
             (channel_id,),
         )
         db.commit()
@@ -797,7 +848,7 @@ def start(channel_id):
 def stop(channel_id):
     db = get_db()
     db.execute(
-        "UPDATE vod_live_channel SET is_enabled=0, enabled_at=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        "UPDATE vod_live_channel SET is_enabled=0, enabled_at=NULL, origin_ready_revision=-1, origin_error='', updated_at=CURRENT_TIMESTAMP WHERE id=?",
         (channel_id,),
     )
     db.commit()
@@ -1017,6 +1068,127 @@ def preview_hls(channel_id, filename):
     return response
 
 
+_ORIGIN_PORT = 18987
+
+
+class _NoOriginRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def _origin_request(host, digest, path, timeout=15):
+    host = str(host or "").strip()
+    try:
+        address = ipaddress.ip_address(host)
+        host = f"[{address}]" if address.version == 6 else str(address)
+    except ValueError:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,252}", host):
+            raise ValueError("Yayın sunucusu adresi geçersiz.")
+    stamp = str(int(time.time()))
+    signature = hmac.new(bytes.fromhex(digest), (stamp + "\n" + path).encode(), hashlib.sha256).hexdigest()
+    request = urllib.request.Request(f"http://{host}:{_ORIGIN_PORT}{path}",
+                                     headers={"X-Selo-Time": stamp, "X-Selo-Signature": signature})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoOriginRedirect())
+    return opener.open(request, timeout=timeout)
+
+
+@bp.get("/api/agent/origins")
+def agent_origins():
+    from .balance import _agent_from_request
+    server = _agent_from_request()
+    if not server:
+        return jsonify(error="Ajan anahtarı geçersiz."), 401
+    rows = get_db().execute(
+        "SELECT id, stream_revision FROM vod_live_channel WHERE stream_server_id=? AND is_enabled=1",
+        (server["id"],),
+    ).fetchall()
+    items = []
+    for row in rows:
+        _root, output = _channel_output_dir(row["id"])
+        schedule = vod_hls.load_schedule(output, row["stream_revision"])
+        items.append({"id": row["id"], "revision": row["stream_revision"],
+                      "ready": bool(schedule), "count": len(schedule["segments"]) if schedule else 0})
+    return jsonify(channels=items)
+
+
+@bp.get("/api/agent/origins/<int:channel_id>/<int:revision>/archive")
+def agent_origin_archive(channel_id, revision):
+    from .balance import _agent_from_request
+    server = _agent_from_request()
+    if not server:
+        return jsonify(error="Ajan anahtarı geçersiz."), 401
+    row = get_db().execute(
+        """SELECT id FROM vod_live_channel WHERE id=? AND stream_server_id=?
+           AND stream_revision=? AND is_enabled=1""", (channel_id, server["id"], revision),
+    ).fetchone()
+    if not row:
+        abort(404)
+    _root, output = _channel_output_dir(channel_id)
+    schedule = vod_hls.load_schedule(output, revision)
+    if not schedule:
+        return Response("Yayın hazırlanıyor.", status=503)
+    directory = vod_hls.ready_dir(output, revision)
+    try:
+        offset = int(request.args.get("offset", "0"))
+    except ValueError:
+        abort(400)
+    if not 0 <= offset < len(schedule["segments"]):
+        abort(400)
+    files = []
+    for segment in schedule["segments"][offset:offset + 4]:
+        name = segment.get("file", "")
+        if not re.fullmatch(r"segment_\d+_\d+_\d+\.ts", name) or not name.startswith(f"segment_{revision}_"):
+            abort(404)
+        path = directory / name
+        if not path.is_file() or path.is_symlink():
+            return Response("Segment eksik.", status=503)
+        files.append((name, path, path.stat().st_size))
+
+    def archive():
+        for name, path, size in files:
+            info = tarfile.TarInfo(name)
+            info.size = size
+            yield info.tobuf()
+            with path.open("rb") as source:
+                while chunk := source.read(188 * 1024):
+                    yield chunk
+            if size % 512:
+                yield b"\0" * (512 - size % 512)
+        yield b"\0" * 1024
+
+    return Response(archive(), mimetype="application/x-tar", headers={"Cache-Control": "no-store"})
+
+
+@bp.post("/api/agent/origins/<int:channel_id>/<int:revision>/ready")
+@csrf.exempt
+def agent_origin_ready(channel_id, revision):
+    from .balance import _agent_from_request
+    server = _agent_from_request()
+    if not server:
+        return jsonify(error="Ajan anahtarı geçersiz."), 401
+    db = get_db()
+    row = db.execute(
+        """SELECT id FROM vod_live_channel WHERE id=? AND stream_server_id=?
+           AND stream_revision=? AND is_enabled=1""", (channel_id, server["id"], revision),
+    ).fetchone()
+    if not row:
+        abort(404)
+    payload = request.get_json(silent=True) or {}
+    error = str(payload.get("error") or "")[:300]
+    if not error:
+        try:
+            with _origin_request(server["ssh_host"], server["agent_token_hash"],
+                                 f"/vod/{channel_id}/{revision}/health", timeout=5) as response:
+                if response.status != 200:
+                    raise ValueError("Kaynak sunucu hazır değil.")
+        except (OSError, ValueError, urllib.error.URLError) as exc:
+            error = "Yayın sunucusuna erişilemiyor. Panelden TCP 18987 erişimini kontrol edin. " + str(exc)[:180]
+    db.execute("UPDATE vod_live_channel SET origin_ready_revision=?, origin_error=? WHERE id=? AND stream_server_id=? AND stream_revision=?",
+               (-1 if error else revision, error, channel_id, server["id"], revision))
+    db.commit()
+    return jsonify(ok=not error, error=error)
+
+
 @bp.get("/stream/<access_token>/<path:filename>")
 def hls_file(access_token, filename):
     channel = get_db().execute(
@@ -1034,6 +1206,15 @@ def serve_channel_hls(channel, filename, segment_url=None):
         _root, output = _channel_output_dir(channel["id"])
     except ValueError:
         abort(404)
+    origin = get_db().execute(
+        """SELECT ch.stream_server_id, ch.origin_ready_revision, ch.origin_error,
+                  bs.ssh_host, bs.agent_token_hash, bs.agent_enabled
+           FROM vod_live_channel ch LEFT JOIN balance_server bs ON bs.id=ch.stream_server_id
+           WHERE ch.id=?""", (channel["id"],),
+    ).fetchone()
+    if origin and origin["stream_server_id"]:
+        if not origin["agent_enabled"] or origin["origin_ready_revision"] != channel["stream_revision"]:
+            return Response("Yayın sunucusu hazırlanıyor.", status=503, headers={"Retry-After": "15"})
     if filename == "index.m3u8":
         schedule = vod_hls.available_schedule(output, channel["stream_revision"])
         if not schedule:
@@ -1052,6 +1233,34 @@ def serve_channel_hls(channel, filename, segment_url=None):
     name = vod_hls.segment_file(filename)
     schedule = vod_hls.available_schedule(output, channel["stream_revision"])
     ticks = vod_hls.segment_timestamp_offset(schedule, filename) if schedule else 0
+    if origin and origin["stream_server_id"]:
+        if not name or not name.startswith(f"segment_{channel['stream_revision']}_"):
+            abort(404)
+        try:
+            upstream = _origin_request(origin["ssh_host"], origin["agent_token_hash"],
+                                       f"/vod/{channel['id']}/{channel['stream_revision']}/{name}")
+        except (OSError, ValueError, urllib.error.URLError):
+            return Response("Yayın sunucusuna erişilemiyor.", status=503, headers={"Retry-After": "5"})
+
+        def relay():
+            try:
+                pending = b""
+                while chunk := upstream.read(188 * 1024):
+                    pending += chunk
+                    size = len(pending) // 188 * 188
+                    if size:
+                        data, pending = pending[:size], pending[size:]
+                        yield vod_hls.shift_ts_timestamps(data, ticks) if ticks else data
+                if pending:
+                    yield pending
+            finally:
+                upstream.close()
+
+        response = Response(relay(), mimetype="video/mp2t")
+        if upstream.headers.get("Content-Length"):
+            response.headers["Content-Length"] = upstream.headers["Content-Length"]
+        response.headers["Cache-Control"] = "public, max-age=30"
+        return response
     if ticks:
         path = directory / name
         response = Response(vod_hls.shifted_segment(path, ticks), mimetype="video/mp2t")
