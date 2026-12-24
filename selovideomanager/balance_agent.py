@@ -3,6 +3,7 @@
 
 import csv
 import json
+import math
 import os
 import platform
 import signal
@@ -77,10 +78,10 @@ class TranscodeProgressReporter:
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
 
-    def report(self, progress):
+    def report(self, payload):
         with self.lock:
             if not self.stopped:
-                self.pending = progress
+                self.pending = payload
                 self.wake.set()
 
     def _run(self):
@@ -95,7 +96,7 @@ class TranscodeProgressReporter:
             if progress is not None:
                 try:
                     api_request(f"/transcodes/api/agent/transcodes/{self.job_id}/progress",
-                                payload={"progress": progress}, timeout=3)
+                                payload=progress, timeout=3)
                 except RuntimeError:
                     pass
 
@@ -337,7 +338,7 @@ def collect_metrics():
     return {
         "hostname": socket.gethostname()[:120],
         "platform": platform.platform()[:200],
-        "agent_version": "9",
+        "agent_version": "10",
         "cpu_cores": cores,
         "load_1m": round(load_1m, 2) if load_1m is not None else None,
         "ram_total_gib": ram_total,
@@ -1070,6 +1071,14 @@ def _upload_transcode(job_id, path):
             raise
 
 
+def _transcode_metric(value, maximum):
+    try:
+        number = float(str(value).strip().rstrip("x"))
+        return number if math.isfinite(number) and 0 <= number <= maximum else None
+    except (TypeError, ValueError):
+        return None
+
+
 def process_transcode(job):
     job_id = int(job["id"])
     job_dir = DATA_DIR / "transcodes" / str(job_id)
@@ -1119,16 +1128,26 @@ def process_transcode(job):
         duration = float(job.get("duration_seconds") or 0)
         last_report, report_lines = 0.0, deque(maxlen=24)
         reporter = TranscodeProgressReporter(job_id)
+        reporter.report({"progress": 10, "metrics": {"encoder": encoder}})
+        metrics = {}
         assert process.stdout is not None
         try:
             for line in process.stdout:
                 report_lines.append(line.rstrip()[:400])
-                if line.startswith("out_time_ms=") and duration > 0 and time.monotonic() - last_report >= 5:
-                    try:
-                        progress = min(90, 10 + float(line.split("=", 1)[1]) / 1_000_000 / duration * 80)
-                        reporter.report(progress)
-                    except ValueError:
-                        pass
+                key, separator, value = line.strip().partition("=")
+                if separator and key in {"fps", "speed", "out_time_ms", "total_size"}:
+                    metrics[key] = value
+                if key == "progress" and duration > 0 and time.monotonic() - last_report >= 5:
+                    elapsed = _transcode_metric(metrics.get("out_time_ms"), 10**16)
+                    speed = _transcode_metric(metrics.get("speed"), 10000)
+                    if elapsed is not None:
+                        progress = min(90, 10 + elapsed / 1_000_000 / duration * 80)
+                        eta = max(0, (duration - elapsed / 1_000_000) / speed) if speed else None
+                        reporter.report({"progress": progress, "metrics": {
+                            "encoder": encoder, "fps": _transcode_metric(metrics.get("fps"), 100000),
+                            "speed": speed, "eta_seconds": round(eta) if eta is not None else None,
+                            "current_size": _transcode_metric(metrics.get("total_size"), 10**16),
+                        }})
                     last_report = time.monotonic()
         finally:
             reporter.close()
