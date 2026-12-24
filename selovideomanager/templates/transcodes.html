@@ -40,7 +40,7 @@
 .preview-title.pos-bottom_right{bottom:2.2%;right:2.2%}
 .queue-empty{padding:1rem;border:1px dashed var(--border,#d9e1ea);border-radius:12px;color:var(--muted,#667085);text-align:center}
 .queue-count{display:inline-flex;align-items:center;justify-content:center;min-width:1.55rem;height:1.55rem;padding:0 .35rem;border-radius:99px;background:#eaf8fa;color:#087e8b;font-weight:700;margin-left:.35rem}
-.queue-actions{display:flex;gap:.5rem;flex-wrap:wrap}.history-section{display:none!important}.job-section{margin-top:1.2rem;padding-top:1rem;border-top:1px solid var(--border,#d9e1ea)}.job-preview-wrap[hidden],.job-error-report[hidden],.job-inline-error:empty{display:none}.job-preview-wrap{position:relative;width:min(100%,360px);margin-top:.35rem}.job-preview-wrap video{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#101828;border-radius:10px}.job-error-report{max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:.8rem;border-radius:10px;background:#111827;color:#e5e7eb;font-size:.78rem}.job-progress-label{font-weight:700;color:#087e8b}.job-actions .button{font-size:.82rem;padding:.45rem .65rem}
+.stream-picker{display:grid;gap:.65rem;padding:.8rem;border:1px solid var(--border,#d9e1ea);border-radius:12px;background:var(--surface,#fff)}.stream-picker[hidden]{display:none}.stream-columns{display:grid;grid-template-columns:1fr 1fr;gap:.7rem}.stream-group{min-width:0;padding:.65rem;border:1px solid var(--border,#d9e1ea);border-radius:10px}.stream-group legend{padding:0 .25rem;font-weight:700}.stream-options{display:grid;gap:.35rem;max-height:210px;overflow:auto}.stream-option{display:flex;align-items:flex-start;gap:.45rem;font-weight:500!important;font-size:.84rem;overflow-wrap:anywhere}.stream-option input{margin-top:.18rem;accent-color:#0d6efd;flex:0 0 auto}.stream-controls{display:flex;gap:.4rem;flex-wrap:wrap}.stream-controls button{font-size:.77rem;padding:.32rem .5rem}.stream-note{margin:0;color:var(--muted,#667085);font-size:.8rem}.stream-message{min-height:1.2em;color:#087e8b;font-size:.82rem}.queue-actions{display:flex;gap:.5rem;flex-wrap:wrap}.history-section{display:none!important}.job-section{margin-top:1.2rem;padding-top:1rem;border-top:1px solid var(--border,#d9e1ea)}.job-preview-wrap[hidden],.job-error-report[hidden],.job-inline-error:empty{display:none}.job-preview-wrap{position:relative;width:min(100%,360px);margin-top:.35rem}.job-preview-wrap video{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#101828;border-radius:10px}.job-error-report{max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:.8rem;border-radius:10px;background:#111827;color:#e5e7eb;font-size:.78rem}.job-progress-label{font-weight:700;color:#087e8b}.job-actions .button{font-size:.82rem;padding:.45rem .65rem}
 @media(max-width:850px){.transcode-layout{grid-template-columns:1fr}}
 </style>
 
@@ -57,10 +57,28 @@
       <select id="transcode-category" name="category_id" required disabled><option value="">Önce içerik türünü seçin</option></select>
       <label for="transcode-media">Film veya bölüm</label>
       <select id="transcode-media" name="movie_id" required disabled><option value="">Önce kategori seçin</option></select>
+      <input type="hidden" name="stream_selection" id="stream-selection" value="{}">
+      <section class="stream-picker" id="stream-picker" hidden aria-live="polite">
+        <strong>Ses ve altyazı seçimi</strong>
+        <p class="stream-note">İşaretli kanallar çıktıda kalır. İstemediğin kanalların işaretini kaldır.</p>
+        <div class="stream-columns">
+          <fieldset class="stream-group">
+            <legend>Ses kanalları</legend>
+            <div class="stream-controls"><button class="button button-secondary" type="button" id="audio-select-all">Tümünü seç</button><button class="button button-secondary" type="button" id="audio-select-none">Hiçbirini seçme</button></div>
+            <div class="stream-options" id="audio-stream-options"><span class="stream-note">Video seçince kanallar listelenir.</span></div>
+          </fieldset>
+          <fieldset class="stream-group">
+            <legend>Altyazılar</legend>
+            <div class="stream-controls"><button class="button button-secondary" type="button" id="subtitle-select-all">Tümünü seç</button><button class="button button-secondary" type="button" id="subtitle-select-none">Hiçbirini seçme</button></div>
+            <div class="stream-options" id="subtitle-stream-options"><span class="stream-note">Video seçince kanallar listelenir.</span></div>
+          </fieldset>
+        </div>
+        <div class="stream-message" id="stream-message"></div>
+      </section>
       <label for="transcode-preset">Transcode profili</label>
       <select id="transcode-preset" name="preset" required {% if not profiles %}disabled{% endif %}>
         {% if profiles %}
-          {% for key, profile in profiles.items() %}<option value="{{ key }}" data-acceleration="{{ profile.get('acceleration', 'auto') }}" data-min-agent-version="{{ profile.get('min_agent_version', 2) }}">{{ profile.label }}</option>{% endfor %}
+          {% for key, profile in profiles.items() %}<option value="{{ key }}" data-acceleration="{{ profile.get('acceleration', 'auto') }}" data-min-agent-version="{{ profile.get('min_agent_version', 2) }}" data-container="{{ profile.get('container', 'mp4') }}">{{ profile.label }}</option>{% endfor %}
         {% else %}
           <option value="" selected disabled>Önce kendi transcode profilinizi oluşturun</option>
         {% endif %}
@@ -95,7 +113,7 @@
     <div id="draft-list" class="transcode-list">
       {% for item in draft_queue %}
       <article class="transcode-row" data-draft-id="{{ item.id }}">
-        <div class="transcode-row-top"><div><div class="transcode-row-title">{{ item.media_title }}</div><div class="transcode-row-meta">{{ item.profile_label }} · {{ item.server_label }} · {% if item.profile_settings.get('replace_original') %}Orijinal değiştirilecek · {% endif %}{% if item.profile_settings.get('overlay_title_enabled') %}Başlık: {{ overlay_positions.get(item.profile_settings.get('overlay_title_position'), 'Sağ alt') }}{% else %}Başlık yazısı kapalı{% endif %}</div></div><span class="transcode-status" data-status="draft">Onay bekliyor</span></div>
+        <div class="transcode-row-top"><div><div class="transcode-row-title">{{ item.media_title }}</div><div class="transcode-row-meta">{{ item.profile_label }} · {{ item.server_label }} · Ses: {{ item.profile_settings.get('_selected_audio_labels', [])|join(' / ') or 'yok' }} · Altyazı: {{ item.profile_settings.get('_selected_subtitle_labels', [])|join(' / ') or 'yok' }} · {% if item.profile_settings.get('replace_original') %}Orijinal değiştirilecek · {% endif %}{% if item.profile_settings.get('overlay_title_enabled') %}Başlık: {{ overlay_positions.get(item.profile_settings.get('overlay_title_position'), 'Sağ alt') }}{% else %}Başlık yazısı kapalı{% endif %}</div></div><span class="transcode-status" data-status="draft">Onay bekliyor</span></div>
         <div class="transcode-preview-wrap">
           <video class="transcode-preview" controls controlslist="nofullscreen" preload="metadata" src="{{ url_for('transcodes.media_preview', movie_id=item.movie_id) }}"></video>
           <button class="preview-fullscreen" type="button" aria-label="Önizlemeyi tam ekran aç" title="Tam ekran">⛶</button>
@@ -258,6 +276,13 @@
   const kindSelect = document.getElementById("transcode-kind");
   const categorySelect = document.getElementById("transcode-category");
   const mediaSelect = document.getElementById("transcode-media");
+  const streamPicker = document.getElementById("stream-picker");
+  const audioStreamOptions = document.getElementById("audio-stream-options");
+  const subtitleStreamOptions = document.getElementById("subtitle-stream-options");
+  const streamSelectionInput = document.getElementById("stream-selection");
+  const streamMessage = document.getElementById("stream-message");
+  const replaceOriginal = builder.querySelector('[name="replace_original"]');
+  let streamsReady = false;
   const profileSelect = document.getElementById("transcode-preset");
   const serverSelect = document.getElementById("server-choice");
   const serverHint = document.getElementById("server-hint");
@@ -276,8 +301,84 @@
   const labels = {top_left:"Sol üst",top_center:"Üst orta",top_right:"Sağ üst",middle_left:"Orta sol",center:"Tam orta",middle_right:"Orta sağ",bottom_left:"Sol alt",bottom_center:"Alt orta",bottom_right:"Sağ alt"};
   const mediaUrl = "{{ url_for('transcodes.media_options') }}";
 
+  function getOutputContainer() {
+    if (replaceOriginal.checked) return mediaSelect.selectedOptions[0]?.dataset.container || "";
+    return profileSelect.selectedOptions[0]?.dataset.container || "mp4";
+  }
+  function selectedTrackIndices(container) {
+    return [...container.querySelectorAll('input[type="checkbox"]:checked')].map((input) => Number(input.value));
+  }
+  function updateStreamSelection() {
+    streamSelectionInput.value = JSON.stringify({
+      audio: selectedTrackIndices(audioStreamOptions),
+      subtitle: selectedTrackIndices(subtitleStreamOptions)
+    });
+    const subtitlesSelected = selectedTrackIndices(subtitleStreamOptions).length > 0;
+    const validContainer = !subtitlesSelected || getOutputContainer() === "mkv";
+    streamMessage.textContent = subtitlesSelected && !validContainer
+      ? "Seçili altyazıları korumak için MKV profili seç veya orijinali MKV olarak değiştir."
+      : "";
+    refreshBuilderState();
+  }
   function refreshBuilderState() {
-    addButton.disabled = !mediaSelect.value || !serverSelect.value;
+    const subtitlesSelected = selectedTrackIndices(subtitleStreamOptions).length > 0;
+    const invalidSubtitles = subtitlesSelected && getOutputContainer() !== "mkv";
+    addButton.disabled = !mediaSelect.value || !serverSelect.value || !streamsReady || invalidSubtitles;
+  }
+  function renderStreamOptions(container, tracks, kind, initiallySelected) {
+    container.replaceChildren();
+    if (!tracks.length) {
+      const empty = document.createElement("span");
+      empty.className = "stream-note";
+      empty.textContent = kind === "audio" ? "Ses kanalı bulunamadı." : "Altyazı bulunamadı.";
+      container.append(empty);
+      return;
+    }
+    for (const track of tracks) {
+      const label = document.createElement("label");
+      label.className = "stream-option";
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.value = String(track.index);
+      input.checked = initiallySelected;
+      input.addEventListener("change", updateStreamSelection);
+      const text = document.createElement("span");
+      text.textContent = track.label;
+      label.append(input, text);
+      container.append(label);
+    }
+  }
+  async function loadMediaStreams() {
+    streamsReady = false;
+    streamPicker.hidden = !mediaSelect.value;
+    audioStreamOptions.replaceChildren();
+    subtitleStreamOptions.replaceChildren();
+    streamSelectionInput.value = "{}";
+    if (!mediaSelect.value) {
+      streamMessage.textContent = "";
+      refreshBuilderState();
+      return;
+    }
+    streamMessage.textContent = "Ses ve altyazı kanalları okunuyor…";
+    refreshBuilderState();
+    try {
+      const response = await fetch("/transcodes/api/media-streams/" + encodeURIComponent(mediaSelect.value));
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Kanallar alınamadı.");
+      const tracks = Array.isArray(data.streams) ? data.streams : [];
+      const audio = tracks.filter((track) => track.kind === "audio");
+      const subtitles = tracks.filter((track) => track.kind === "subtitle");
+      const keepSubtitles = getOutputContainer() === "mkv";
+      renderStreamOptions(audioStreamOptions, audio, "audio", true);
+      renderStreamOptions(subtitleStreamOptions, subtitles, "subtitle", keepSubtitles);
+      streamsReady = true;
+      updateStreamSelection();
+      if (!audio.length && !subtitles.length) streamMessage.textContent = "Bu videoda ayrı ses veya altyazı kanalı bulunamadı.";
+    } catch (error) {
+      streamMessage.textContent = error.message;
+      streamsReady = false;
+      refreshBuilderState();
+    }
   }
   function syncServerOptions() {
     const profileOption = profileSelect.selectedOptions[0];
@@ -358,7 +459,7 @@
     title.textContent = draft.title;
     const meta = document.createElement("div");
     meta.className = "transcode-row-meta";
-    meta.textContent = draft.profile + " · " + draft.server + (draft.replace_original ? " · Orijinal değiştirilecek" : "") + (draft.overlay_title_enabled ? " · Başlık: " + (labels[draft.overlay_position] || draft.overlay_position) : " · Başlık yazısı kapalı");
+    meta.textContent = draft.profile + " · " + draft.server + " · Ses: " + (draft.audio_tracks?.join(", ") || "yok") + " · Altyazı: " + (draft.subtitle_tracks?.join(", ") || "yok") + (draft.replace_original ? " · Orijinal değiştirilecek" : "") + (draft.overlay_title_enabled ? " · Başlık: " + (labels[draft.overlay_position] || draft.overlay_position) : " · Başlık yazısı kapalı");
     text.append(title, meta);
     const status = document.createElement("span");
     status.className = "transcode-status";
@@ -444,6 +545,9 @@
   syncServerOptions();
 
   kindSelect.addEventListener("change", () => {
+    streamsReady = false;
+    streamPicker.hidden = true;
+    streamSelectionInput.value = "{}";
     categorySelect.innerHTML = "";
     mediaSelect.innerHTML = '<option value="">Önce kategori seçin</option>';
     mediaSelect.disabled = true;
@@ -461,6 +565,9 @@
     }
   });
   const loadMediaOptions = async (preferredMedia = "") => {
+    streamsReady = false;
+    streamPicker.hidden = true;
+    streamSelectionInput.value = "{}";
     mediaSelect.disabled = true;
     addButton.disabled = true;
     mediaSelect.innerHTML = '<option value="">İçerikler yükleniyor…</option>';
@@ -481,7 +588,9 @@
       for (const item of data.items) {
         let label = item.label || item.title;
         if (item.width && item.height) label += " · " + item.width + "×" + item.height;
-        mediaSelect.add(new Option(label, item.id));
+        const option = new Option(label, item.id);
+        option.dataset.container = item.container || "";
+        mediaSelect.add(option);
       }
       const stillAvailable = data.items.some(item => String(item.id) === String(preferredMedia));
       mediaSelect.value = stillAvailable ? String(preferredMedia) : "";
@@ -491,8 +600,11 @@
         mediaSelect.innerHTML = "";
         mediaSelect.add(new Option(message, ""));
       }
+      await loadMediaStreams();
       refreshBuilderState();
     } catch (error) {
+      streamsReady = false;
+      streamPicker.hidden = true;
       mediaSelect.innerHTML = '<option value="">İçerik listesi yüklenemedi</option>';
       errorBox.hidden = false;
       errorBox.textContent = error.message;
@@ -500,10 +612,22 @@
     }
   };
   categorySelect.addEventListener("change", () => loadMediaOptions());
-  mediaSelect.addEventListener("change", () => {
-    refreshBuilderState();
+  mediaSelect.addEventListener("change", async () => {
     errorBox.hidden = true;
+    await loadMediaStreams();
   });
+  replaceOriginal.addEventListener("change", () => {
+    if (mediaSelect.value) loadMediaStreams();
+  });
+  for (const [buttonId, container, checked] of [
+    ["audio-select-all", audioStreamOptions, true], ["audio-select-none", audioStreamOptions, false],
+    ["subtitle-select-all", subtitleStreamOptions, true], ["subtitle-select-none", subtitleStreamOptions, false],
+  ]) {
+    document.getElementById(buttonId).addEventListener("click", () => {
+      container.querySelectorAll('input[type="checkbox"]').forEach((input) => { input.checked = checked; });
+      updateStreamSelection();
+    });
+  }
   builder.addEventListener("submit", async (event) => {
     event.preventDefault();
     addButton.disabled = true;
@@ -514,6 +638,9 @@
       if (!response.ok || !data.ok) throw new Error(data.error || "Kuyruğa eklenemedi.");
       addDraftCard(data.draft);
       mediaSelect.value = "";
+      streamsReady = false;
+      streamPicker.hidden = true;
+      streamSelectionInput.value = "{}";
       addButton.disabled = true;
       queueMessage.textContent = "İçerik onay bekleyen kuyruğa eklendi.";
     } catch (error) {
