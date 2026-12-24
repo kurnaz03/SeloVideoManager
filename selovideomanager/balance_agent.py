@@ -337,7 +337,7 @@ def collect_metrics():
     return {
         "hostname": socket.gethostname()[:120],
         "platform": platform.platform()[:200],
-        "agent_version": "7",
+        "agent_version": "8",
         "cpu_cores": cores,
         "load_1m": round(load_1m, 2) if load_1m is not None else None,
         "ram_total_gib": ram_total,
@@ -962,8 +962,10 @@ def _transcode_command(source, output, profile):
         command += ["-sn"]
     if profile.get("container", "mp4") == "mp4":
         command += ["-movflags", "+faststart"]
+    container = profile.get("container", "mp4")
+    muxer = {"mkv": "matroska"}.get(container, container)
     command += ["-progress", "pipe:1", "-nostats", "-stats_period", "1",
-                "-f", profile.get("container", "mp4"), str(output)]
+                "-f", muxer, str(output)]
     return command
 
 
