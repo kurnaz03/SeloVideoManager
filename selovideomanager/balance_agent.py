@@ -2,6 +2,9 @@
 """Outbound-only worker agent for SeloVideoManager balance nodes."""
 
 import csv
+import base64
+import hashlib
+import tempfile
 import json
 import math
 import os
@@ -20,6 +23,8 @@ from http.client import IncompleteRead
 from urllib.error import HTTPError, URLError
 import urllib.request
 from urllib.request import Request, urlopen
+
+AGENT_SOFTWARE_VERSION = 11
 
 CONFIG_PATH = Path(os.environ.get("SELO_AGENT_CONFIG", "/etc/selovideomanager-agent.env"))
 DATA_DIR = Path(os.environ.get("SELO_AGENT_DATA", "/var/lib/selovideomanager-agent"))
@@ -338,7 +343,7 @@ def collect_metrics():
     return {
         "hostname": socket.gethostname()[:120],
         "platform": platform.platform()[:200],
-        "agent_version": "10",
+        "agent_version": str(AGENT_SOFTWARE_VERSION),
         "cpu_cores": cores,
         "load_1m": round(load_1m, 2) if load_1m is not None else None,
         "ram_total_gib": ram_total,
@@ -566,7 +571,7 @@ def _download(job, job_dir):
         "--merge-output-format", "mp4", "--output", output, "--print", "after_move:filepath",
         "--remote-components", "ejs:github",
     ]
-    deno = Path(__file__).resolve().parent / ".local" / "bin" / "deno"
+    deno = Path("/opt/selovideomanager-agent/.local/bin/deno")
     if deno.is_file() and os.access(deno, os.X_OK):
         command.extend(["--js-runtimes", f"deno:{deno}"])
     command.append(job["url"])
@@ -1206,20 +1211,125 @@ def enroll(panel_url, token, name):
     return result["agent_token"]
 
 
+def _managed_paths():
+    return (DATA_DIR / "managed-balance-agent.py", DATA_DIR / "agent-update.pending",
+            DATA_DIR / "agent-update.previous.py", DATA_DIR / "agent-update.rejected")
+
+
+def _atomic_agent_file(path, data):
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(prefix=".agent-update-", dir=DATA_DIR)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(name, 0o600)
+        os.replace(name, path)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+
+
+def _managed_version(path):
+    try:
+        match = re.search(rb"^AGENT_SOFTWARE_VERSION = ([0-9]+)$", path.read_bytes(), re.M)
+        return int(match.group(1)) if match else 0
+    except OSError:
+        return 0
+
+
+def _bootstrap_managed_agent():
+    managed, pending, previous, rejected = _managed_paths()
+    if Path(__file__).resolve() == managed.resolve():
+        return
+    if pending.exists():
+        try:
+            failed_version = pending.read_text(encoding="ascii").strip()
+            _atomic_agent_file(rejected, failed_version.encode("ascii"))
+            if previous.exists():
+                os.replace(previous, managed)
+            else:
+                managed.unlink(missing_ok=True)
+            print("Ajan güncellemesi doğrulanamadı; önceki sürüme dönüldü.", file=sys.stderr, flush=True)
+        finally:
+            pending.unlink(missing_ok=True)
+    if _managed_version(managed) > AGENT_SOFTWARE_VERSION:
+        os.execv(sys.executable, [sys.executable, str(managed), *sys.argv[1:]])
+
+
+def _confirm_agent_update():
+    _managed, pending, previous, _rejected = _managed_paths()
+    if pending.exists():
+        pending.unlink(missing_ok=True)
+        previous.unlink(missing_ok=True)
+        print("Ajan güncellemesi panel bağlantısıyla doğrulandı.", file=sys.stderr, flush=True)
+
+
+def _check_agent_update():
+    if os.environ.get("SELO_AGENT_AUTO_UPDATE", "1") == "0":
+        return
+    managed, pending, previous, rejected = _managed_paths()
+    if pending.exists():
+        return
+    result = api_request(f"/api/balance/agent/software?version={AGENT_SOFTWARE_VERSION}", timeout=15)
+    if not result.get("update"):
+        return
+    version = int(result.get("version") or 0)
+    try:
+        rejected_version = int(rejected.read_text(encoding="ascii").strip()) if rejected.exists() else 0
+    except (OSError, ValueError):
+        rejected_version = 0
+    if version <= max(AGENT_SOFTWARE_VERSION, rejected_version):
+        return
+    code = base64.b64decode(result.get("source", ""), validate=True)
+    if not code or len(code) > 1024 * 1024 or hashlib.sha256(code).hexdigest() != result.get("sha256"):
+        raise ValueError("Ajan güncellemesi SHA-256 doğrulamasından geçmedi.")
+    compile(code, "balance_agent.py", "exec")
+    if not re.search(rb"^AGENT_SOFTWARE_VERSION = " + str(version).encode("ascii") + rb"$", code, re.M):
+        raise ValueError("Ajan güncellemesinin sürümü uyuşmuyor.")
+    if managed.exists():
+        _atomic_agent_file(previous, managed.read_bytes())
+    else:
+        previous.unlink(missing_ok=True)
+    _atomic_agent_file(pending, str(version).encode("ascii"))
+    _atomic_agent_file(managed, code)
+    print(f"Ajan {version} sürümüne güncelleniyor.", file=sys.stderr, flush=True)
+    try:
+        os.execv(sys.executable, [sys.executable, str(managed)])
+    except OSError:
+        if previous.exists():
+            os.replace(previous, managed)
+        else:
+            managed.unlink(missing_ok=True)
+        _atomic_agent_file(rejected, str(version).encode("ascii"))
+        pending.unlink(missing_ok=True)
+        raise
+
+
 def run():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     threading.Thread(target=heartbeat_loop, name="selo-balance-heartbeat", daemon=True).start()
     next_queue = "download"
+    next_update_check = time.monotonic() + 30 + int.from_bytes(hashlib.sha256(socket.gethostname().encode()).digest()[:2], "big") % 61
     while True:
         try:
+            if time.monotonic() >= next_update_check:
+                next_update_check = time.monotonic() + 900
+                try:
+                    _check_agent_update()
+                except Exception as error:
+                    print(f"Otomatik ajan güncellemesi kontrol edilemedi: {error}", file=sys.stderr, flush=True)
             if next_queue == "download":
                 result = api_request("/api/balance/agent/jobs/claim", payload={}, timeout=20)
+                _confirm_agent_update()
                 job = result.get("job")
                 if job:
                     process_job(job)
                     next_queue = "transcode"
                     continue
                 result = api_request("/transcodes/api/agent/transcodes/claim", timeout=20)
+                _confirm_agent_update()
                 job = result.get("job")
                 if job:
                     process_transcode(job)
@@ -1252,6 +1362,7 @@ if __name__ == "__main__":
             print(str(error), file=sys.stderr)
             raise SystemExit(1)
     elif len(sys.argv) == 1:
+        _bootstrap_managed_agent()
         run()
     else:
         raise SystemExit("Usage: balance_agent.py enroll PANEL_URL TOKEN NAME")
