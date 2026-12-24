@@ -115,6 +115,9 @@ def init_db(app):
             connection.execute("ALTER TABLE transcode_job ADD COLUMN source_size INTEGER")
         if "telemetry_json" not in job_columns:
             connection.execute("ALTER TABLE transcode_job ADD COLUMN telemetry_json TEXT NOT NULL DEFAULT '{}'")
+        if "queue_position" not in job_columns:
+            connection.execute("ALTER TABLE transcode_job ADD COLUMN queue_position INTEGER")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_transcode_queue_position ON transcode_job(status, queue_position, id)")
 
 
 def _default_profile(preset):
@@ -699,7 +702,11 @@ def _load_jobs(db, limit=40):
                LEFT JOIN tv_series ts ON ts.id=ep.series_id
                LEFT JOIN series_season ss ON ss.id=ep.season_id
                LEFT JOIN balance_server s ON s.id=t.worker_server_id
-               ORDER BY t.id DESC LIMIT ?""",
+               ORDER BY CASE t.status WHEN 'processing' THEN 0 WHEN 'queued' THEN 1 WHEN 'draft' THEN 2 ELSE 3 END,
+                        CASE WHEN t.status='queued' THEN t.queue_position IS NULL END,
+                        CASE WHEN t.status='queued' THEN t.queue_position END,
+                        CASE WHEN t.status='queued' THEN t.id END,
+                        t.id DESC LIMIT ?""",
             (limit,),
         ).fetchall()
     ]
@@ -1524,7 +1531,7 @@ def _approve_drafts(job_id=None):
         assignments.append((server_id, row["id"]))
     count = 0
     for server_id, selected_id in assignments:
-        count += db.execute("UPDATE transcode_job SET status='queued', worker_server_id=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='draft'", (server_id, selected_id)).rowcount
+        count += db.execute("UPDATE transcode_job SET status='queued', worker_server_id=?, queue_position=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='draft'", (server_id, selected_id)).rowcount
     db.commit()
     if not count:
         return jsonify(ok=False, error="Taslak artık onay beklemiyor."), 409
@@ -1661,7 +1668,7 @@ def agent_claim():
     row = db.execute(
         """SELECT * FROM transcode_job
            WHERE status='queued' AND worker_server_id=?
-             AND id=(SELECT MIN(id) FROM transcode_job WHERE status='queued')
+             AND id=(SELECT id FROM transcode_job WHERE status='queued' ORDER BY queue_position IS NULL, queue_position, id LIMIT 1)
              AND NOT EXISTS (SELECT 1 FROM transcode_job WHERE status='processing')
            ORDER BY id LIMIT 1""",
         (server["id"],),
@@ -1676,7 +1683,7 @@ def agent_claim():
            started_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP
            WHERE id=? AND status='queued' AND worker_server_id=?
              AND NOT EXISTS (SELECT 1 FROM transcode_job WHERE status='processing')
-             AND id=(SELECT MIN(id) FROM transcode_job WHERE status='queued')""",
+             AND id=(SELECT id FROM transcode_job WHERE status='queued' ORDER BY queue_position IS NULL, queue_position, id LIMIT 1)""",
         (source_size, row["id"], server["id"]),
     ).rowcount
     db.commit()
@@ -1986,7 +1993,7 @@ def _worker_loop(app):
                     wait_for_next = True
                 else:
                     row = db.execute(
-                        "SELECT * FROM transcode_job WHERE status='queued' ORDER BY id LIMIT 1"
+                        "SELECT * FROM transcode_job WHERE status='queued' ORDER BY queue_position IS NULL, queue_position, id LIMIT 1"
                     ).fetchone()
                     if not row:
                         return
@@ -1998,7 +2005,7 @@ def _worker_loop(app):
                                started_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP
                                WHERE id=? AND status='queued' AND worker_server_id IS NULL
                                  AND NOT EXISTS (SELECT 1 FROM transcode_job WHERE status='processing')
-                                 AND id=(SELECT MIN(id) FROM transcode_job WHERE status='queued')""",
+                                 AND id=(SELECT id FROM transcode_job WHERE status='queued' ORDER BY queue_position IS NULL, queue_position, id LIMIT 1)""",
                             (row["id"],),
                         ).rowcount
                         db.commit()
@@ -2031,7 +2038,11 @@ def jobs_status():
     rows = get_db().execute(
         """SELECT id, status, progress, error, error_report, updated_at, cancel_requested,
                   source_size, output_size, telemetry_json
-           FROM transcode_job WHERE status!='draft' ORDER BY id DESC LIMIT 100"""
+           FROM transcode_job WHERE status!='draft'
+           ORDER BY CASE status WHEN 'processing' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,
+                    CASE WHEN status='queued' THEN queue_position IS NULL END,
+                    CASE WHEN status='queued' THEN queue_position END,
+                    CASE WHEN status='queued' THEN id END, id DESC LIMIT 100"""
     ).fetchall()
     jobs = []
     for row in rows:
@@ -2044,6 +2055,33 @@ def jobs_status():
     return jsonify(jobs=jobs)
 
 
+@bp.post("/jobs/<int:job_id>/reorder")
+@login_required
+def reorder_job(job_id):
+    try:
+        target_id = int(request.form.get("target_id", ""))
+    except (TypeError, ValueError):
+        return jsonify(ok=False, error="Hedef iş geçersiz."), 400
+    position = request.form.get("position")
+    if position not in {"before", "after"} or target_id == job_id:
+        return jsonify(ok=False, error="Sıralama isteği geçersiz."), 400
+    db = get_db()
+    db.execute("BEGIN IMMEDIATE")
+    ids = [row["id"] for row in db.execute(
+        "SELECT id FROM transcode_job WHERE status='queued' ORDER BY queue_position IS NULL, queue_position, id"
+    ).fetchall()]
+    if job_id not in ids or target_id not in ids:
+        db.rollback()
+        return jsonify(ok=False, error="İşlerden biri artık kuyrukta beklemiyor."), 409
+    ids.remove(job_id)
+    index = ids.index(target_id) + (1 if position == "after" else 0)
+    ids.insert(index, job_id)
+    db.executemany("UPDATE transcode_job SET queue_position=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='queued'",
+                   [(i, queued_id) for i, queued_id in enumerate(ids)])
+    db.commit()
+    return jsonify(ok=True, order=ids)
+
+
 @bp.post("/jobs/<int:job_id>/start")
 @login_required
 def start_job(job_id):
@@ -2054,7 +2092,7 @@ def start_job(job_id):
     if row["status"] in {"draft", "failed"}:
         db.execute(
             """UPDATE transcode_job SET status='queued', cancel_requested=0,
-               pause_requested=0, progress=0, error='', error_report='', completed_at='',
+               pause_requested=0, progress=0, error='', error_report='', completed_at='', queue_position=NULL,
                updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('draft','failed')""",
             (job_id,),
         )
