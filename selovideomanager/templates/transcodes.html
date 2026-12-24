@@ -95,6 +95,9 @@
         {% endfor %}
       </select>
       <div class="transcode-hint" id="server-hint">Devam etmeden önce dönüştürme sunucusunu elle seç.</div>
+      {% if outdated_server_options %}
+      <div class="transcode-hint">Denge sunucusu seçicide görünmüyorsa ajanı v9’a güncelle: {{ outdated_server_options|map(attribute='name')|join(', ') }}.</div>
+      {% endif %}
       <label><input type="checkbox" name="replace_original" value="yes"> Orijinal dosyayı dönüştürülmüş video ile değiştir</label>
       <div class="transcode-hint">Seçilirse başarılı işlemden sonra orijinal dosya aynı yolda kalıcı olarak değiştirilir. MP4 ve MKV desteklenir. Seçilmezse mevcut çıktı düzeni korunur.</div>
       <label><input type="checkbox" name="overlay_title_enabled" value="yes"> Film/dizi adını videoya ekle</label>
@@ -580,6 +583,7 @@
       url.searchParams.set("kind", kindSelect.value);
       url.searchParams.set("category_id", categorySelect.value);
       url.searchParams.set("preset", profileSelect.value);
+      url.searchParams.set("replace_original", replaceOriginal.checked ? "yes" : "no");
       const response = await fetch(url);
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "İçerikler alınamadı.");
@@ -617,7 +621,8 @@
     await loadMediaStreams();
   });
   replaceOriginal.addEventListener("change", () => {
-    if (mediaSelect.value) loadMediaStreams();
+    if (categorySelect.value) loadMediaOptions(mediaSelect.value);
+    else loadMediaStreams();
   });
   for (const [buttonId, container, checked] of [
     ["audio-select-all", audioStreamOptions, true], ["audio-select-none", audioStreamOptions, false],
