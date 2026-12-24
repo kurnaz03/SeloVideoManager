@@ -188,6 +188,9 @@
             <small data-metric="load">{{ ('Yük ' ~ '%.2f'|format(server.load_1m)) if server.load_1m is not none else '' }}</small>
             <small data-metric="ram-total">{{ ('RAM ' ~ server.ram_total_gib ~ ' GiB') if server.ram_total_gib is not none else '' }}</small>
             <small>{{ server.hostname or server.platform or '' }}</small>
+            <small data-agent-version>Ajan sürümü: {{ server.last_version or 'Bilinmiyor' }}</small>
+            <small data-agent-update-status role="status"></small>
+            <small data-agent-update-time>{% if server.agent_updated_at %}Son ajan güncellemesi: {{ server.agent_previous_version }} → {{ server.last_version }} · {{ server.agent_updated_at }} UTC{% endif %}</small>
             <small data-balance-gpu>{{ ('GPU ' ~ server.gpu_name) if server.gpu_name else '' }}</small>
             <small data-gpu-status>{{ server.gpu_driver or '' }}</small>
             <details data-gpu-details {% if not server.gpu_test_detail %}hidden{% endif %}>
@@ -322,6 +325,24 @@
             server.install_status === "failed" ? "Kurulum başarısız" : "Çevrimdışı";
           state.className = "balance-state " + (working ? "unknown" : server.last_status === "online" ? "online" : "offline");
         }
+        put("[data-agent-version]", "Ajan sürümü: " + (server.last_version || "Bilinmiyor") +
+          " · Paneldeki sürüm: " + payload.agent_target_version);
+        const installed = /^\d+$/.test(server.last_version || "") ? Number(server.last_version) : null;
+        const target = Number(payload.agent_target_version);
+        const agentState = row.querySelector("[data-agent-update-status]");
+        if (agentState) {
+          agentState.textContent = installed == null ? "Ajan sürümü bekleniyor" :
+            installed < target ? "Ajan güncellemesi mevcut" :
+            server.agent_updated_at ? "Ajan güncellemesi tamamlandı" : "Ajan güncel";
+          agentState.style.color = installed != null && installed >= target ? "#16804a" : "#b45309";
+        }
+        let updated = server.agent_updated_at || "";
+        if (updated) {
+          const date = new Date(updated.replace(" ", "T") + "Z");
+          if (!Number.isNaN(date.getTime())) updated = date.toLocaleString("tr-TR");
+        }
+        put("[data-agent-update-time]", updated ? "Son ajan güncellemesi: " +
+          (server.agent_previous_version || "—") + " → " + server.last_version + " · " + updated : "");
         put("[data-install-state]", labels[server.install_status] || server.install_status || "");
         put("[data-install-log]", server.install_log || "");
         put("[data-install-error]", server.last_error || "");
@@ -347,6 +368,7 @@
     } catch (_error) {}
   }
   render();
+  poll();
   window.setInterval(poll, 5000);
 })();
 </script>
