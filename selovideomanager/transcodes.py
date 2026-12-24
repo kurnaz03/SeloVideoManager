@@ -287,6 +287,56 @@ def _media_paths(relative_path):
     return root, source
 
 
+def _probe_stream_tracks(path):
+    if not shutil.which("ffprobe"):
+        raise ValueError("Ses ve altyazı bilgisi için ffprobe kurulu olmalı.")
+    result = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries",
+         "stream=index,codec_type,codec_name,channels:stream_tags=language,title",
+         "-of", "json", str(path)],
+        capture_output=True, text=True, timeout=60, check=True,
+    )
+    payload = json.loads(result.stdout or "{}")
+    tracks = []
+    for stream in payload.get("streams", []):
+        kind = stream.get("codec_type")
+        if kind not in {"audio", "subtitle"}:
+            continue
+        tags = stream.get("tags") or {}
+        language = str(tags.get("language") or "und")[:16]
+        title = str(tags.get("title") or "")[:120]
+        codec = str(stream.get("codec_name") or "bilinmiyor")[:32]
+        channels = stream.get("channels")
+        details = [language.upper(), codec]
+        if kind == "audio" and channels:
+            details.append(f"{channels} kanal")
+        if title:
+            details.append(title)
+        tracks.append({
+            "index": int(stream["index"]), "kind": kind, "language": language,
+            "codec": codec, "channels": channels, "title": title,
+            "label": " · ".join(details),
+        })
+    return tracks
+
+
+def _selected_stream_maps(profile, key, fallback):
+    selected = profile.get(key)
+    if not isinstance(selected, list):
+        return ["-map", f"0:{fallback}"]
+    result, seen = [], set()
+    for value in selected:
+        try:
+            index = int(value)
+        except (TypeError, ValueError):
+            continue
+        if index < 0 or index in seen:
+            continue
+        seen.add(index)
+        result.extend(["-map", f"0:{index}"])
+    return result
+
+
 def _compatible_servers(db, acceleration="auto", min_agent_version=2):
     cutoff = (datetime.now(timezone.utc) - timedelta(seconds=45)).strftime("%Y-%m-%d %H:%M:%S")
     rows = db.execute(
@@ -333,7 +383,7 @@ def _choose_server(db, acceleration="auto", min_agent_version=2):
 def _select_server(db, requested, profile):
     choice = str(requested or "auto").strip().lower()
     acceleration = profile.get("acceleration", "auto")
-    min_agent_version = 8
+    min_agent_version = 9
     if choice == "auto":
         server_id = _choose_server(db, acceleration, min_agent_version)
         if acceleration in {"nvidia", "intel", "amd"} and server_id is None:
@@ -762,6 +812,7 @@ def _ffmpeg_command(source, output, profile):
     elif backend == "amd":
         command += ["-vaapi_device", "/dev/dri/renderD128"]
     command += ["-i", str(source)]
+    audio_maps = _selected_stream_maps(profile, "_selected_audio_streams", "a?")
     if logo:
         logo_path = Path(logo)
         if not logo_path.is_file():
@@ -789,11 +840,11 @@ def _ffmpeg_command(source, output, profile):
         else:
             filter_complex += ",format=nv12" if backend == "intel" else ",format=yuv420p"
         filter_complex += "[vout]"
-        command += ["-filter_complex", filter_complex, "-map", "[vout]", "-map", "0:a?"]
+        command += ["-filter_complex", filter_complex, "-map", "[vout]", *audio_maps]
     else:
         if title_filter:
             filters.append(title_filter)
-        command += ["-map", "0:v:0", "-map", "0:a?", "-vf", ",".join(filters)]
+        command += ["-map", "0:v:0", *audio_maps, "-vf", ",".join(filters)]
 
     command += ["-c:v", encoder]
     speed = profile.get("speed", "balanced")
@@ -829,7 +880,14 @@ def _ffmpeg_command(source, output, profile):
         command += ["-c:a", "copy"]
     else:
         command += ["-c:a", audio_codec, "-b:a", f"{int(profile.get('audio_kbps', 160))}k"]
-    if profile.get("subtitle_mode") == "copy":
+    selected_subtitles = profile.get("_selected_subtitle_streams")
+    if isinstance(selected_subtitles, list):
+        subtitle_maps = _selected_stream_maps(profile, "_selected_subtitle_streams", "s?")
+        if subtitle_maps:
+            command += [*subtitle_maps, "-c:s", "copy"]
+        else:
+            command += ["-sn"]
+    elif profile.get("subtitle_mode") == "copy":
         command += ["-map", "0:s?", "-c:s", "copy"]
     else:
         command += ["-sn"]
@@ -1085,9 +1143,10 @@ def index():
         profiles[f"profile:{row['id']}"] = {
             "label": row["name"],
             "acceleration": settings.get("acceleration", "auto"),
-            "min_agent_version": 8,
+            "min_agent_version": 9,
+            "container": settings.get("container", "mp4"),
         }
-    server_options = _compatible_servers(db, "auto", 8)
+    server_options = _compatible_servers(db, "auto", 9)
     all_jobs = _load_jobs(db, limit=500)
     draft_queue = list(reversed([item for item in all_jobs if item["status"] == "draft"]))
     jobs = [item for item in all_jobs if item["status"] != "draft"][:40]
@@ -1096,6 +1155,26 @@ def index():
         profiles=profiles, draft_queue=draft_queue, jobs=jobs, overlay_positions=OVERLAY_POSITIONS,
         server_options=server_options,
     )
+
+
+@bp.get("/api/media-streams/<int:movie_id>")
+@login_required
+def media_streams(movie_id):
+    row = get_db().execute(
+        "SELECT relative_path FROM movie WHERE id=? AND present=1", (movie_id,)
+    ).fetchone()
+    if not row:
+        return jsonify(error="Video bulunamadı."), 404
+    try:
+        _root, source = _media_paths(row["relative_path"])
+        if not source.is_file() or source.suffix.lower() not in VIDEO_EXTENSIONS:
+            return jsonify(error="Video dosyası açılamıyor."), 404
+        tracks = _probe_stream_tracks(source)
+    except subprocess.TimeoutExpired:
+        return jsonify(error="Ses ve altyazı taraması zaman aşımına uğradı."), 504
+    except (OSError, ValueError, subprocess.SubprocessError, json.JSONDecodeError) as error:
+        return jsonify(error=str(error) or "Video kanalları okunamadı."), 400
+    return jsonify(streams=tracks)
 
 
 @bp.get("/api/media-options")
@@ -1121,7 +1200,7 @@ def media_options():
     db = get_db()
     hidden_count = 0
     if kind == "movie":
-        query = """SELECT m.id, m.title, m.width, m.height, m.duration_seconds
+        query = """SELECT m.id, m.title, m.width, m.height, m.duration_seconds, m.relative_path
                    FROM movie m
                    WHERE m.present=1 AND m.category_id=?
                      AND NOT EXISTS (SELECT 1 FROM series_episode ep WHERE ep.relative_path=m.relative_path)"""
@@ -1147,7 +1226,7 @@ def media_options():
         rows = db.execute(query + " ORDER BY m.title COLLATE NOCASE LIMIT 2000", params).fetchall()
         items = [dict(row) for row in rows]
     elif kind == "series":
-        query = """SELECT m.id, m.title, m.width, m.height,
+        query = """SELECT m.id, m.title, m.width, m.height, m.relative_path,
                           COALESCE(m.duration_seconds, ep.duration_seconds) AS duration_seconds,
                           ts.name AS series_name, ss.season_number, ep.episode_number, ep.name AS episode_name
                    FROM movie m
@@ -1186,6 +1265,9 @@ def media_options():
             items.append(item)
     else:
         return jsonify(error="İçerik türü geçersiz."), 400
+    for item in items:
+        source_path = item.pop("relative_path", "")
+        item["container"] = Path(source_path).suffix.lower().lstrip(".")
     return jsonify(items=items, profile_hidden_count=hidden_count)
 
 @bp.post("/jobs/draft")
@@ -1254,6 +1336,49 @@ def create_draft():
         profile["container"] = source.suffix.lower().lstrip(".")
         profile["replace_original"] = True
         profile["source_signature"] = [source_stat.st_size, source_stat.st_mtime_ns]
+    try:
+        track_selection = json.loads(request.form.get("stream_selection") or "{}")
+    except (TypeError, ValueError):
+        return jsonify(ok=False, error="Ses ve altyazı seçimi okunamadı."), 400
+    if not isinstance(track_selection, dict):
+        return jsonify(ok=False, error="Ses ve altyazı seçimi geçersiz."), 400
+    try:
+        available_tracks = _probe_stream_tracks(source)
+    except subprocess.TimeoutExpired:
+        return jsonify(ok=False, error="Ses ve altyazı taraması zaman aşımına uğradı."), 504
+    except (OSError, ValueError, subprocess.SubprocessError, json.JSONDecodeError) as error:
+        return jsonify(ok=False, error=str(error) or "Video kanalları okunamadı."), 400
+    by_kind = {
+        "audio": {track["index"] for track in available_tracks if track["kind"] == "audio"},
+        "subtitle": {track["index"] for track in available_tracks if track["kind"] == "subtitle"},
+    }
+    selected = {}
+    for field, kind in (("audio", "audio"), ("subtitle", "subtitle")):
+        values = track_selection.get(field)
+        if values is None:
+            values = [index for index in by_kind[kind]
+                      if kind == "audio" or profile.get("subtitle_mode") == "copy"]
+        if not isinstance(values, list):
+            return jsonify(ok=False, error="Ses veya altyazı seçimi geçersiz."), 400
+        try:
+            indices = list(dict.fromkeys(int(value) for value in values))
+        except (TypeError, ValueError):
+            return jsonify(ok=False, error="Ses veya altyazı numarası geçersiz."), 400
+        if any(index not in by_kind[kind] for index in indices):
+            return jsonify(ok=False, error="Seçilen ses veya altyazı kanalı bu videoda yok."), 400
+        selected[kind] = indices
+    if selected["subtitle"] and profile.get("container", "mp4") != "mkv":
+        return jsonify(ok=False, error="Seçilen altyazıları korumak için MKV profili seçin."), 400
+    profile["_selected_audio_streams"] = selected["audio"]
+    profile["_selected_subtitle_streams"] = selected["subtitle"]
+    profile["_selected_audio_labels"] = [
+        track["label"] for track in available_tracks
+        if track["kind"] == "audio" and track["index"] in selected["audio"]
+    ]
+    profile["_selected_subtitle_labels"] = [
+        track["label"] for track in available_tracks
+        if track["kind"] == "subtitle" and track["index"] in selected["subtitle"]
+    ]
     profile["overlay_title_enabled"] = title_enabled
     profile["overlay_title_text"] = display_title if title_enabled else ""
     profile["overlay_title_position"] = title_position
@@ -1266,7 +1391,7 @@ def create_draft():
         return jsonify(ok=False, error=str(error)), 400
     profile["server_choice"] = server_choice
     if server_id and profile.get("acceleration", "auto") == "auto":
-        server = next((item for item in _compatible_servers(db, "auto", 8)
+        server = next((item for item in _compatible_servers(db, "auto", 9)
                        if item["id"] == server_id), None)
         if server and server["gpu_status"] == "ready" and server["gpu_vendor"]:
             profile["acceleration"] = server["gpu_vendor"]
@@ -1289,6 +1414,8 @@ def create_draft():
         "id": job_id, "movie_id": media["id"], "title": display_title,
         "profile": profile.get("name") or PROFILES.get(preset, {}).get("label", preset),
         "replace_original": replace_original,
+        "audio_tracks": profile["_selected_audio_labels"],
+        "subtitle_tracks": profile["_selected_subtitle_labels"],
         "preview_url": url_for("transcodes.media_preview", movie_id=media["id"]),
         "overlay_title_enabled": title_enabled, "overlay_position": title_position,
         "overlay_title_text": display_title if title_enabled else "",
@@ -1303,7 +1430,7 @@ def create_draft():
         "title_background_opacity": profile.get("overlay_title_background_opacity", 65),
         "server_choice": server_choice,
         "server": ("Ana sunucu" if server_choice == "main" else
-                   next((item["name"] for item in _compatible_servers(db, profile.get("acceleration", "auto"), 6) if item["id"] == server_id), "Otomatik seçim") if server_id else "Ana sunucu"),
+                   next((item["name"] for item in _compatible_servers(db, profile.get("acceleration", "auto"), 9) if item["id"] == server_id), "Otomatik seçim") if server_id else "Ana sunucu"),
     })
 
 
@@ -1395,7 +1522,7 @@ def create_job():
         flash(str(error), "error")
         return redirect(url_for("transcodes.index"))
 
-    min_agent_version = 8
+    min_agent_version = 9
     server_id = _choose_server(db, profile.get("acceleration", "auto"), min_agent_version)
     if profile.get("acceleration") in {"nvidia", "intel", "amd"} and not server_id:
         flash("Bu profil için uyumlu GPU'ya ve güncel denge ajanına sahip çevrimiçi sunucu bulunamadı.", "error")
