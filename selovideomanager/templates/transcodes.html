@@ -42,6 +42,47 @@
 .queue-count{display:inline-flex;align-items:center;justify-content:center;min-width:1.55rem;height:1.55rem;padding:0 .35rem;border-radius:99px;background:#eaf8fa;color:#087e8b;font-weight:700;margin-left:.35rem}
 .stream-picker{display:grid;gap:.65rem;padding:.8rem;border:1px solid var(--border,#d9e1ea);border-radius:12px;background:var(--surface,#fff)}.stream-picker[hidden]{display:none}.stream-columns{display:grid;grid-template-columns:1fr 1fr;gap:.7rem}.stream-group{min-width:0;padding:.65rem;border:1px solid var(--border,#d9e1ea);border-radius:10px}.stream-group legend{padding:0 .25rem;font-weight:700}.stream-options{display:grid;gap:.35rem;max-height:210px;overflow:auto}.stream-option{display:flex;align-items:flex-start;gap:.45rem;font-weight:500!important;font-size:.84rem;overflow-wrap:anywhere}.stream-option input{margin-top:.18rem;accent-color:#0d6efd;flex:0 0 auto}.stream-controls{display:flex;gap:.4rem;flex-wrap:wrap}.stream-controls button{font-size:.77rem;padding:.32rem .5rem}.stream-note{margin:0;color:var(--muted,#667085);font-size:.8rem}.stream-message{min-height:1.2em;color:#087e8b;font-size:.82rem}.queue-actions{display:flex;gap:.5rem;flex-wrap:wrap}.history-section{display:none!important}.job-section{margin-top:1.2rem;padding-top:1rem;border-top:1px solid var(--border,#d9e1ea)}.job-preview-wrap[hidden],.job-error-report[hidden],.job-inline-error:empty{display:none}.job-preview-wrap{position:relative;width:min(100%,360px);margin-top:.35rem}.job-preview-wrap video{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#101828;border-radius:10px}.job-error-report{max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:.8rem;border-radius:10px;background:#111827;color:#e5e7eb;font-size:.78rem}.job-progress-label{font-weight:700;color:#087e8b}.job-actions .button{font-size:.82rem;padding:.45rem .65rem}
 @media(max-width:850px){.transcode-layout{grid-template-columns:1fr}}
+
+/* Queue cards and controls */
+#draft-list .transcode-row, #job-list .transcode-row {
+  border-radius: 6px; border: 1px solid var(--border,#d9e1ea);
+  padding: .85rem 1rem; gap: .6rem; box-shadow: none;
+}
+#draft-list .transcode-row { border-left: 3px solid #bc861c; }
+#job-list .transcode-row { border-left: 3px solid #8798aa; }
+#job-list .job-card[data-status="processing"] { border-left-color: #2563a6; }
+#job-list .job-card[data-status="completed"] { border-left-color: #258052; }
+#job-list .job-card[data-status="failed"] { border-left-color: #b42318; }
+#draft-list .transcode-row-title, #job-list .transcode-row-title { font-size: .98rem; line-height: 1.35; }
+#draft-list .transcode-status, #job-list .transcode-status { border-radius: 4px; padding: .2rem .5rem; }
+#draft-list .transcode-status { background: #fff8e6; border-color: #ecd79d; color: #785512; }
+#draft-list .queue-actions, #job-list .queue-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .4rem;
+  padding-top: .65rem; border-top: 1px solid var(--border,#e3e8ef);
+}
+#draft-list .queue-actions .button, #job-list .queue-actions .button {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 32px; padding: .3rem .65rem; border-radius: 4px;
+  font-size: .8rem; font-weight: 600; line-height: 1.3;
+  white-space: nowrap; text-decoration: none; box-shadow: none;
+}
+#draft-list .button-secondary, #job-list .button-secondary {
+  color: #33475b; background: #fff; border: 1px solid #cbd5e1;
+}
+#draft-list .button-secondary:hover, #job-list .button-secondary:hover { background: #f1f5f9; }
+#draft-list .remove-draft, #job-list [data-job-action="delete"], #job-list [data-job-action="force-delete"] {
+  color: #a4261a; background: #fff; border: 1px solid #e6aaa4;
+}
+#draft-list .remove-draft:hover, #job-list [data-job-action="delete"]:hover, #job-list [data-job-action="force-delete"]:hover {
+  color: #fff; background: #b42318; border-color: #b42318;
+}
+#draft-list .queue-actions .button:focus-visible, #job-list .queue-actions .button:focus-visible {
+  outline: 2px solid #286bb0; outline-offset: 2px;
+}
+@media (max-width: 560px) {
+  #draft-list .transcode-row-top, #job-list .transcode-row-top { flex-wrap: wrap; gap: .4rem; }
+  #draft-list .transcode-row, #job-list .transcode-row { padding: .7rem; }
+}
 </style>
 
 <div class="transcode-layout">
