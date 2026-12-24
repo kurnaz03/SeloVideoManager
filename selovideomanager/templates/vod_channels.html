@@ -98,14 +98,20 @@
 .vod-name{min-width:165px}.vod-icon{display:grid;place-items:center;width:26px;height:26px;border-radius:3px;background:#edf0f2;color:#475467}
 .vod-count,.vod-state{display:inline-block;padding:5px 9px;border-radius:3px;background:#e8edf1;color:#475467;font-weight:650}
 .vod-state.live{background:#16835d;color:white}.vod-state.off,.vod-state.error{background:#c64b37;color:white}.vod-state.starting{background:#e5a02d;color:#29200d}
-.vod-inline-actions{display:flex;align-items:center;gap:3px}
-.vod-inline-actions form{margin:0}
-.vod-inline-actions a,.vod-inline-actions button{display:grid!important;place-items:center;width:27px!important;height:26px!important;padding:5px!important;border:1px solid #cbd2da!important;border-radius:3px!important;background:#fff!important;color:#344054!important;box-shadow:none!important;cursor:pointer;text-decoration:none}
-.vod-inline-actions a:hover,.vod-inline-actions button:hover{background:#edf0f3!important}
-.vod-inline-actions svg{width:15px;height:15px}
+.vod-inline-actions{display:flex;align-items:center;gap:4px}
+.vod-inline-actions form{margin:0!important;padding:0!important;display:flex}
+.vod-inline-actions a,.vod-inline-actions button,.vod-table .vod-player{
+  box-sizing:border-box!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;
+  width:30px!important;height:30px!important;min-width:30px!important;min-height:30px!important;
+  max-width:30px!important;max-height:30px!important;padding:0!important;margin:0!important;line-height:1!important;
+  border:1px solid #cbd2da!important;border-radius:3px!important;background:#fff!important;color:#344054!important;
+  box-shadow:none!important;cursor:pointer;text-decoration:none!important;vertical-align:middle!important
+}
+.vod-inline-actions a:hover,.vod-inline-actions button:hover,.vod-table .vod-player:not(:disabled):hover{background:#edf0f3!important}
+.vod-inline-actions svg{display:block;width:15px!important;height:15px!important;flex:none}
 .vod-inline-actions .vod-delete{color:#b42318!important;border-color:#e4b7b2!important}
 .vod-inline-actions .vod-delete:hover{background:#fff0ee!important}
-.vod-player{padding:4px 8px!important;min-height:26px}
+
 .vod-player:disabled{opacity:.45;cursor:default}.vod-footer{display:flex;justify-content:space-between;align-items:center;margin-top:14px;font-size:.85rem}
 .vod-dialog{width:min(850px,90vw);border:1px solid #d5dce5;border-radius:8px;background:var(--surface,#fff);color:inherit}.vod-dialog::backdrop{background:#0009}.vod-dialog>div{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}.vod-dialog video{width:100%;aspect-ratio:16/9;background:#111}
 </style>
