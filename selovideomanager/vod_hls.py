@@ -108,6 +108,91 @@ def live_playlist(schedule, now=None, window=10):
     return "\n".join(lines) + "\n", segments[index]["file"]
 
 
+def segment_timestamp_offset(schedule, filename):
+    """Offset independently packaged TS timestamps onto the channel clock."""
+    match = re.fullmatch(r"(segment_\d+_\d+_\d+)_seq_(\d+)\.ts", filename)
+    if not match:
+        return 0
+    segments = schedule.get("segments", [])
+    if not segments:
+        return 0
+    sequence = int(match.group(2))
+    cycle, index = divmod(sequence, len(segments))
+    if segments[index]["file"] != match.group(1) + ".ts":
+        return 0
+    total = sum(float(s["duration"]) for s in segments)
+    start, elapsed = 0.0, 0.0
+    for i, segment in enumerate(segments):
+        if i > index:
+            break
+        if segment.get("boundary"):
+            start = elapsed
+        elapsed += float(segment["duration"])
+    return round((cycle * total + start) * 90000) % (1 << 33)
+
+
+def _shift_pts(packet, offset, ticks):
+    value = ((packet[offset] & 0x0e) << 29 | packet[offset + 1] << 22 |
+             (packet[offset + 2] & 0xfe) << 14 | packet[offset + 3] << 7 |
+             packet[offset + 4] >> 1)
+    value = (value + ticks) & ((1 << 33) - 1)
+    packet[offset:offset + 5] = bytes((
+        (packet[offset] & 0xf0) | ((value >> 29) & 0x0e) | 1,
+        (value >> 22) & 255, ((value >> 14) & 0xfe) | 1,
+        (value >> 7) & 255, ((value << 1) & 0xfe) | 1,
+    ))
+
+
+def _shift_pcr(packet, offset, ticks):
+    base = (packet[offset] << 25 | packet[offset + 1] << 17 |
+            packet[offset + 2] << 9 | packet[offset + 3] << 1 | packet[offset + 4] >> 7)
+    base = (base + ticks) & ((1 << 33) - 1)
+    packet[offset:offset + 5] = bytes((base >> 25, (base >> 17) & 255,
+        (base >> 9) & 255, (base >> 1) & 255, ((base & 1) << 7) | (packet[offset + 4] & 0x7f)))
+
+
+def shift_ts_timestamps(data, ticks):
+    """Shift MPEG-TS PES PTS/DTS and PCR clocks without re-encoding."""
+    if not ticks:
+        return data
+    result = bytearray(data)
+    for start in range(0, len(result) - 187, 188):
+        if result[start] != 0x47:
+            raise ValueError("Geçersiz MPEG-TS paket hizası.")
+        flags = (result[start + 3] >> 4) & 3
+        payload = start + 4
+        if flags in (2, 3):
+            length = result[payload]
+            if length > 183:
+                raise ValueError("Geçersiz MPEG-TS uyarlama alanı.")
+            if length:
+                aflags = result[payload + 1]
+                clock = payload + 2
+                if aflags & 0x10 and clock + 6 <= payload + 1 + length:
+                    _shift_pcr(result, clock, ticks)
+                    clock += 6
+                if aflags & 0x08 and clock + 6 <= payload + 1 + length:
+                    _shift_pcr(result, clock, ticks)
+            payload += 1 + length
+        end = start + 188
+        if flags not in (1, 3) or not (result[start + 1] & 0x40) or payload + 14 > end:
+            continue
+        if result[payload:payload + 3] != b"\x00\x00\x01":
+            continue
+        mode = (result[payload + 7] >> 6) & 3
+        if mode in (2, 3):
+            _shift_pts(result, payload + 9, ticks)
+            if mode == 3 and payload + 19 <= end:
+                _shift_pts(result, payload + 14, ticks)
+    return bytes(result)
+
+
+def shifted_segment(path, ticks):
+    with path.open("rb") as source:
+        while chunk := source.read(188 * 1024):
+            yield shift_ts_timestamps(chunk, ticks)
+
+
 def segment_file(filename):
     match = re.fullmatch(r"(segment_\d+_\d+_\d+)(?:_seq_\d+)?\.ts", filename)
     return match.group(1) + ".ts" if match else None
