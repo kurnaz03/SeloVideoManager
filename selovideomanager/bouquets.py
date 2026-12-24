@@ -141,6 +141,12 @@ def index():
                   (SELECT COUNT(*) FROM bouquet_movie_category x WHERE x.bouquet_id = b.id) AS movie_count,
                   (SELECT COUNT(*) FROM bouquet_series_category x WHERE x.bouquet_id = b.id) AS series_count,
                   (SELECT COUNT(*) FROM bouquet_live_category x WHERE x.bouquet_id = b.id) AS live_count,
+                  (SELECT COUNT(DISTINCT v.id) FROM vod_live_channel v
+                   JOIN bouquet_live_category x ON x.category_id = v.live_category_id
+                   WHERE x.bouquet_id = b.id) AS stream_count,
+                  (SELECT COUNT(DISTINCT s.id) FROM tv_series s
+                   JOIN bouquet_series_category x ON x.category_id = s.category_id
+                   WHERE x.bouquet_id = b.id) AS series_item_count,
                   (SELECT GROUP_CONCAT(c.name, ', ') FROM bouquet_movie_category x
                    JOIN movie_category c ON c.id = x.category_id WHERE x.bouquet_id = b.id) AS movie_names,
                   (SELECT GROUP_CONCAT(c.name, ', ') FROM bouquet_series_category x
