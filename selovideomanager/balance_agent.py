@@ -24,7 +24,7 @@ from urllib.error import HTTPError, URLError
 import urllib.request
 from urllib.request import Request, urlopen
 
-AGENT_SOFTWARE_VERSION = 14
+AGENT_SOFTWARE_VERSION = 15
 
 CONFIG_PATH = Path(os.environ.get("SELO_AGENT_CONFIG", "/etc/selovideomanager-agent.env"))
 DATA_DIR = Path(os.environ.get("SELO_AGENT_DATA", "/var/lib/selovideomanager-agent"))
@@ -679,7 +679,7 @@ def process_job(job):
         try:
             api_request(
                 f"/api/balance/agent/jobs/{job_id}/fail",
-                payload={"error": re.sub(r"https?://\S+", "[URL gizlendi]", str(error))[:1200]},
+                payload={"error": re.sub(r"https?://\S+", "[URL gizlendi]", str(error))[-8000:]},
                 timeout=15,
             )
         except Exception as report_error:
@@ -1144,15 +1144,20 @@ def process_transcode(job):
         )
         monitor.start()
         duration = float(job.get("duration_seconds") or 0)
-        last_report, report_lines = 0.0, deque(maxlen=24)
+        last_report, error_lines = 0.0, deque(maxlen=64)
         reporter = TranscodeProgressReporter(job_id)
         reporter.report({"progress": 10, "metrics": {"encoder": encoder}})
         metrics = {}
         assert process.stdout is not None
         try:
             for line in process.stdout:
-                report_lines.append(line.rstrip()[:400])
                 key, separator, value = line.strip().partition("=")
+                if line.strip() and not (separator and (
+                    key in {"frame", "fps", "bitrate", "total_size", "out_time_us", "out_time_ms",
+                            "out_time", "dup_frames", "drop_frames", "speed", "progress"} or
+                    re.fullmatch(r"stream_\d+_\d+_q", key)
+                )):
+                    error_lines.append(line.rstrip()[:500])
                 if separator and key in {"fps", "speed", "out_time_ms", "total_size"}:
                     metrics[key] = value
                 if key == "progress" and duration > 0 and time.monotonic() - last_report >= 5:
@@ -1175,8 +1180,9 @@ def process_transcode(job):
         if monitor_state["cancelled"]:
             raise AgentCancelled("Dönüştürme işi kullanıcı tarafından iptal edildi.")
         if code != 0 or not staged.is_file() or staged.stat().st_size <= 0:
-            details = " | ".join(list(report_lines)[-6:])
-            raise RuntimeError(("FFmpeg dönüştürmeyi tamamlayamadı. " + details)[:1200])
+            details = "\n".join(error_lines)[-7000:]
+            raise RuntimeError(f"FFmpeg dönüştürmeyi tamamlayamadı (çıkış kodu {code}).\n" +
+                               (details or "FFmpeg hata metni alınamadı."))
         _upload_transcode(job_id, staged)
     except AgentCancelled:
         try:
@@ -1191,7 +1197,7 @@ def process_transcode(job):
             except Exception:
                 pass
         try:
-            safe_error = re.sub(r"https?://\S+", "[URL gizlendi]", str(error))[:1200]
+            safe_error = re.sub(r"https?://\S+", "[URL gizlendi]", str(error))[:8000]
             api_request(
                 f"/transcodes/api/agent/transcodes/{job_id}/fail",
                 payload={"error": safe_error}, timeout=20,
