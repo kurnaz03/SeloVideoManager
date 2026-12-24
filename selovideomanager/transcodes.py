@@ -394,10 +394,32 @@ def _choose_server(db, acceleration="auto", min_agent_version=2):
     return ranked[0]["id"]
 
 
+def _required_agent_version(profile):
+    return 14 if profile.get("logo_path") and profile.get("logo_width_px") else 9
+
+
+def _visible_servers(db):
+    cutoff = (datetime.now(timezone.utc) - timedelta(seconds=45)).strftime("%Y-%m-%d %H:%M:%S")
+    rows = db.execute(
+        """SELECT id, name, last_version, last_seen_at, agent_enabled, agent_token_hash,
+                  gpu_status, gpu_name, active_jobs FROM balance_server ORDER BY name COLLATE NOCASE"""
+    ).fetchall()
+    result = []
+    for row in rows:
+        item = dict(row)
+        name = str(item.get("gpu_name") or "").lower()
+        item["gpu_vendor"] = next((vendor for vendor in ("nvidia", "intel", "amd") if vendor in name), "")
+        item["online"] = bool(item["agent_enabled"] and item.pop("agent_token_hash", "") and (item["last_seen_at"] or "") >= cutoff)
+        item.pop("agent_token_hash", None)
+        item["work_count"] = item["active_jobs"] or 0
+        result.append(item)
+    return result
+
+
 def _select_server(db, requested, profile):
     choice = str(requested or "auto").strip().lower()
     acceleration = profile.get("acceleration", "auto")
-    min_agent_version = 14
+    min_agent_version = _required_agent_version(profile)
     if choice == "auto":
         server_id = _choose_server(db, acceleration, min_agent_version)
         if acceleration in {"nvidia", "intel", "amd"} and server_id is None:
@@ -1191,7 +1213,7 @@ def index():
            ORDER BY c.name COLLATE NOCASE"""
     ).fetchall()]
     profiles = {}
-    for row in db.execute("SELECT id, name, settings_json FROM transcode_profile ORDER BY name COLLATE NOCASE").fetchall():
+    for row in db.execute("SELECT id, name, settings_json, logo_path FROM transcode_profile ORDER BY name COLLATE NOCASE").fetchall():
         try:
             settings = json.loads(row["settings_json"] or "{}")
         except (TypeError, ValueError):
@@ -1199,7 +1221,7 @@ def index():
         profiles[f"profile:{row['id']}"] = {
             "label": row["name"],
             "acceleration": settings.get("acceleration", "auto"),
-            "min_agent_version": 14,
+            "min_agent_version": _required_agent_version({**settings, "logo_path": row["logo_path"]}),
             "container": settings.get("container", "mp4"),
         }
     all_balance_servers = _compatible_servers(db, "auto", 2)
@@ -1207,7 +1229,7 @@ def index():
         server for server in all_balance_servers
         if int(server.get("last_version") or 0) < 9
     ]
-    server_options = _compatible_servers(db, "auto", 14)
+    server_options = _visible_servers(db)
     all_jobs = _load_jobs(db, limit=500)
     draft_queue = list(reversed([item for item in all_jobs if item["status"] == "draft"]))
     jobs = [item for item in all_jobs if item["status"] != "draft"][:40]
@@ -1454,7 +1476,7 @@ def create_draft():
         return jsonify(ok=False, error=str(error)), 400
     profile["server_choice"] = server_choice
     if server_id and profile.get("acceleration", "auto") == "auto":
-        server = next((item for item in _compatible_servers(db, "auto", 14)
+        server = next((item for item in _compatible_servers(db, "auto", _required_agent_version(profile))
                        if item["id"] == server_id), None)
         if server and server["gpu_status"] == "ready" and server["gpu_vendor"]:
             profile["acceleration"] = server["gpu_vendor"]
@@ -1495,7 +1517,7 @@ def create_draft():
         "title_background_opacity": profile.get("overlay_title_background_opacity", 65),
         "server_choice": server_choice,
         "server": ("Ana sunucu" if server_choice == "main" else
-                   next((item["name"] for item in _compatible_servers(db, profile.get("acceleration", "auto"), 14) if item["id"] == server_id), "Otomatik seçim") if server_id else "Ana sunucu"),
+                   next((item["name"] for item in _compatible_servers(db, profile.get("acceleration", "auto"), _required_agent_version(profile)) if item["id"] == server_id), "Otomatik seçim") if server_id else "Ana sunucu"),
     })
 
 
@@ -1669,7 +1691,7 @@ def create_job():
         flash(str(error), "error")
         return redirect(url_for("transcodes.index"))
 
-    min_agent_version = 14
+    min_agent_version = _required_agent_version(profile)
     server_id = _choose_server(db, profile.get("acceleration", "auto"), min_agent_version)
     if profile.get("acceleration") in {"nvidia", "intel", "amd"} and not server_id:
         flash("Bu profil için uyumlu GPU'ya ve güncel denge ajanına sahip çevrimiçi sunucu bulunamadı.", "error")
