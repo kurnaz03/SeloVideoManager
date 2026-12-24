@@ -57,6 +57,27 @@ def write_schedule(stage, output, revision, segments, now=None):
     stage.rename(destination)
 
 
+def playback_position(schedule, now=None):
+    """Return the video position and elapsed seconds from the HLS schedule."""
+    groups = []
+    for segment in schedule.get("segments", []):
+        duration = float(segment["duration"])
+        if duration <= 0 or not math.isfinite(duration):
+            raise ValueError("Yayın takvimi geçersiz.")
+        if not groups or segment.get("boundary"):
+            groups.append(0.0)
+        groups[-1] += duration
+    total = sum(groups)
+    if not groups or total <= 0:
+        raise ValueError("Yayın takvimi geçersiz.")
+    now = time.time() if now is None else now
+    elapsed = max(0.0, now - float(schedule["start_at"])) % total
+    for position, duration in enumerate(groups):
+        if elapsed < duration or position == len(groups) - 1:
+            return {"position": position, "elapsed": elapsed, "duration": duration}
+        elapsed -= duration
+
+
 def live_playlist(schedule, now=None, window=10):
     now = time.time() if now is None else now
     segments = schedule["segments"]
