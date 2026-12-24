@@ -4,6 +4,9 @@
 import csv
 import base64
 import hashlib
+import hmac
+import tarfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import tempfile
 import json
 import math
@@ -24,7 +27,7 @@ from urllib.error import HTTPError, URLError
 import urllib.request
 from urllib.request import Request, urlopen
 
-AGENT_SOFTWARE_VERSION = 16
+AGENT_SOFTWARE_VERSION = 17
 
 CONFIG_PATH = Path(os.environ.get("SELO_AGENT_CONFIG", "/etc/selovideomanager-agent.env"))
 DATA_DIR = Path(os.environ.get("SELO_AGENT_DATA", "/var/lib/selovideomanager-agent"))
@@ -1355,9 +1358,158 @@ def _check_agent_update():
         raise
 
 
+VOD_ORIGIN_PORT = 18987
+VOD_CACHE = DATA_DIR / "vod-origin"
+
+
+def _start_vod_origin():
+    _panel, token = load_config()
+    key = hashlib.sha256(token.encode("utf-8")).digest()
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def do_GET(self):
+            match = re.fullmatch(r"/vod/(\d+)/(\d+)/(health|segment_\d+_\d+_\d+\.ts)", self.path)
+            stamp = self.headers.get("X-Selo-Time", "")
+            signature = self.headers.get("X-Selo-Signature", "")
+            try:
+                valid_time = abs(int(time.time()) - int(stamp)) <= 60
+            except ValueError:
+                valid_time = False
+            expected = hmac.new(key, (stamp + "\n" + self.path).encode(), hashlib.sha256).hexdigest()
+            if not match or not valid_time or not hmac.compare_digest(signature, expected):
+                self.send_error(403)
+                return
+            channel_id, revision, name = match.groups()
+            directory = VOD_CACHE / (channel_id + "_" + revision)
+            if not (directory / ".complete").is_file():
+                self.send_error(404)
+                return
+            if name == "health":
+                self.send_response(200)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if not name.startswith("segment_" + revision + "_"):
+                self.send_error(404)
+                return
+            try:
+                with (directory / name).open("rb") as source:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "video/mp2t")
+                    self.send_header("Content-Length", str(os.fstat(source.fileno()).st_size))
+                    self.end_headers()
+                    shutil.copyfileobj(source, self.wfile, 188 * 1024)
+            except (OSError, BrokenPipeError):
+                return
+
+    class DualStackServer(ThreadingHTTPServer):
+        address_family = socket.AF_INET6
+
+        def server_bind(self):
+            self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+            super().server_bind()
+
+    try:
+        server = DualStackServer(("::", VOD_ORIGIN_PORT), Handler)
+    except OSError:
+        server = ThreadingHTTPServer(("0.0.0.0", VOD_ORIGIN_PORT), Handler)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, name="selo-vod-origin", daemon=True).start()
+    return server
+
+
+def _sync_vod_archive(channel_id, revision, expected_count):
+    panel, token = load_config()
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None
+
+    opener = urllib.request.build_opener(NoRedirect())
+    VOD_CACHE.mkdir(parents=True, exist_ok=True)
+    target = VOD_CACHE / f"{channel_id}_{revision}"
+    stage = VOD_CACHE / f".{channel_id}_{revision}.part"
+    if stage.exists():
+        shutil.rmtree(stage)
+    stage.mkdir()
+    try:
+        count = 0
+        for offset in range(0, expected_count, 4):
+            request = Request(
+                f"{panel}/vod-channels/api/agent/origins/{channel_id}/{revision}/archive?offset={offset}",
+                headers={"Authorization": "Bearer " + token, "User-Agent": "SeloVideoManager-BalanceAgent/1"},
+            )
+            with opener.open(request, timeout=120) as response, tarfile.open(fileobj=response, mode="r|") as archive:
+                for member in archive:
+                    if (not member.isfile() or not re.fullmatch(r"segment_\d+_\d+_\d+\.ts", member.name)
+                            or not member.name.startswith(f"segment_{revision}_")
+                            or member.size <= 0 or member.size > 512 * 1024 * 1024):
+                        raise ValueError("VOD arşivinde geçersiz segment.")
+                    source = archive.extractfile(member)
+                    if source is None:
+                        raise ValueError("VOD segmenti okunamadı.")
+                    with source, (stage / member.name).open("xb") as destination:
+                        shutil.copyfileobj(source, destination, 188 * 1024)
+                    count += 1
+        if count != expected_count or not count:
+            raise ValueError("VOD segment sayısı uyuşmuyor.")
+        (stage / ".complete").write_text(str(count), encoding="ascii")
+        if target.exists():
+            shutil.rmtree(target)
+        stage.rename(target)
+    finally:
+        if stage.exists():
+            shutil.rmtree(stage, ignore_errors=True)
+
+
+def _vod_origin_loop():
+    server = None
+    while True:
+        try:
+            result = api_request("/vod-channels/api/agent/origins", timeout=20)
+            channels = result.get("channels", [])
+            if channels and server is None:
+                server = _start_vod_origin()
+            if not channels and server is not None:
+                server.shutdown()
+                server.server_close()
+                server = None
+            wanted = set()
+            for item in channels:
+                channel_id, revision = int(item["id"]), int(item["revision"])
+                wanted.add(f"{channel_id}_{revision}")
+                if not item.get("ready"):
+                    continue
+                target = VOD_CACHE / f"{channel_id}_{revision}"
+                try:
+                    if not (target / ".complete").is_file():
+                        _sync_vod_archive(channel_id, revision, int(item["count"]))
+                    api_request(f"/vod-channels/api/agent/origins/{channel_id}/{revision}/ready",
+                                payload={}, timeout=15)
+                except Exception as error:
+                    print(f"VOD origin {channel_id}: {error}", file=sys.stderr, flush=True)
+                    try:
+                        api_request(f"/vod-channels/api/agent/origins/{channel_id}/{revision}/ready",
+                                    payload={"error": "VOD segment aktarımı başarısız. Balance ajan günlüğünü kontrol edin."},
+                                    timeout=15)
+                    except Exception:
+                        pass
+            if VOD_CACHE.is_dir():
+                for path in VOD_CACHE.iterdir():
+                    if re.fullmatch(r"\d+_\d+", path.name) and path.name not in wanted and path.is_dir():
+                        shutil.rmtree(path, ignore_errors=True)
+        except Exception as error:
+            print(f"VOD origin sync: {error}", file=sys.stderr, flush=True)
+        time.sleep(30)
+
+
 def run():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     threading.Thread(target=heartbeat_loop, name="selo-balance-heartbeat", daemon=True).start()
+    threading.Thread(target=_vod_origin_loop, name="selo-vod-sync", daemon=True).start()
     next_queue = "download"
     next_update_check = time.monotonic() + 30 + int.from_bytes(hashlib.sha256(socket.gethostname().encode()).digest()[:2], "big") % 61
     while True:
