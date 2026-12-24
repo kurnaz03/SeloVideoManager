@@ -1080,6 +1080,29 @@ def agent_enroll():
     return jsonify(ok=True, agent_token=agent_token)
 
 
+@bp.get("/api/balance/agent/software")
+@csrf.exempt
+def agent_software():
+    if not _agent_from_request():
+        return jsonify(error="Ajan anahtarı geçersiz veya devre dışı."), 401
+    from .balance_agent import AGENT_SOFTWARE_VERSION
+    try:
+        installed = int(request.args.get("version", "0"))
+    except (TypeError, ValueError):
+        return jsonify(error="Ajan sürümü geçersiz."), 400
+    if installed < 0:
+        return jsonify(error="Ajan sürümü geçersiz."), 400
+    if installed >= AGENT_SOFTWARE_VERSION:
+        response = jsonify(update=False, version=AGENT_SOFTWARE_VERSION)
+    else:
+        source = Path(__file__).with_name("balance_agent.py").read_bytes()
+        response = jsonify(update=True, version=AGENT_SOFTWARE_VERSION,
+                           sha256=hashlib.sha256(source).hexdigest(),
+                           source=base64.b64encode(source).decode("ascii"))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @bp.post("/api/balance/agent/heartbeat")
 @csrf.exempt
 def agent_heartbeat():
