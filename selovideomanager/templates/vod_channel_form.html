@@ -33,6 +33,15 @@
     </select>
     <small>Bu kategori Bouquet içinden kullanıcılara açılır.</small>
   </label>
+  <label class="channel-category">Yayın sunucusu
+    <select name="stream_server_id">
+      <option value="main" {% if not channel or not channel.stream_server_id %}selected{% endif %}>Ana sunucu</option>
+      {% for server in stream_servers %}
+      <option value="{{ server.id }}" {% if channel and channel.stream_server_id == server.id %}selected{% endif %}>{{ server.name }}</option>
+      {% endfor %}
+    </select>
+    <small>İzleyici adresi panel hostname’i üzerinden kalır. Balance sunucusu için panelden TCP 18987 erişimi gerekir.</small>
+  </label>
   <p>H.264 veya H.265 video ve AAC ses kullanın. Liste boyunca video ve ses biçimleri aynı olmalıdır.</p>
   <div class="vod-builder" id="vod-video-builder">
     <section class="vod-panel">
