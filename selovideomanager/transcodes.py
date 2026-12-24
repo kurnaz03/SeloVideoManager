@@ -795,7 +795,7 @@ def _title_overlay_filter(profile, output):
     background_enabled = bool(profile.get("overlay_title_background_enabled", 1))
     background_opacity = max(0, min(100, int(profile.get("overlay_title_background_opacity", 65)))) / 100
     box = (f"box=1:boxcolor={background_color}@{background_opacity:.2f}:boxborderw=12" if background_enabled else "box=0")
-    return f"drawtext=textfile='{path}':fontcolor={font_color}:fontsize={font_size}:x={x}:y={y}:{box}"
+    return f"drawtext=textfile='{path}':expansion=none:fontcolor={font_color}:fontsize={font_size}:x={x}:y={y}:{box}"
 
 
 def _ffmpeg_command(source, output, profile):
@@ -1335,6 +1335,7 @@ def create_draft():
     if title_position not in OVERLAY_POSITIONS:
         return jsonify(ok=False, error="Yazı konumu geçersiz."), 400
     title_enabled = request.form.get("overlay_title_enabled") == "yes"
+    custom_title = " ".join(request.form.get("overlay_title_text", "").split())[:240]
     try:
         profile = _snapshot_for_preset(db, preset)
     except ValueError as error:
@@ -1430,7 +1431,7 @@ def create_draft():
         if track["kind"] == "subtitle" and track["index"] in selected["subtitle"]
     ]
     profile["overlay_title_enabled"] = title_enabled
-    profile["overlay_title_text"] = display_title if title_enabled else ""
+    profile["overlay_title_text"] = (custom_title or display_title) if title_enabled else ""
     profile["overlay_title_position"] = title_position
     requested_server = request.form.get("server_choice", "").strip()
     if not requested_server or requested_server == "auto":
@@ -1468,7 +1469,7 @@ def create_draft():
         "subtitle_tracks": profile["_selected_subtitle_labels"],
         "preview_url": url_for("transcodes.media_preview", movie_id=media["id"]),
         "overlay_title_enabled": title_enabled, "overlay_position": title_position,
-        "overlay_title_text": display_title if title_enabled else "",
+        "overlay_title_text": profile["overlay_title_text"],
         "logo_url": url_for("transcodes.profile_logo", profile_id=profile["profile_id"]) if profile.get("profile_id") and profile.get("logo_path") else "",
         "logo_position": profile.get("logo_position", "top_left"),
         "logo_width": profile.get("logo_width", 18), "logo_opacity": profile.get("logo_opacity", 85),
