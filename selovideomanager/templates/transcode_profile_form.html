@@ -57,7 +57,7 @@
   </label>
   <label class="check-row wide"><input type="checkbox" name="deinterlace" value="yes" {% if cfg.get('deinterlace') %}checked{% endif %}> Geçmeli görüntüyü deinterlace et (Yadif)</label>
 
-  <div class="profile-help wide"><strong>Kanal logosu</strong> — Logo video üzerine kodlanır. PNG saydam arka planı destekler. Konum, boyut ve saydamlık profille birlikte saklanır.</div>
+  <div class="profile-help wide"><strong>Kanal logosu</strong> — Logo video üzerine kodlanır. PNG saydam arka planı destekler. Boyutlar piksel olarak uygulanır. Yükseklik 0 ise logo oranı korunur. İki boyut girilirse logo bu ölçülere ölçeklenir.</div>
   {% if profile and profile.logo_path %}<div class="wide"><img class="logo-preview" src="{{ url_for('transcodes.profile_logo', profile_id=profile.id) }}" alt="Profil kanal logosu"><label class="check-row"><input type="checkbox" name="remove_logo" value="yes"> Kayıtlı logoyu kaldır</label></div>{% endif %}
   <label class="wide">Logo dosyası (PNG, JPG, WebP · en fazla 5 MiB)
     <input name="logo" type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp">
@@ -66,7 +66,8 @@
     <label>Logo konumu
       <select name="logo_position">{% for value,label in [('top_left','Sol üst'),('top_right','Sağ üst'),('bottom_left','Sol alt'),('bottom_right','Sağ alt'),('center','Orta')] %}<option value="{{ value }}" {% if cfg.get('logo_position','top_left')==value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
     </label>
-    <label>Video genişliğine göre logo (%) <input name="logo_width" type="number" min="5" max="50" value="{{ cfg.get('logo_width',18) }}" required></label>
+    <label>Logo genişliği (px) <input name="logo_width_px" type="number" min="1" max="{{ cfg.get('width',1920) }}" value="{{ cfg.get('logo_width_px') or ((cfg.get('width',1920) * cfg.get('logo_width',18) / 100)|round|int if profile else 320) }}" required></label>
+    <label>Logo yüksekliği (px) <input name="logo_height_px" type="number" min="0" max="{{ cfg.get('height',1080) }}" value="{{ cfg.get('logo_height_px',0) if profile else 210 }}" required></label>
     <label>Logo saydamlığı (%) <input name="logo_opacity" type="number" min="10" max="100" value="{{ cfg.get('logo_opacity',85) }}" required></label>
     <label>Kenar boşluğu (px) <input name="logo_margin" type="number" min="0" max="300" value="{{ cfg.get('logo_margin',24) }}" required></label>
   </div>
