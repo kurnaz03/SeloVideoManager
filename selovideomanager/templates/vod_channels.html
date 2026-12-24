@@ -32,6 +32,11 @@
           <span class="vod-state is-off"><i></i> Durduruldu</span>
         {% endif %}
       </div>
+      <div class="vod-playback" data-playback-channel="{{ channel.id }}" {% if not channel.playback %}hidden{% endif %}>
+        <div><small>Şu an oynuyor</small><strong data-current>{{ channel.playback.current if channel.playback else '' }}</strong></div>
+        <div><small>Sıradaki</small><strong data-next>{{ channel.playback.next if channel.playback else '' }}</strong></div>
+        <div class="vod-playback-progress"><progress data-progress max="100" value="0"></progress><small data-time></small></div>
+      </div>
       <div class="vod-channel-url">
         <label for="stream-{{ channel.id }}">HLS yayın adresi</label>
         <div><input id="stream-{{ channel.id }}" readonly value="{{ channel.stream_url }}"><button class="button button-secondary" type="button" onclick="navigator.clipboard.writeText(document.getElementById('stream-{{ channel.id }}').value)">Kopyala</button></div>
@@ -55,4 +60,34 @@
 <style>
 .vod-channel-list{display:grid;gap:14px}.vod-channel-card{display:grid;grid-template-columns:minmax(220px,1fr) auto;gap:14px 22px;align-items:center;padding:18px;border:1px solid var(--border,#d9e1ea);border-radius:16px;background:var(--surface,#fff)}.vod-channel-main{display:flex;gap:13px;align-items:center}.vod-channel-icon{width:44px;height:44px;display:grid;place-items:center;border-radius:13px;background:#e8f7f0;color:#15804a;font-size:19px}.vod-channel-main h3{margin:0 0 4px}.vod-channel-main p,.vod-channel-state small{margin:0;color:var(--muted,#667085);font-size:.88rem}.vod-state{display:inline-flex;align-items:center;gap:8px;font-size:.88rem;font-weight:700;white-space:nowrap}.vod-state i{width:9px;height:9px;border-radius:50%;background:#98a2b3}.vod-state.is-live i{background:#12b76a;box-shadow:0 0 0 4px #12b76a22}.vod-state.is-error i{background:#f04438}.vod-state.is-starting i{background:#f79009}.vod-channel-url label{display:block;color:var(--muted,#667085);font-size:.78rem;margin-bottom:5px}.vod-channel-url>div{display:flex;gap:7px}.vod-channel-url input{width:min(650px,55vw);min-width:220px}.vod-channel-actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}.vod-channel-actions form{margin:0}.empty-state{text-align:center;padding:40px 18px}.empty-state p{color:var(--muted,#667085)}@media(max-width:760px){.vod-channel-card{grid-template-columns:1fr}.vod-channel-actions{justify-content:flex-start}.vod-channel-url input{width:100%;min-width:0}.vod-channel-url>div{flex-wrap:wrap}}
 </style>
+<style>
+.vod-playback{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:8px 18px;padding:12px;border:1px solid var(--border,#d9e1ea);border-radius:10px}
+.vod-playback[hidden]{display:none!important}.vod-playback small,.vod-playback strong{display:block}.vod-playback small{color:var(--muted,#667085)}.vod-playback-progress{grid-column:1/-1;display:flex;align-items:center;gap:10px}.vod-playback progress{width:100%;height:8px;accent-color:#12b76a}.vod-playback-progress small{white-space:nowrap}
+</style>
+<script>
+(() => {
+  const format = seconds => {
+    const n = Math.max(0, Math.floor(Number(seconds) || 0));
+    return Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0");
+  };
+  async function refreshPlayback() {
+    try {
+      const response = await fetch("{{ url_for('vod_channels.playback_status') }}", {cache:"no-store"});
+      if (!response.ok) return;
+      const data = await response.json();
+      document.querySelectorAll("[data-playback-channel]").forEach(box => {
+        const info = data.channels[box.dataset.playbackChannel];
+        box.hidden = !info;
+        if (!info) return;
+        box.querySelector("[data-current]").textContent = info.current;
+        box.querySelector("[data-next]").textContent = info.next;
+        box.querySelector("[data-progress]").value = info.duration ? Math.min(100, info.elapsed / info.duration * 100) : 0;
+        box.querySelector("[data-time]").textContent = format(info.elapsed) + " / " + format(info.duration);
+      });
+    } catch (_) {}
+  }
+  refreshPlayback();
+  window.setInterval(refreshPlayback, 10000);
+})();
+</script>
 {% endblock %}
