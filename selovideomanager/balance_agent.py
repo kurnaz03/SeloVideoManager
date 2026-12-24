@@ -24,7 +24,7 @@ from urllib.error import HTTPError, URLError
 import urllib.request
 from urllib.request import Request, urlopen
 
-AGENT_SOFTWARE_VERSION = 12
+AGENT_SOFTWARE_VERSION = 13
 
 CONFIG_PATH = Path(os.environ.get("SELO_AGENT_CONFIG", "/etc/selovideomanager-agent.env"))
 DATA_DIR = Path(os.environ.get("SELO_AGENT_DATA", "/var/lib/selovideomanager-agent"))
@@ -868,11 +868,19 @@ def _title_overlay_filter(profile, output):
         "bottom_right": ("w-text_w-24", "h-text_h-24"),
     }
     x, y = positions.get(profile.get("overlay_title_position"), positions["bottom_right"])
-    font_size = max(20, min(72, int(profile.get("overlay_title_font_size", 36))))
-    return (
-        f"drawtext=textfile='{path}':fontcolor=white:fontsize={font_size}:"
-        f"x={x}:y={y}:box=1:boxcolor=black@0.65:boxborderw=12"
-    )
+    font_size = max(16, min(96, int(profile.get("overlay_title_font_size", 36))))
+    def safe_color(value, fallback):
+        value = str(value or fallback).lower()
+        if len(value) == 7 and value.startswith("#") and all(char in "0123456789abcdef" for char in value[1:]):
+            return value
+        return fallback
+    font_color = safe_color(profile.get("overlay_title_color"), "#ffffff")
+    background_color = safe_color(profile.get("overlay_title_background_color"), "#000000")
+    opacity = max(0, min(100, int(profile.get("overlay_title_background_opacity", 65)))) / 100
+    box = (f"box=1:boxcolor={background_color}@{opacity:.2f}:boxborderw=12"
+           if profile.get("overlay_title_background_enabled", 1) else "box=0")
+    return (f"drawtext=textfile='{path}':expansion=none:fontcolor={font_color}:"
+            f"fontsize={font_size}:x={x}:y={y}:{box}")
 
 
 def _selected_stream_maps(profile, key, fallback):
