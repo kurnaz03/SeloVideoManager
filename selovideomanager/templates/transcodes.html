@@ -146,14 +146,14 @@
         <option value="" selected>Sunucu seçin</option>
         <option value="main" data-main="yes" data-gpu-vendor="cpu" data-agent-version="999">Ana sunucu</option>
         {% for server in server_options %}
-        <option value="{{ server.id }}" data-balance="yes" data-gpu-vendor="{{ server.gpu_vendor or 'cpu' }}" data-agent-version="{{ server.last_version|int }}">
-          {{ server.name }} · {{ server.gpu_name if server.gpu_status == 'ready' and server.gpu_name else 'CPU' }} · {{ server.work_count or 0 }} iş
+        <option value="{{ server.id }}" data-balance="yes" data-gpu-vendor="{{ server.gpu_vendor if server.gpu_status == 'ready' and server.gpu_vendor else 'cpu' }}" data-agent-version="{{ server.last_version|int }}" data-online="{{ 'yes' if server.online else 'no' }}">
+          {{ server.name }} · {{ server.gpu_name if server.gpu_status == 'ready' and server.gpu_name else 'CPU' }} · {{ server.work_count or 0 }} iş · {% if server.online %}Ajan {{ server.last_version or '?' }}{% else %}Çevrimdışı{% endif %}
         </option>
         {% endfor %}
       </select>
       <div class="transcode-hint" id="server-hint">Devam etmeden önce dönüştürme sunucusunu elle seç.</div>
       {% if outdated_server_options %}
-      <div class="transcode-hint">Denge sunucusu seçicide görünmüyorsa ajanı v9’a güncelle: {{ outdated_server_options|map(attribute='name')|join(', ') }}.</div>
+      <div class="transcode-hint">Eski ajanlar için Sunucular sayfasından güncellemeyi kontrol et: {{ outdated_server_options|map(attribute='name')|join(', ') }}.</div>
       {% endif %}
       <label><input type="checkbox" name="replace_original" value="yes"> Orijinal dosyayı dönüştürülmüş video ile değiştir</label>
       <div class="transcode-hint">Seçilirse başarılı işlemden sonra orijinal dosya aynı yolda kalıcı olarak değiştirilir. MP4 ve MKV desteklenir. Seçilmezse mevcut çıktı düzeni korunur.</div>
@@ -664,27 +664,28 @@
   function syncServerOptions() {
     const profileOption = profileSelect.selectedOptions[0];
     const acceleration = profileOption?.dataset.acceleration || "auto";
-    const minAgentVersion = Number(profileOption?.dataset.minAgentVersion || 2);
+    const minAgentVersion = Number(profileOption?.dataset.minAgentVersion || 9);
     const gpuRequired = ["nvidia", "intel", "amd"].includes(acceleration);
-    const compatibleBalanceOptions = [...serverSelect.options].filter((option) => {
-      if (!option.dataset.balance) return false;
-      const versionOk = Number(option.dataset.agentVersion || 0) >= minAgentVersion;
-      const gpuVendor = option.dataset.gpuVendor || "cpu";
-      return versionOk && (!gpuRequired || gpuVendor === acceleration);
-    });
+    let available = 0;
     for (const option of serverSelect.options) {
-      if (option.dataset.main) option.hidden = gpuRequired;
-      else if (option.dataset.balance) option.hidden = !compatibleBalanceOptions.includes(option);
+      if (option.dataset.main) {
+        option.hidden = gpuRequired;
+        option.disabled = gpuRequired;
+      } else if (option.dataset.balance) {
+        const online = option.dataset.online === "yes";
+        const versionOk = Number(option.dataset.agentVersion || 0) >= minAgentVersion;
+        const gpuOk = !gpuRequired || option.dataset.gpuVendor === acceleration;
+        option.hidden = false;
+        option.disabled = !online || !versionOk || !gpuOk;
+        if (!option.disabled) available++;
+      }
     }
     const selected = serverSelect.selectedOptions[0];
-    if (selected && selected.hidden) serverSelect.value = "";
-    if (gpuRequired && compatibleBalanceOptions.length === 0) {
-      serverHint.textContent = acceleration.toUpperCase() + " profili için çevrimiçi ve uyumlu bir GPU sunucusu bulunamadı.";
-    } else if (gpuRequired) {
-      serverHint.textContent = "GPU profiline uygun çevrimiçi denge sunucusunu listeden elle seç.";
-    } else {
-      serverHint.textContent = "İşlemin yapılacağı ana veya çevrimiçi denge sunucusunu listeden elle seç.";
-    }
+    if (selected && (selected.hidden || selected.disabled)) serverSelect.value = "";
+    serverHint.textContent = available
+      ? "Denge sunucusunu listeden seç. Kullanılamayan sunucular çevrimdışı, eski ajanlı veya GPU uyumsuz olarak devre dışıdır."
+      : "Denge sunucularını listede görebilirsin. Bağlantıyı, ajan sürümünü (en az " +
+        minAgentVersion + ") ve profilin GPU gereksinimini kontrol et.";
     refreshBuilderState();
   }
   function refreshQueueState() {
