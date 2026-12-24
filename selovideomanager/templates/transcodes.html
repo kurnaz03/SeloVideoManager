@@ -90,6 +90,15 @@
 .job-metric strong { display:block; font-size:.84rem; overflow-wrap:anywhere; }
 .job-metric .size-saving { color:#087e54; }
 .job-metric .size-growth { color:#b42318; }
+
+.queue-reorder { display:flex; align-items:center; gap:.45rem; color:var(--muted,#667085); font-size:.78rem; }
+.queue-reorder[hidden] { display:none!important; }
+.queue-grip { cursor:grab; user-select:none; padding:.2rem .4rem; border:1px solid var(--border,#d9e1ea); border-radius:4px; font-size:1.05rem; line-height:1; }
+.queue-grip:active { cursor:grabbing; }
+.queue-reorder button { padding:.15rem .45rem!important; min-height:26px; }
+.job-card.queue-dragging { opacity:.55; }
+.job-card.queue-drop-before { box-shadow:0 -3px 0 #2563a6; }
+.job-card.queue-drop-after { box-shadow:0 3px 0 #2563a6; }
 </style>
 
 <div class="transcode-layout">
@@ -197,7 +206,13 @@
       <div class="transcode-row-top"><div><h3 id="job-section-title" style="margin:0">İşlem kuyruğu</h3><small class="muted">Canlı ilerleme ve iş kontrolleri</small></div><button class="button button-secondary" id="clear-job-history" type="button">Temizle</button></div>
       <div id="job-list" class="transcode-list" data-status-url="{{ url_for('transcodes.jobs_status') }}" style="margin-top:.75rem">
         {% for job in jobs %}
-        <article class="transcode-row job-card" data-job-id="{{ job.id }}" data-status="{{ job.status }}">
+        <article class="transcode-row job-card" data-job-id="{{ job.id }}" data-status="{{ job.status }}" data-reorder-url="{{ url_for('transcodes.reorder_job', job_id=job.id) }}">
+          <div class="queue-reorder" {% if job.status != 'queued' %}hidden{% endif %}>
+            <span class="queue-grip" draggable="true" aria-hidden="true" title="Sürükleyerek sırayı değiştir">⠿</span>
+            <span>Kuyruk sırası</span>
+            <button type="button" class="button button-secondary" data-queue-move="up" aria-label="Yukarı taşı">↑</button>
+            <button type="button" class="button button-secondary" data-queue-move="down" aria-label="Aşağı taşı">↓</button>
+          </div>
           <div class="transcode-row-top"><div><div class="transcode-row-title">{{ job.media_title or 'Kütüphane videosu' }}</div><div class="transcode-row-meta">{{ job.profile_label }} · {{ job.worker_name or 'Ana sunucu' }}</div></div><span class="transcode-status job-status" data-status="{{ job.status }}">{{ {'queued':'Kuyrukta','processing':'Dönüştürülüyor','completed':'Tamamlandı','failed':'Hata','cancelled':'Durduruldu'}.get(job.status, job.status) }}</span></div>
           <div class="transcode-progress"><progress class="job-progress" max="100" value="{{ 100 if job.status == 'completed' else (job.progress or 0) }}"></progress><small>İşleyici</small><small class="job-progress-label">%{{ '%.1f'|format(100 if job.status == 'completed' else (job.progress or 0)) }}</small></div>
           <div class="job-telemetry" aria-label="Dönüştürme bilgileri">
@@ -220,6 +235,7 @@
         </article>
         {% endfor %}
       </div>
+      <p class="muted" id="queue-order-message" role="status" aria-live="polite"></p>
       <div class="queue-empty" id="job-empty" {% if jobs %}hidden{% endif %}>Henüz son iş yok.</div>
     </section>
   </section>
@@ -244,6 +260,87 @@
   if (!list) return;
   const labels = {draft:'Onay bekliyor',queued:'Kuyrukta',processing:'Dönüştürülüyor',completed:'Tamamlandı',failed:'Hata',cancelled:'Durduruldu'};
   const statusUrl = list.dataset.statusUrl;
+  const orderMessage = document.getElementById('queue-order-message');
+  let dragging = null, savingOrder = false;
+  const queuedCards = () => Array.from(list.querySelectorAll('.job-card[data-status="queued"]'));
+  const updateOrderControls = () => {
+    const cards = queuedCards();
+    cards.forEach((card, index) => {
+      card.querySelector('[data-queue-move="up"]').disabled = savingOrder || index === 0;
+      card.querySelector('[data-queue-move="down"]').disabled = savingOrder || index === cards.length - 1;
+    });
+  };
+  const syncOrder = jobs => {
+    if (dragging || savingOrder) return;
+    let cursor = list.firstElementChild;
+    for (const job of jobs) {
+      const card = list.querySelector('[data-job-id="' + job.id + '"]');
+      if (!card) continue;
+      if (card !== cursor) list.insertBefore(card, cursor);
+      cursor = card.nextElementSibling;
+    }
+    updateOrderControls();
+  };
+  const moveJob = async (card, target, position) => {
+    if (savingOrder || !card || !target || card === target || card.dataset.status !== 'queued' || target.dataset.status !== 'queued') return;
+    savingOrder = true;
+    updateOrderControls();
+    try {
+      const body = new FormData();
+      body.append('csrf_token', token);
+      body.append('target_id', target.dataset.jobId);
+      body.append('position', position);
+      const response = await fetch(card.dataset.reorderUrl, {method:'POST', headers:{'X-Requested-With':'XMLHttpRequest'}, body});
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.error || 'Kuyruk sırası kaydedilemedi.');
+      orderMessage.textContent = 'Kuyruk sırası kaydedildi.';
+    } catch (error) {
+      orderMessage.textContent = error.message;
+    } finally {
+      savingOrder = false;
+      await pollJobs();
+      updateOrderControls();
+    }
+  };
+  const clearDragStyles = () => list.querySelectorAll('.queue-dragging,.queue-drop-before,.queue-drop-after')
+    .forEach(card => card.classList.remove('queue-dragging','queue-drop-before','queue-drop-after'));
+  list.addEventListener('dragstart', event => {
+    const card = event.target.closest('.queue-grip')?.closest('.job-card');
+    if (!card || card.dataset.status !== 'queued' || savingOrder) { event.preventDefault(); return; }
+    dragging = card;
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', card.dataset.jobId);
+    card.classList.add('queue-dragging');
+  });
+  list.addEventListener('dragover', event => {
+    const card = event.target.closest('.job-card[data-status="queued"]');
+    if (!dragging || !card || card === dragging) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    list.querySelectorAll('.queue-drop-before,.queue-drop-after').forEach(el => el.classList.remove('queue-drop-before','queue-drop-after'));
+    const rect = card.getBoundingClientRect();
+    card.classList.add(event.clientY < rect.top + rect.height / 2 ? 'queue-drop-before' : 'queue-drop-after');
+  });
+  list.addEventListener('drop', event => {
+    const card = event.target.closest('.job-card[data-status="queued"]');
+    if (!dragging || !card || card === dragging) return;
+    event.preventDefault();
+    const source = dragging;
+    const rect = card.getBoundingClientRect();
+    const position = event.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+    dragging = null;
+    clearDragStyles();
+    void moveJob(source, card, position);
+  });
+  list.addEventListener('dragend', () => { dragging = null; clearDragStyles(); });
+  list.addEventListener('click', event => {
+    const button = event.target.closest('[data-queue-move]');
+    if (!button) return;
+    const card = button.closest('.job-card'), cards = queuedCards();
+    const direction = button.dataset.queueMove;
+    const target = cards[cards.indexOf(card) + (direction === 'up' ? -1 : 1)];
+    if (target) void moveJob(card, target, direction === 'up' ? 'before' : 'after');
+  });
   const formatSize = bytes => {
     if (bytes == null || !Number.isFinite(Number(bytes)) || Number(bytes) < 0) return '—';
     const value = Number(bytes);
@@ -284,6 +381,7 @@
   const updateCard = (card, job) => {
     updateMetrics(card, job);
     card.dataset.status = job.status;
+    card.querySelector('.queue-reorder').hidden = job.status !== 'queued';
     const badge = card.querySelector('.job-status');
     badge.dataset.status = job.status;
     badge.textContent = labels[job.status] || job.status;
@@ -310,6 +408,7 @@
         if (card) { updateCard(card, job); seen.add(String(job.id)); }
       }
       list.querySelectorAll('.job-card').forEach(card => { if (!seen.has(card.dataset.jobId)) card.remove(); });
+      syncOrder(data.jobs || []);
       document.getElementById('job-empty').hidden = !!list.querySelector('.job-card');
     } catch (_) {}
   };
