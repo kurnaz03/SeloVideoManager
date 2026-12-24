@@ -24,7 +24,7 @@ from urllib.error import HTTPError, URLError
 import urllib.request
 from urllib.request import Request, urlopen
 
-AGENT_SOFTWARE_VERSION = 13
+AGENT_SOFTWARE_VERSION = 14
 
 CONFIG_PATH = Path(os.environ.get("SELO_AGENT_CONFIG", "/etc/selovideomanager-agent.env"))
 DATA_DIR = Path(os.environ.get("SELO_AGENT_DATA", "/var/lib/selovideomanager-agent"))
@@ -941,12 +941,17 @@ def _transcode_command(source, output, profile):
              "bottom_right": "W-w-" + str(margin), "center": "(W-w)/2"}.get(position, str(margin))
         y = {"top_left": str(margin), "top_right": str(margin), "bottom_left": "H-h-" + str(margin),
              "bottom_right": "H-h-" + str(margin), "center": "(H-h)/2"}.get(position, str(margin))
-        ratio = max(5, min(50, int(profile.get("logo_width", 18)))) / 100
+        if profile.get("logo_width_px"):
+            logo_width = str(max(1, min(3840, int(profile["logo_width_px"]))))
+            logo_height = str(max(0, min(2160, int(profile.get("logo_height_px") or 0))) or -1)
+        else:
+            ratio = max(5, min(50, int(profile.get("logo_width", 18)))) / 100
+            logo_width, logo_height = f"main_w*{ratio:.2f}", "-1"
         opacity = max(10, min(100, int(profile.get("logo_opacity", 85)))) / 100
         graph = (
             f"[0:V]{','.join(filters)}[base];"
             f"[1:v]format=rgba,colorchannelmixer=aa={opacity:.2f}[logo0];"
-            f"[logo0][base]scale2ref=w=main_w*{ratio:.2f}:h=-1[logo][base2];"
+            f"[logo0][base]scale2ref=w={logo_width}:h={logo_height}[logo][base2];"
             f"[base2][logo]overlay=x={x}:y={y}:eof_action=repeat:repeatlast=1:shortest=0"
         )
         if title_filter:
