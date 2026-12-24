@@ -17,7 +17,7 @@ from secrets import token_urlsafe
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, send_from_directory, url_for
 from flask_login import login_required
 
-from flask import Response
+from flask import Response, jsonify
 from . import vod_hls
 from . import get_db
 from .movies import _media_root
@@ -525,6 +525,52 @@ def delete_category(category_id):
     return redirect(url_for("vod_channels.categories"))
 
 
+def _playback_info(db, channel_id, output, revision):
+    schedule = vod_hls.load_schedule(output, revision)
+    if not schedule:
+        return None
+    try:
+        position = vod_hls.playback_position(schedule)
+        root = _media_root().resolve()
+        videos, seen = [], set()
+        for row in _channel_videos(db, channel_id):
+            source = (root / row["relative_path"]).resolve()
+            if source not in seen:
+                seen.add(source)
+                videos.append(row)
+        index = position["position"]
+        count = sum(1 for segment in schedule["segments"] if segment.get("boundary"))
+        if not videos or count != len(videos) or index >= len(videos):
+            return None
+        return {
+            "current": videos[index]["title"],
+            "next": videos[(index + 1) % len(videos)]["title"],
+            "elapsed": round(position["elapsed"]),
+            "duration": round(position["duration"]),
+        }
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
+@bp.get("/api/playback")
+@login_required
+def playback_status():
+    db = get_db()
+    channels = db.execute(
+        "SELECT id, stream_revision FROM vod_live_channel WHERE is_enabled=1"
+    ).fetchall()
+    result = {}
+    for channel in channels:
+        try:
+            _root, output = _channel_output_dir(channel["id"])
+            result[channel["id"]] = _playback_info(db, channel["id"], output, channel["stream_revision"])
+        except (OSError, ValueError):
+            result[channel["id"]] = None
+    response = jsonify(channels=result)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @bp.get("")
 @login_required
 def index():
@@ -548,8 +594,10 @@ def index():
             _root, output_dir = _channel_output_dir(item["id"])
             item["is_running"] = bool(item["is_enabled"] and
                 vod_hls.available_schedule(output_dir, item["stream_revision"]))
+            item["playback"] = _playback_info(db, item["id"], output_dir, item["stream_revision"]) if item["is_running"] else None
         except (OSError, ValueError):
             item["is_running"] = False
+            item["playback"] = None
         items.append(item)
     return render_template("vod_channels.html", channels=items, profiles=_profile_map(db))
 
