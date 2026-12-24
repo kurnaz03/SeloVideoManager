@@ -1,110 +1,138 @@
 {% extends "base.html" %}
 {% block title %}Bouquetler · SeloVideoManager{% endblock %}
 {% block content %}
-<header class="page-intro">
-  <div>
-    <h1>Bouquetler</h1>
-    <p>Film, dizi ve VOD Channels kategorilerini gruplandır; kullanıcılara ve paketlere bouquet üzerinden aç.</p>
-  </div>
+{% macro icon(kind) -%}
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{% if kind == 'list' %}<path d="M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1"/>
+{% elif kind == 'edit' %}<path d="m4 20 4-1 12-12-3-3L5 16zM15 6l3 3"/>
+{% elif kind == 'delete' %}<path d="m6 6 12 12M18 6 6 18"/>
+{% endif %}</svg>
+{%- endmacro %}
+{% macro choices(current=none) -%}
+<div class="bq-choices">
+  {% for label, field, categories, key in [('Film kategorileri','movie_category_ids',movie_categories,'movie_ids'),('Dizi kategorileri','series_category_ids',series_categories,'series_ids'),('VOD Channels kategorileri','live_category_ids',live_categories,'live_ids')] %}
+  <fieldset><legend>{{ label }}</legend>
+    {% for category in categories %}
+    <label><input type="checkbox" name="{{ field }}" value="{{ category.id }}" {% if current and category.id in selected[current.id][key] %}checked{% endif %}> {{ category.name }}</label>
+    {% else %}<p class="muted">Kategori yok.</p>{% endfor %}
+  </fieldset>
+  {% endfor %}
+</div>
+{%- endmacro %}
+<header class="page-intro bq-heading">
+  <div><h1>Bouquetler</h1><p>Film, dizi ve VOD Channels gruplarını yönet.</p></div>
+  <button type="button" class="bq-add" data-open="bq-create">+ Bouquet ekle</button>
 </header>
-
-<section class="card settings-card">
-  <div class="section-heading">
-    <div><h2>Yeni bouquet</h2><p class="muted">Bir bouquet'e film, dizi ve VOD Channels kategorileri ekleyebilirsin.</p></div>
+<section class="card bq-card">
+  <div class="bq-toolbar">
+    <label>Göster <select id="bq-size"><option>10</option><option>25</option><option selected>50</option><option>100</option></select> kayıt</label>
+    <label>Arama <input id="bq-search" type="search" placeholder="Bouquet ara…"></label>
   </div>
+  <div class="bq-scroll"><table class="bq-table">
+    <thead><tr>
+      <th><button type="button" data-sort="id">ID ↕</button></th>
+      <th><button type="button" data-sort="name">Bouquet adı ↕</button></th>
+      <th><button type="button" data-sort="streams">Streams ↕</button></th>
+      <th><button type="button" data-sort="series">Diziler ↕</button></th>
+      <th>İşlemler</th>
+    </tr></thead>
+    <tbody id="bq-rows">
+    {% for bouquet in bouquets %}
+      <tr data-id="{{ bouquet.id }}" data-name="{{ bouquet.name }}" data-streams="{{ bouquet.stream_count }}" data-series="{{ bouquet.series_item_count }}">
+        <td>{{ bouquet.id }}</td><td class="bq-name">{{ bouquet.name }}</td>
+        <td>{{ bouquet.stream_count }}</td><td>{{ bouquet.series_item_count }}</td>
+        <td><div class="bq-actions">
+          <button type="button" data-open="bq-info-{{ bouquet.id }}" title="İçerik listesi" aria-label="İçerik listesi">{{ icon('list') }}</button>
+          <button type="button" data-open="bq-edit-{{ bouquet.id }}" title="Düzenle" aria-label="Düzenle">{{ icon('edit') }}</button>
+          <form method="post" action="{{ url_for('bouquets.delete', bouquet_id=bouquet.id) }}" onsubmit="return confirm('Bouquet silinsin mi? Kullanıcı atamaları da kaldırılır.');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="bq-delete" title="Sil" aria-label="Sil">{{ icon('delete') }}</button>
+          </form>
+        </div></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <div class="bq-footer"><span id="bq-count" role="status"></span><div><button type="button" id="bq-prev">‹</button><button type="button" id="bq-next">›</button></div></div>
+</section>
+<dialog id="bq-create" class="bq-dialog">
+  <div class="bq-dialog-head"><h2>Yeni bouquet</h2><button type="button" data-close>Kapat</button></div>
   <form method="post" action="{{ url_for('bouquets.create') }}" class="settings-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label for="bouquet-name">Bouquet adı</label>
-    <input id="bouquet-name" name="name" maxlength="80" placeholder="Örn. Standart Paket" required>
-    <label for="bouquet-description">Açıklama</label>
-    <input id="bouquet-description" name="description" maxlength="500" placeholder="İsteğe bağlı kısa açıklama">
-    <div class="bouquet-choice-grid">
-      <fieldset class="bouquet-choice">
-        <legend>Film kategorileri</legend>
-        {% if movie_categories %}
-          {% for category in movie_categories %}
-            <label><input type="checkbox" name="movie_category_ids" value="{{ category.id }}"> <span>{{ category.name }}</span></label>
-          {% endfor %}
-        {% else %}<p class="muted">Henüz film kategorisi yok.</p>{% endif %}
-      </fieldset>
-      <fieldset class="bouquet-choice">
-        <legend>Dizi kategorileri</legend>
-        {% if series_categories %}
-          {% for category in series_categories %}
-            <label><input type="checkbox" name="series_category_ids" value="{{ category.id }}"> <span>{{ category.name }}</span></label>
-          {% endfor %}
-        {% else %}<p class="muted">Henüz dizi kategorisi yok.</p>{% endif %}
-      </fieldset>
-      <fieldset class="bouquet-choice">
-        <legend>VOD Channels kategorileri</legend>
-        {% if live_categories %}
-          {% for category in live_categories %}
-            <label><input type="checkbox" name="live_category_ids" value="{{ category.id }}"> <span>{{ category.name }}</span></label>
-          {% endfor %}
-        {% else %}<p class="muted">Henüz VOD Channels kategorisi yok.</p>{% endif %}
-      </fieldset>
-    </div>
+    <label>Bouquet adı <input name="name" maxlength="80" required></label>
+    <label>Açıklama <input name="description" maxlength="500"></label>
+    {{ choices() }}
     <button type="submit">Bouquet oluştur</button>
   </form>
-</section>
-
-<section class="bouquet-section">
-  <div class="section-heading"><div><h2>Kayıtlı bouquetler</h2><p class="muted">{{ bouquets|length }} bouquet</p></div></div>
-  {% if bouquets %}
-    <div class="bouquet-grid">
-    {% for bouquet in bouquets %}
-      <article class="card bouquet-card">
-        <form method="post" action="{{ url_for('bouquets.edit', bouquet_id=bouquet.id) }}" class="settings-form">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <div class="section-heading"><div><h3>{{ bouquet.name }}</h3><p class="muted">{{ bouquet.movie_count }} film · {{ bouquet.series_count }} dizi · {{ bouquet.live_count }} VOD Channels kategorisi</p></div></div>
-          <label for="bouquet-name-{{ bouquet.id }}">Bouquet adı</label>
-          <input id="bouquet-name-{{ bouquet.id }}" name="name" maxlength="80" value="{{ bouquet.name }}" required>
-          <label for="bouquet-description-{{ bouquet.id }}">Açıklama</label>
-          <input id="bouquet-description-{{ bouquet.id }}" name="description" maxlength="500" value="{{ bouquet.description }}">
-          <div class="bouquet-choice-grid">
-            <fieldset class="bouquet-choice">
-              <legend>Film kategorileri</legend>
-              {% for category in movie_categories %}
-                <label><input type="checkbox" name="movie_category_ids" value="{{ category.id }}" {% if category.id in selected[bouquet.id].movie_ids %}checked{% endif %}> <span>{{ category.name }}</span></label>
-              {% else %}<p class="muted">Film kategorisi yok.</p>{% endfor %}
-            </fieldset>
-            <fieldset class="bouquet-choice">
-              <legend>Dizi kategorileri</legend>
-              {% for category in series_categories %}
-                <label><input type="checkbox" name="series_category_ids" value="{{ category.id }}" {% if category.id in selected[bouquet.id].series_ids %}checked{% endif %}> <span>{{ category.name }}</span></label>
-              {% else %}<p class="muted">Dizi kategorisi yok.</p>{% endfor %}
-            </fieldset>
-            <fieldset class="bouquet-choice">
-              <legend>VOD Channels kategorileri</legend>
-              {% for category in live_categories %}
-                <label><input type="checkbox" name="live_category_ids" value="{{ category.id }}" {% if category.id in selected[bouquet.id].live_ids %}checked{% endif %}> <span>{{ category.name }}</span></label>
-              {% else %}<p class="muted">VOD Channels kategorisi yok.</p>{% endfor %}
-            </fieldset>
-          </div>
-          <div class="top-actions">
-            <button type="submit">Değişiklikleri kaydet</button>
-        </form>
-            <form method="post" action="{{ url_for('bouquets.delete', bouquet_id=bouquet.id) }}" onsubmit="return confirm('“{{ bouquet.name }}” bouquet’i silinsin mi? Kullanıcıya yapılan bu atama da kaldırılır.');">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <button class="button-secondary" type="submit">Bouquet’i sil</button>
-            </form>
-          </div>
-      </article>
-    {% endfor %}
-    </div>
-  {% else %}
-    <div class="card category-empty"><span aria-hidden="true">▤</span><h3>Henüz bouquet yok</h3><p>İlk bouquet'i yukarıdaki formdan oluştur.</p></div>
-  {% endif %}
-</section>
-
-<section class="card settings-card" id="users">
-  <div class="section-heading">
-    <div><h2>Kullanıcı yönetimi</h2><p class="muted">Kullanıcı profilleri, paket süreleri ve kişiye özel M3U indirme bağlantıları ayrı sayfadan yönetilir.</p></div>
-    <a class="button button-primary" href="{{ url_for('customers.index') }}">Kullanıcıları yönet</a>
-  </div>
-</section>
-
+</dialog>
+{% for bouquet in bouquets %}
+<dialog id="bq-info-{{ bouquet.id }}" class="bq-dialog">
+  <div class="bq-dialog-head"><h2>{{ bouquet.name }}</h2><button type="button" data-close>Kapat</button></div>
+  {% if bouquet.description %}<p>{{ bouquet.description }}</p>{% endif %}
+  <p><strong>Film kategorileri</strong><br>{{ bouquet.movie_names or 'Yok' }}</p>
+  <p><strong>Dizi kategorileri</strong><br>{{ bouquet.series_names or 'Yok' }}</p>
+  <p><strong>VOD Channels kategorileri</strong><br>{{ bouquet.live_names or 'Yok' }}</p>
+</dialog>
+<dialog id="bq-edit-{{ bouquet.id }}" class="bq-dialog">
+  <div class="bq-dialog-head"><h2>Bouquet düzenle</h2><button type="button" data-close>Kapat</button></div>
+  <form method="post" action="{{ url_for('bouquets.edit', bouquet_id=bouquet.id) }}" class="settings-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Bouquet adı <input name="name" maxlength="80" value="{{ bouquet.name }}" required></label>
+    <label>Açıklama <input name="description" maxlength="500" value="{{ bouquet.description }}"></label>
+    {{ choices(bouquet) }}
+    <button type="submit">Değişiklikleri kaydet</button>
+  </form>
+</dialog>
+{% endfor %}
+<p><a href="{{ url_for('customers.index') }}">Kullanıcıları yönet</a></p>
 <style>
-.bouquet-section{margin:1.5rem 0}.bouquet-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:1rem}.bouquet-card{padding:1.25rem}.bouquet-choice-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem;margin:1rem 0}.bouquet-choice{min-width:0;border:1px solid var(--border,#d8e0e9);border-radius:12px;padding:.85rem 1rem;display:grid;gap:.55rem}.bouquet-choice legend{font-weight:700;padding:0 .35rem}.bouquet-choice label,.bouquet-active{display:flex;align-items:flex-start;gap:.55rem;font-weight:400}.bouquet-choice input,.bouquet-active input{width:auto;margin:.2rem 0 0}.bouquet-choice label span{overflow-wrap:anywhere}.bouquet-user-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}.bouquet-user-fields>div{display:grid;gap:.45rem}.bouquet-user-list{margin-top:1.5rem}.bouquet-user-list h3{display:flex;gap:.5rem;align-items:center}.bouquet-user-row{border:1px solid var(--border,#d8e0e9);border-radius:12px;padding:1rem;margin:.75rem 0}.bouquet-user-row summary{display:flex;justify-content:space-between;gap:.75rem;cursor:pointer;font-weight:700}.bouquet-user-row form{margin-top:1rem}.top-actions{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}.top-actions form{margin:0}@media(max-width:720px){.bouquet-choice-grid,.bouquet-user-fields{grid-template-columns:1fr}.bouquet-user-row summary{align-items:flex-start;flex-direction:column}}
+.bq-heading,.bq-toolbar,.bq-footer,.bq-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.bq-card{padding:18px}.bq-toolbar{margin-bottom:14px}.bq-toolbar label{display:flex;align-items:center;gap:7px;font-size:.88rem}
+.bq-toolbar input,.bq-toolbar select{border:1px solid #cbd2da;border-radius:3px;background:#fff;color:#344054;padding:6px 9px;min-height:32px}
+.bq-heading .bq-add{background:#159d88!important;color:white!important;border:0!important;border-radius:3px!important;padding:8px 14px!important;cursor:pointer}
+.bq-scroll{overflow-x:auto}.bq-table{border-collapse:collapse;width:100%;font-size:.88rem;color:#344054}
+.bq-table th,.bq-table td{border:1px solid #d6dce2;padding:7px 10px;text-align:center;vertical-align:middle}
+.bq-table th{background:#eef1f3;text-transform:uppercase;font-size:.75rem;font-weight:600}
+.bq-table th:nth-child(2),.bq-table .bq-name{text-align:left}.bq-table th button{all:unset!important;cursor:pointer!important;font:inherit!important;color:inherit!important}
+.bq-table td:first-child{width:65px}.bq-table td:nth-child(3),.bq-table td:nth-child(4){width:95px}.bq-table tbody tr[hidden]{display:none!important}
+.bq-actions{display:inline-flex;align-items:center;gap:1px}.bq-actions form{margin:0;display:flex}
+.bq-actions button{display:inline-flex!important;align-items:center!important;justify-content:center!important;box-sizing:border-box!important;width:29px!important;height:27px!important;min-width:29px!important;min-height:27px!important;padding:0!important;border:0!important;border-radius:2px!important;background:#344054!important;color:#fff!important;box-shadow:none!important;cursor:pointer}
+.bq-actions button:hover{background:#475467!important}.bq-actions .bq-delete:hover{background:#b42318!important}
+.bq-actions svg{width:14px;height:14px}
+.bq-footer{margin-top:12px;font-size:.82rem;color:#667085}.bq-footer button,.bq-dialog-head button{background:#fff!important;border:1px solid #cbd2da!important;color:#344054!important;border-radius:3px!important;padding:5px 10px!important;cursor:pointer}
+.bq-dialog{width:min(760px,92vw);max-height:85vh;overflow:auto;border:1px solid #cbd2da;border-radius:6px;background:var(--surface,#fff);color:inherit;padding:20px}
+.bq-dialog::backdrop{background:#0007}.bq-dialog-head{margin-bottom:14px}.bq-dialog-head h2{margin:0;font-size:1.2rem}
+.bq-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}
+.bq-choices fieldset{min-width:0;border:1px solid #d6dce2;border-radius:4px;padding:8px;max-height:260px;overflow:auto}
+.bq-choices label{display:flex;align-items:center;gap:6px;font-weight:400}.bq-choices input{width:auto}
+@media(max-width:650px){.bq-choices{grid-template-columns:1fr}}
 </style>
+<script>
+(() => {
+  const rows = [...document.querySelectorAll('#bq-rows tr')], search = document.getElementById('bq-search'),
+    size = document.getElementById('bq-size'), count = document.getElementById('bq-count'),
+    prev = document.getElementById('bq-prev'), next = document.getElementById('bq-next');
+  let page=1, key='name', asc=true;
+  function render() {
+    const term=search.value.toLocaleLowerCase('tr-TR').trim(), n=Number(size.value);
+    const filtered=rows.filter(r => r.dataset.name.toLocaleLowerCase('tr-TR').includes(term));
+    const pages=Math.max(1,Math.ceil(filtered.length/n)); page=Math.min(page,pages);
+    rows.forEach(r => r.hidden=true);
+    filtered.slice((page-1)*n,page*n).forEach(r => r.hidden=false);
+    count.textContent=filtered.length ? ((page-1)*n+1)+'–'+Math.min(page*n,filtered.length)+' / '+filtered.length+' bouquet' : 'Bouquet bulunamadı';
+    prev.disabled=page<=1; next.disabled=page>=pages;
+  }
+  search.addEventListener('input',()=>{page=1;render()});
+  size.addEventListener('change',()=>{page=1;render()});
+  prev.onclick=()=>{page--;render()}; next.onclick=()=>{page++;render()};
+  document.querySelectorAll('.bq-table [data-sort]').forEach(b=>b.onclick=()=>{
+    const k=b.dataset.sort; asc=k===key ? !asc : true; key=k;
+    rows.sort((a,b)=>(k==='name' ? a.dataset[k].localeCompare(b.dataset[k],'tr') : Number(a.dataset[k])-Number(b.dataset[k]))*(asc?1:-1));
+    rows.forEach(r=>document.getElementById('bq-rows').append(r)); page=1; render();
+  });
+  document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>document.getElementById(b.dataset.open).showModal());
+  document.querySelectorAll('.bq-dialog [data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
+  render();
+})();
+</script>
 {% endblock %}
