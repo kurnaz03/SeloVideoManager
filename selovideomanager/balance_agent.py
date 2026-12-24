@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import deque
 from pathlib import Path
 from http.client import IncompleteRead
 from urllib.error import HTTPError, URLError
@@ -22,6 +23,7 @@ from urllib.request import Request, urlopen
 CONFIG_PATH = Path(os.environ.get("SELO_AGENT_CONFIG", "/etc/selovideomanager-agent.env"))
 DATA_DIR = Path(os.environ.get("SELO_AGENT_DATA", "/var/lib/selovideomanager-agent"))
 CHUNK_SIZE = 8 * 1024 * 1024
+INPUT_CHUNK_SIZE = 32 * 1024 * 1024
 MAX_REMOTE_FILE_BYTES = 100 * 1024 * 1024 * 1024
 PROGRESS_RE = re.compile(r"\[download\]\s+([0-9.]+)%")
 SPEED_RE = re.compile(r"\bat\s+([0-9.]+\s*[KMGTP]?i?B/s)\s+ETA\s+([0-9:]+)", re.I)
@@ -62,6 +64,46 @@ def _retry_transfer(operation, attempts=4):
             if attempt == attempts - 1:
                 raise PanelConnectionError(f"Bağlantı {attempts} denemeden sonra başarısız: {error}") from error
             time.sleep(min(2 ** attempt, 8))
+
+
+class TranscodeProgressReporter:
+    """Keep panel requests off the FFmpeg output-reading thread."""
+    def __init__(self, job_id):
+        self.job_id = job_id
+        self.lock = threading.Lock()
+        self.wake = threading.Event()
+        self.stopped = False
+        self.pending = None
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def report(self, progress):
+        with self.lock:
+            if not self.stopped:
+                self.pending = progress
+                self.wake.set()
+
+    def _run(self):
+        while True:
+            self.wake.wait()
+            with self.lock:
+                if self.stopped:
+                    return
+                progress = self.pending
+                self.pending = None
+                self.wake.clear()
+            if progress is not None:
+                try:
+                    api_request(f"/transcodes/api/agent/transcodes/{self.job_id}/progress",
+                                payload={"progress": progress}, timeout=3)
+                except RuntimeError:
+                    pass
+
+    def close(self):
+        with self.lock:
+            self.stopped = True
+            self.wake.set()
+        self.thread.join(timeout=4)
 
 
 def api_request(path, payload=None, data=None, method=None, content_type="application/json", headers=None, timeout=30):
@@ -295,7 +337,7 @@ def collect_metrics():
     return {
         "hostname": socket.gethostname()[:120],
         "platform": platform.platform()[:200],
-        "agent_version": "6",
+        "agent_version": "7",
         "cpu_cores": cores,
         "load_1m": round(load_1m, 2) if load_1m is not None else None,
         "ram_total_gib": ram_total,
@@ -664,12 +706,12 @@ def _download_transcode_input(job, destination):
     job_id = int(job["id"])
     panel_url, token = load_config()
     temporary = destination.with_name("." + destination.name + ".part")
-    offset, total, etag, last_report = 0, None, None, 0.0
+    offset, total, etag, last_report, last_control = 0, None, None, 0.0, 0.0
 
     def read_part():
         headers = {"Authorization": f"Bearer {token}",
                    "User-Agent": "SeloVideoManager-BalanceAgent/1",
-                   "Range": f"bytes={offset}-{offset + CHUNK_SIZE - 1}"}
+                   "Range": f"bytes={offset}-{offset + INPUT_CHUNK_SIZE - 1}"}
         if etag:
             headers["If-Range"] = etag
         request = Request(f"{panel_url}/transcodes/api/agent/transcodes/{job_id}/input", headers=headers)
@@ -695,7 +737,9 @@ def _download_transcode_input(job, destination):
     try:
         with temporary.open("wb") as output:
             while total is None or offset < total:
-                _wait_for_transcode_control(job_id)
+                if time.monotonic() - last_control >= 10 or offset == 0:
+                    _wait_for_transcode_control(job_id)
+                    last_control = time.monotonic()
                 data, size, received_etag = _retry_transfer(read_part)
                 if etag and received_etag != etag:
                     raise ValueError("Aktarım sırasında kaynak video değişti.")
@@ -963,10 +1007,12 @@ def _upload_transcode(job_id, path):
     total = path.stat().st_size
     if total <= 0:
         raise RuntimeError("Dönüştürülmüş çıktı boş.")
-    offset = 0
+    offset, last_control, last_report = 0, 0.0, 0.0
     with path.open("rb") as source:
         while True:
-            _wait_for_transcode_control(job_id)
+            if time.monotonic() - last_control >= 10 or offset == 0:
+                _wait_for_transcode_control(job_id)
+                last_control = time.monotonic()
             chunk = source.read(CHUNK_SIZE)
             if not chunk:
                 break
@@ -977,14 +1023,16 @@ def _upload_transcode(job_id, path):
                 timeout=120,
             ))
             offset += len(chunk)
-            try:
-                api_request(
-                    f"/transcodes/api/agent/transcodes/{job_id}/progress",
-                    payload={"progress": min(99, 90 + offset * 9 / total)},
-                    timeout=10,
-                )
-            except Exception:
-                pass
+            if time.monotonic() - last_report >= 5:
+                try:
+                    api_request(
+                        f"/transcodes/api/agent/transcodes/{job_id}/progress",
+                        payload={"progress": min(99, 90 + offset * 9 / total)},
+                        timeout=5,
+                    )
+                except RuntimeError:
+                    pass
+                last_report = time.monotonic()
     try:
         api_request(f"/transcodes/api/agent/transcodes/{job_id}/finish",
                     payload={"size": total}, timeout=180)
@@ -1042,27 +1090,28 @@ def process_transcode(job):
         )
         monitor.start()
         duration = float(job.get("duration_seconds") or 0)
-        last_report, report_lines = 0.0, []
+        last_report, report_lines = 0.0, deque(maxlen=24)
+        reporter = TranscodeProgressReporter(job_id)
         assert process.stdout is not None
-        for line in process.stdout:
-            report_lines.append(line.rstrip()[:400])
-            if line.startswith("out_time_ms=") and duration > 0 and time.monotonic() - last_report >= 5:
-                try:
-                    progress = min(89, float(line.split("=", 1)[1]) / 1_000_000 / duration * 89)
-                    api_request(
-                        f"/transcodes/api/agent/transcodes/{job_id}/progress",
-                        payload={"progress": progress}, timeout=10,
-                    )
-                except Exception:
-                    pass
-                last_report = time.monotonic()
+        try:
+            for line in process.stdout:
+                report_lines.append(line.rstrip()[:400])
+                if line.startswith("out_time_ms=") and duration > 0 and time.monotonic() - last_report >= 5:
+                    try:
+                        progress = min(90, 10 + float(line.split("=", 1)[1]) / 1_000_000 / duration * 80)
+                        reporter.report(progress)
+                    except ValueError:
+                        pass
+                    last_report = time.monotonic()
+        finally:
+            reporter.close()
         code = process.wait()
         stop_event.set()
         monitor.join(timeout=3)
         if monitor_state["cancelled"]:
             raise AgentCancelled("Dönüştürme işi kullanıcı tarafından iptal edildi.")
         if code != 0 or not staged.is_file() or staged.stat().st_size <= 0:
-            details = " | ".join(report_lines[-6:])
+            details = " | ".join(list(report_lines)[-6:])
             raise RuntimeError(("FFmpeg dönüştürmeyi tamamlayamadı. " + details)[:1200])
         _upload_transcode(job_id, staged)
     except AgentCancelled:
@@ -1160,4 +1209,5 @@ if __name__ == "__main__":
         run()
     else:
         raise SystemExit("Usage: balance_agent.py enroll PANEL_URL TOKEN NAME")
+
 

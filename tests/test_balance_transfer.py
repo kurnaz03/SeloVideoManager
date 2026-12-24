@@ -2,6 +2,7 @@ import importlib.util
 import io
 import shutil
 import subprocess
+import threading
 import unittest
 import uuid
 from pathlib import Path
@@ -39,7 +40,7 @@ class TransferTests(unittest.TestCase):
                 raise TimeoutError("temporary")
             end = min(start + 3, len(source) - 1)
             return Response(source[start:end + 1], start, end, len(source))
-        with patch.object(agent, "CHUNK_SIZE", 4), \
+        with patch.object(agent, "INPUT_CHUNK_SIZE", 4), \
              patch.object(agent, "load_config", return_value=("https://panel.example", "token")), \
              patch.object(agent, "urlopen", side_effect=fetch), \
              patch.object(agent, "_wait_for_transcode_control"), \
@@ -50,7 +51,7 @@ class TransferTests(unittest.TestCase):
 
     def test_changed_source_is_rejected(self):
         responses = [Response(b"abcd", 0, 3, 8), Response(b"efgh", 4, 7, 9)]
-        with patch.object(agent, "CHUNK_SIZE", 4), \
+        with patch.object(agent, "INPUT_CHUNK_SIZE", 4), \
              patch.object(agent, "load_config", return_value=("https://panel.example", "token")), \
              patch.object(agent, "urlopen", side_effect=responses), \
              patch.object(agent, "_wait_for_transcode_control"), patch.object(agent, "api_request"):
@@ -69,6 +70,24 @@ class TransferTests(unittest.TestCase):
             with self.assertRaises(agent.PanelConnectionError):
                 agent._retry_transfer(lambda: (_ for _ in ()).throw(TimeoutError()), attempts=2)
 
+    def test_progress_reporting_does_not_block_ffmpeg_reader(self):
+        started, release = threading.Event(), threading.Event()
+        def slow_request(*args, **kwargs):
+            started.set()
+            release.wait(2)
+        with patch.object(agent, "api_request", side_effect=slow_request):
+            reporter = agent.TranscodeProgressReporter(1)
+            try:
+                reporter.report(12)
+                self.assertTrue(started.wait(1))
+                reporter.report(13)
+                self.assertFalse(release.is_set())
+            finally:
+                release.set()
+                reporter.close()
+            self.assertFalse(reporter.thread.is_alive())
+
 
 if __name__ == "__main__":
     unittest.main()
+
