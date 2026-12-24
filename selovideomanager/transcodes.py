@@ -123,6 +123,24 @@ def init_db(app):
         if "queue_position" not in job_columns:
             connection.execute("ALTER TABLE transcode_job ADD COLUMN queue_position INTEGER")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_transcode_queue_position ON transcode_job(status, queue_position, id)")
+        connection.execute("CREATE TABLE IF NOT EXISTS transcode_seed (name TEXT PRIMARY KEY)")
+        seed_key = "1080p-2gb-target-v1"
+        if not connection.execute("SELECT 1 FROM transcode_seed WHERE name=?", (seed_key,)).fetchone():
+            name = "1080p · 2 GB hedef"
+            existing = connection.execute("SELECT 1 FROM transcode_profile WHERE name=?", (name,)).fetchone()
+            category = connection.execute("SELECT 1 FROM vod_channel_category WHERE name=?", (name,)).fetchone()
+            if not existing and not category:
+                settings = _default_profile("1080p-balanced")
+                settings.update(name=name, video_kbps=2100, target_size_gb=2.0)
+                cursor = connection.execute(
+                    "INSERT INTO transcode_profile(name, settings_json) VALUES(?, ?)",
+                    (name, json.dumps(settings, ensure_ascii=False)),
+                )
+                connection.execute(
+                    "INSERT INTO vod_channel_category(name,is_hidden,transcode_profile_id) VALUES(?,1,?)",
+                    (name, cursor.lastrowid),
+                )
+            connection.execute("INSERT INTO transcode_seed(name) VALUES(?)", (seed_key,))
 
 
 def _default_profile(preset):
@@ -201,6 +219,26 @@ def _job_profile(row):
             "aspect": "fit", "deinterlace": 0, "subtitle_mode": "drop", "logo_path": ""}
 
 
+def _apply_target_size(profile, duration, audio_count):
+    target = float(profile.get("target_size_gb") or 0)
+    if not target:
+        return
+    try:
+        duration = float(duration or 0)
+    except (TypeError, ValueError):
+        duration = 0
+    if not math.isfinite(duration) or duration <= 0:
+        raise ValueError("Hedef boyut için video süresi bilinmeli. Medya bilgilerini yenileyin.")
+    if profile.get("audio_codec") == "copy":
+        raise ValueError("Hedef boyut için sesi yeniden kodlayan bir codec seçin.")
+    # Reserve 2% for container overhead and bitrate variation. Audio bitrate is per track.
+    total_kbps = target * 1_000_000_000 * 8 * 0.98 / duration / 1000
+    video_kbps = int(total_kbps - max(0, audio_count) * int(profile.get("audio_kbps", 160)))
+    if not 100 <= video_kbps <= 100000:
+        raise ValueError("Bu süre ve ses sayısı için hedef boyut desteklenen bitrate aralığının dışında.")
+    profile["video_kbps"] = video_kbps
+
+
 def _validate_profile(form):
     def choice(key, default):
         value = form.get(key, default)
@@ -216,6 +254,7 @@ def _validate_profile(form):
         height = int(form.get("height", "1080"))
         quality = int(form.get("quality", "23"))
         video_kbps = int(form.get("video_kbps", "0") or 0)
+        target_size_gb = float(form.get("target_size_gb", "0") or 0)
         audio_kbps = int(form.get("audio_kbps", "160"))
         logo_width = int(form.get("logo_width_px", "320"))
         logo_height = int(form.get("logo_height_px", "210"))
@@ -229,6 +268,8 @@ def _validate_profile(form):
         raise ValueError("Çözünürlük listeden seçilmeli.")
     if not 0 <= quality <= 51 or not 0 <= video_kbps <= 100000:
         raise ValueError("Video kalite değeri 0–51, bitrate değeri 0–100000 kbps olmalı.")
+    if not math.isfinite(target_size_gb) or not (target_size_gb == 0 or 0.1 <= target_size_gb <= 1000):
+        raise ValueError("Hedef boyut 0 veya 0,1–1000 GB arasında olmalı.")
     if audio_kbps not in {64, 96, 128, 160, 192, 224, 256, 320, 384, 512}:
         raise ValueError("Ses bitrate değeri geçersiz.")
     if not 1 <= logo_width <= width or not 0 <= logo_height <= height or not 10 <= logo_opacity <= 100 or not 0 <= logo_margin <= 300:
@@ -245,7 +286,7 @@ def _validate_profile(form):
     values = {
         "width": width, "height": height, "video_codec": choice("video_codec", "h264"),
         "acceleration": choice("acceleration", "auto"), "quality": quality,
-        "video_kbps": video_kbps, "speed": choice("speed", "balanced"),
+        "video_kbps": video_kbps, "target_size_gb": target_size_gb, "speed": choice("speed", "balanced"),
         "audio_codec": choice("audio_codec", "aac"), "audio_kbps": audio_kbps,
         "container": choice("container", "mp4"), "fps": choice("fps", "source"),
         "aspect": choice("aspect", "fit"), "deinterlace": 1 if form.get("deinterlace") == "yes" else 0,
@@ -258,6 +299,8 @@ def _validate_profile(form):
         "overlay_title_background_color": title_background_color,
         "overlay_title_background_opacity": title_background_opacity,
     }
+    if target_size_gb and values["audio_codec"] == "copy":
+        raise ValueError("Hedef boyut için sesi yeniden kodlayan bir codec seçin.")
     if values["subtitle_mode"] == "copy" and values["container"] != "mkv":
         raise ValueError("Altyazıyı kopyalamak için MKV kapsayıcısını seçin.")
     if values["audio_codec"] == "opus" and values["container"] != "mkv":
@@ -1485,6 +1528,10 @@ def create_draft():
         selected[kind] = indices
     if selected["subtitle"] and profile.get("container", "mp4") != "mkv":
         return jsonify(ok=False, error="Seçilen altyazıları korumak için MKV profili seçin."), 400
+    try:
+        _apply_target_size(profile, media["duration_seconds"], len(selected["audio"]))
+    except ValueError as error:
+        return jsonify(ok=False, error=str(error)), 400
     profile["_selected_audio_streams"] = selected["audio"]
     profile["_selected_subtitle_streams"] = selected["subtitle"]
     profile["_selected_audio_labels"] = [
@@ -1722,6 +1769,13 @@ def create_job():
         flash(str(error), "error")
         return redirect(url_for("transcodes.index"))
 
+    if profile.get("target_size_gb"):
+        try:
+            audio_count = sum(track["kind"] == "audio" for track in _probe_stream_tracks(source))
+            _apply_target_size(profile, movie["duration_seconds"], audio_count)
+        except (ValueError, OSError, subprocess.SubprocessError) as error:
+            flash(str(error), "error")
+            return redirect(url_for("transcodes.index"))
     min_agent_version = _required_agent_version(profile)
     server_id = _choose_server(db, profile.get("acceleration", "auto"), min_agent_version)
     if profile.get("acceleration") in {"nvidia", "intel", "amd"} and not server_id:
