@@ -1,6 +1,15 @@
 {% extends "base.html" %}
 {% block title %}VOD Channels · SeloVideoManager{% endblock %}
 {% block content %}
+{% macro vod_icon(kind) -%}
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{% if kind == 'edit' %}<path d="M12 20H4v-8l11-11 8 8-11 11zM13 3l8 8"/>
+{% elif kind == 'stop' %}<rect x="5" y="5" width="14" height="14" rx="1"/>
+{% elif kind == 'start' %}<path d="M7 4l14 8-14 8z"/>
+{% elif kind == 'info' %}<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9h.01"/>
+{% elif kind == 'delete' %}<path d="M4 7h16M9 7V4h6v3m-9 0 1 14h10l1-14M10 10v7m4-7v7"/>
+{% endif %}</svg>
+{%- endmacro %}
 <header class="page-intro">
   <div><h1>VOD Channels</h1><p>7/24 yayın kanallarını ve oynatma durumlarını yönet.</p></div>
   <div class="top-actions">
@@ -41,15 +50,14 @@
             {% if channel.uptime_seconds is not none %}<small data-uptime-label="{{ channel.uptime_seconds }}"></small>{% endif %}
           </td>
           <td>
-            <button type="button" class="vod-classic vod-menu-trigger" popovertarget="vod-menu-{{ channel.id }}">İşlemler ▾</button>
-            <div class="vod-menu" id="vod-menu-{{ channel.id }}" popover>
-              <a href="{{ url_for('vod_channels.edit', channel_id=channel.id) }}">Düzenle</a>
+            <div class="vod-inline-actions">
+              <a href="{{ url_for('vod_channels.edit', channel_id=channel.id) }}" title="Düzenle" aria-label="Düzenle">{{ vod_icon('edit') }}</a>
               <form method="post" action="{{ url_for('vod_channels.stop' if channel.is_enabled else 'vod_channels.start', channel_id=channel.id) }}">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>{{ 'Durdur' if channel.is_enabled else 'Başlat' }}</button>
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button title="{{ 'Durdur' if channel.is_enabled else 'Başlat' }}" aria-label="{{ 'Durdur' if channel.is_enabled else 'Başlat' }}">{{ vod_icon('stop' if channel.is_enabled else 'start') }}</button>
               </form>
-              <a href="{{ url_for('vod_channels.diagnostics', channel_id=channel.id) }}">Yayın kontrolü</a>
+              <a href="{{ url_for('vod_channels.diagnostics', channel_id=channel.id) }}" title="Yayın kontrolü" aria-label="Yayın kontrolü">{{ vod_icon('info') }}</a>
               <form method="post" action="{{ url_for('vod_channels.delete', channel_id=channel.id) }}" onsubmit="return confirm('Kanal silinsin mi? Kaynak videolar korunur.')">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="vod-delete">Sil</button>
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="vod-delete" title="Sil" aria-label="Sil">{{ vod_icon('delete') }}</button>
               </form>
             </div>
           </td>
@@ -82,17 +90,22 @@
 .vod-tools input,.vod-tools select{box-sizing:border-box;min-height:38px;border:1px solid #cbd2da;border-radius:4px;padding:7px 10px;background:#fff;color:#344054}
 .vod-tools input{width:100%}.vod-tools>select{flex:1;min-width:130px}.vod-size{display:flex;align-items:center;gap:8px}
 .vod-table-wrap{overflow-x:auto}.vod-table{border-collapse:collapse;width:100%;font-size:.87rem;white-space:nowrap}
-.vod-table th,.vod-table td{border:1px solid #d9e1ea;padding:10px 12px;text-align:left;vertical-align:middle}
+.vod-table th,.vod-table td{border:1px solid #d9e1ea;padding:5px 9px;text-align:left;vertical-align:middle}
 .vod-table th{background:#eef1f4;color:#475467;text-transform:uppercase;font-size:.73rem;font-weight:650}
 .vod-table th button{all:unset!important;cursor:pointer!important;font:inherit!important;color:inherit!important}
 .vod-table th button:focus-visible{outline:2px solid #64748b!important}
 .vod-table td small{display:block;color:#667085;font-size:.76rem;margin-top:3px}
-.vod-name{min-width:165px}.vod-icon{display:grid;place-items:center;width:34px;height:34px;border-radius:4px;background:#edf0f2;color:#475467}
+.vod-name{min-width:165px}.vod-icon{display:grid;place-items:center;width:26px;height:26px;border-radius:3px;background:#edf0f2;color:#475467}
 .vod-count,.vod-state{display:inline-block;padding:5px 9px;border-radius:3px;background:#e8edf1;color:#475467;font-weight:650}
 .vod-state.live{background:#16835d;color:white}.vod-state.off,.vod-state.error{background:#c64b37;color:white}.vod-state.starting{background:#e5a02d;color:#29200d}
-.vod-menu[popover]{position:fixed;inset:auto;margin:0;padding:4px;min-width:160px;border:1px solid #cbd2da;border-radius:4px;background:#fff;color:#344054;box-shadow:0 4px 12px #0002}
-.vod-menu a,.vod-menu button{display:block!important;width:100%!important;text-align:left!important;padding:8px 10px!important;border:0!important;border-radius:2px!important;background:transparent!important;color:#344054!important;font:inherit!important;cursor:pointer;text-decoration:none!important;box-shadow:none!important}
-.vod-menu a:hover,.vod-menu button:hover{background:#f1f3f5!important}.vod-menu .vod-delete{color:#b42318!important}.vod-menu form{margin:0}
+.vod-inline-actions{display:flex;align-items:center;gap:3px}
+.vod-inline-actions form{margin:0}
+.vod-inline-actions a,.vod-inline-actions button{display:grid!important;place-items:center;width:27px!important;height:26px!important;padding:5px!important;border:1px solid #cbd2da!important;border-radius:3px!important;background:#fff!important;color:#344054!important;box-shadow:none!important;cursor:pointer;text-decoration:none}
+.vod-inline-actions a:hover,.vod-inline-actions button:hover{background:#edf0f3!important}
+.vod-inline-actions svg{width:15px;height:15px}
+.vod-inline-actions .vod-delete{color:#b42318!important;border-color:#e4b7b2!important}
+.vod-inline-actions .vod-delete:hover{background:#fff0ee!important}
+.vod-player{padding:4px 8px!important;min-height:26px}
 .vod-player:disabled{opacity:.45;cursor:default}.vod-footer{display:flex;justify-content:space-between;align-items:center;margin-top:14px;font-size:.85rem}
 .vod-dialog{width:min(850px,90vw);border:1px solid #d5dce5;border-radius:8px;background:var(--surface,#fff);color:inherit}.vod-dialog::backdrop{background:#0009}.vod-dialog>div{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}.vod-dialog video{width:100%;aspect-ratio:16/9;background:#111}
 </style>
@@ -108,12 +121,6 @@
     filterPanel.hidden = !filterPanel.hidden;
     filterToggle.setAttribute("aria-expanded", String(!filterPanel.hidden));
   });
-  document.querySelectorAll(".vod-menu-trigger").forEach(button => button.addEventListener("click", () => {
-    const menu = document.getElementById(button.getAttribute("popovertarget"));
-    const rect = button.getBoundingClientRect();
-    menu.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - 180)) + "px";
-    menu.style.top = (rect.bottom + 170 > window.innerHeight ? Math.max(8, rect.top - 170) : rect.bottom + 4) + "px";
-  }));
   let page = 1, sort = "id", ascending = true;
   function render() {
     const term = search.value.toLocaleLowerCase("tr-TR").trim();
