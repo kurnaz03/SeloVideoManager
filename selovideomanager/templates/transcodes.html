@@ -83,6 +83,13 @@
   #draft-list .transcode-row-top, #job-list .transcode-row-top { flex-wrap: wrap; gap: .4rem; }
   #draft-list .transcode-row, #job-list .transcode-row { padding: .7rem; }
 }
+
+.job-telemetry { display:grid; grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); gap:.45rem; }
+.job-metric { border:1px solid var(--border,#d9e1ea); border-radius:5px; padding:.45rem .6rem; min-width:0; }
+.job-metric small { display:block; color:var(--muted,#667085); font-size:.72rem; }
+.job-metric strong { display:block; font-size:.84rem; overflow-wrap:anywhere; }
+.job-metric .size-saving { color:#087e54; }
+.job-metric .size-growth { color:#b42318; }
 </style>
 
 <div class="transcode-layout">
@@ -193,6 +200,12 @@
         <article class="transcode-row job-card" data-job-id="{{ job.id }}" data-status="{{ job.status }}">
           <div class="transcode-row-top"><div><div class="transcode-row-title">{{ job.media_title or 'Kütüphane videosu' }}</div><div class="transcode-row-meta">{{ job.profile_label }} · {{ job.worker_name or 'Ana sunucu' }}</div></div><span class="transcode-status job-status" data-status="{{ job.status }}">{{ {'queued':'Kuyrukta','processing':'Dönüştürülüyor','completed':'Tamamlandı','failed':'Hata','cancelled':'Durduruldu'}.get(job.status, job.status) }}</span></div>
           <div class="transcode-progress"><progress class="job-progress" max="100" value="{{ 100 if job.status == 'completed' else (job.progress or 0) }}"></progress><small>İşleyici</small><small class="job-progress-label">%{{ '%.1f'|format(100 if job.status == 'completed' else (job.progress or 0)) }}</small></div>
+          <div class="job-telemetry" aria-label="Dönüştürme bilgileri">
+            <div class="job-metric"><small>İşleyici / kodlayıcı</small><strong class="metric-encoder">Bilinmiyor</strong></div>
+            <div class="job-metric"><small>Hız · FPS</small><strong class="metric-speed">—</strong></div>
+            <div class="job-metric"><small>Tahmini kalan</small><strong class="metric-eta">—</strong></div>
+            <div class="job-metric"><small>Kaynak → Çıktı</small><strong class="metric-size">—</strong><small class="metric-saving"></small></div>
+          </div>
           <div class="job-inline-error notice error">{{ job.error }}</div>
           <div class="job-preview-wrap" hidden><video class="job-preview" controls preload="metadata" playsinline src="{{ url_for('transcodes.media_preview', movie_id=job.movie_id) }}"></video>{% if job.profile_settings.get('logo_path') and job.profile_settings.get('profile_id') %}<img class="preview-logo logo-{{ job.profile_settings.get('logo_position','top_left') }}" src="{{ url_for('transcodes.profile_logo', profile_id=job.profile_settings.get('profile_id')) }}" alt="" style="--preview-margin:{{ ((job.profile_settings.get('logo_margin',24) / job.profile_settings.get('width',1920)) * 100)|round(2) }}%;width:{{ job.profile_settings.get('logo_width',18) }}%;opacity:{{ job.profile_settings.get('logo_opacity',85) / 100 }}">{% endif %}{% if job.profile_settings.get('overlay_title_enabled') and job.profile_settings.get('overlay_title_text') %}<span class="preview-title pos-{{ job.profile_settings.get('overlay_title_position','bottom_right') }}" style="--title-size:{{ (job.profile_settings.get('overlay_title_font_size',36) / job.profile_settings.get('width',1920) * 100)|round(2) }}cqw;--title-color:{{ job.profile_settings.get('overlay_title_color','#ffffff') }};--title-bg:{% if job.profile_settings.get('overlay_title_background_enabled',1) %}{{ job.profile_settings.get('overlay_title_background_color','#000000') }}{{ '%02X'|format((job.profile_settings.get('overlay_title_background_opacity',65)*255/100)|round|int) }}{% else %}transparent{% endif %}">{{ job.profile_settings.get('overlay_title_text') }}</span>{% endif %}</div>
           <pre class="job-error-report" hidden>{{ job.error_report }}</pre>
@@ -231,7 +244,45 @@
   if (!list) return;
   const labels = {draft:'Onay bekliyor',queued:'Kuyrukta',processing:'Dönüştürülüyor',completed:'Tamamlandı',failed:'Hata',cancelled:'Durduruldu'};
   const statusUrl = list.dataset.statusUrl;
+  const formatSize = bytes => {
+    if (bytes == null || !Number.isFinite(Number(bytes)) || Number(bytes) < 0) return '—';
+    const value = Number(bytes);
+    if (value >= 1024 ** 3) return (value / 1024 ** 3).toFixed(2) + ' GiB';
+    if (value >= 1024 ** 2) return (value / 1024 ** 2).toFixed(1) + ' MiB';
+    if (value >= 1024) return (value / 1024).toFixed(1) + ' KiB';
+    return value + ' B';
+  };
+  const formatEta = seconds => {
+    if (seconds == null || !Number.isFinite(Number(seconds))) return '—';
+    const total = Math.max(0, Math.round(Number(seconds)));
+    const h = Math.floor(total / 3600), m = Math.floor(total % 3600 / 60), s = total % 60;
+    return (h ? h + ' sa ' : '') + (m ? m + ' dk ' : '') + s + ' sn';
+  };
+  const updateMetrics = (card, job) => {
+    const metrics = job.metrics || {};
+    const encoder = String(metrics.encoder || '');
+    const backend = encoder.includes('nvenc') ? 'NVIDIA GPU' : encoder.includes('qsv') ? 'Intel GPU' :
+      encoder.includes('vaapi') ? 'AMD GPU' : encoder.startsWith('lib') ? 'CPU' : '';
+    card.querySelector('.metric-encoder').textContent = encoder ? (backend ? backend + ' · ' : '') + encoder : 'Bilinmiyor';
+    const speed = metrics.speed == null ? '' : Number(metrics.speed).toFixed(2) + '×';
+    const fps = metrics.fps == null ? '' : Number(metrics.fps).toFixed(1) + ' fps';
+    card.querySelector('.metric-speed').textContent = [speed, fps].filter(Boolean).join(' · ') || '—';
+    card.querySelector('.metric-eta').textContent = job.status === 'processing' ? formatEta(metrics.eta_seconds) : '—';
+    const output = job.status === 'completed' ? job.output_size : job.status === 'processing' ? metrics.current_size : null;
+    card.querySelector('.metric-size').textContent = formatSize(job.source_size) + ' → ' + formatSize(output);
+    const saving = card.querySelector('.metric-saving');
+    saving.textContent = '';
+    saving.className = 'metric-saving';
+    if (job.status === 'completed' && job.source_size > 0 && output > 0) {
+      const percent = (1 - output / job.source_size) * 100;
+      saving.textContent = percent >= 0 ? '%' + percent.toFixed(1) + ' küçüldü' : '%' + (-percent).toFixed(1) + ' büyüdü';
+      saving.classList.add(percent >= 0 ? 'size-saving' : 'size-growth');
+    } else if (job.status === 'processing' && output != null) {
+      saving.textContent = 'Geçici çıktı boyutu';
+    }
+  };
   const updateCard = (card, job) => {
+    updateMetrics(card, job);
     card.dataset.status = job.status;
     const badge = card.querySelector('.job-status');
     badge.dataset.status = job.status;
