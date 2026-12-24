@@ -117,7 +117,12 @@
       {% for item in draft_queue %}
       <article class="transcode-row" data-draft-id="{{ item.id }}">
         <div class="transcode-row-top"><div><div class="transcode-row-title">{{ item.media_title }}</div><div class="transcode-row-meta">{{ item.profile_label }} · {{ item.server_label }} · Ses: {{ item.profile_settings.get('_selected_audio_labels', [])|join(' / ') or 'yok' }} · Altyazı: {{ item.profile_settings.get('_selected_subtitle_labels', [])|join(' / ') or 'yok' }} · {% if item.profile_settings.get('replace_original') %}Orijinal değiştirilecek · {% endif %}{% if item.profile_settings.get('overlay_title_enabled') %}Başlık: {{ overlay_positions.get(item.profile_settings.get('overlay_title_position'), 'Sağ alt') }}{% else %}Başlık yazısı kapalı{% endif %}</div></div><span class="transcode-status" data-status="draft">Onay bekliyor</span></div>
-        <button class="button button-secondary draft-preview-toggle" type="button" aria-expanded="false" aria-controls="draft-preview-{{ item.id }}">Önizle</button>
+        <div class="queue-actions draft-actions">
+          <button class="button button-secondary draft-preview-toggle" type="button" aria-expanded="false" aria-controls="draft-preview-{{ item.id }}">10 sn ön izleme</button>
+          <button class="button button-primary approve-draft" type="button" data-url="{{ url_for('transcodes.approve_draft', job_id=item.id) }}">Onayla ve başlat</button>
+          <button class="button button-secondary remove-draft" type="button" data-id="{{ item.id }}">Sil</button>
+          <a class="button button-secondary" href="{{ url_for('transcodes.job_report', job_id=item.id) }}" target="_blank" rel="noopener">Rapor</a>
+        </div>
         <div class="draft-preview-panel" id="draft-preview-{{ item.id }}" hidden>
         <div class="transcode-preview-wrap">
           <video class="transcode-preview" controls controlslist="nofullscreen" preload="none" data-src="{{ url_for('transcodes.media_preview', movie_id=item.movie_id) }}"></video>
@@ -131,7 +136,6 @@
         </div>
         <small class="muted">10 saniyelik önizlemede profil logosu ve başlık gösterilir; işlem onaylanınca videoya da uygulanır.</small>
         </div>
-        <div class="queue-actions"><button class="button button-secondary remove-draft" type="button" data-id="{{ item.id }}">Kuyruktan çıkar</button></div>
       </article>
       {% endfor %}
     </div>
@@ -461,7 +465,7 @@
       const open = panel.hidden;
       panel.hidden = !open;
       button.setAttribute("aria-expanded", String(open));
-      button.textContent = open ? "Önizlemeyi kapat" : "Önizle";
+      button.textContent = open ? "Önizlemeyi kapat" : "10 sn ön izleme";
       if (open) {
         if (!video.getAttribute("src") && video.dataset.src) video.src = video.dataset.src;
         video.play().catch(() => {});
@@ -494,7 +498,7 @@
     const previewButton = document.createElement("button");
     previewButton.className = "button button-secondary draft-preview-toggle";
     previewButton.type = "button";
-    previewButton.textContent = "Önizle";
+    previewButton.textContent = "10 sn ön izleme";
     previewButton.setAttribute("aria-expanded", "false");
     previewButton.setAttribute("aria-controls", "draft-preview-" + draft.id);
     const previewPanel = document.createElement("div");
@@ -549,15 +553,27 @@
     note.className = "muted";
     note.textContent = "10 saniyelik önizlemede profil logosu ve başlık gösterilir; işlem onaylanınca videoya da uygulanır.";
     const actions = document.createElement("div");
-    actions.className = "queue-actions";
+    actions.className = "queue-actions draft-actions";
+    actions.append(previewButton);
+    const approve = document.createElement("button");
+    approve.className = "button button-primary approve-draft";
+    approve.type = "button";
+    approve.textContent = "Onayla ve başlat";
+    approve.dataset.url = "{{ url_for('transcodes.approve_draft', job_id=0) }}".replace("/0/", "/" + draft.id + "/");
     const remove = document.createElement("button");
     remove.className = "button button-secondary remove-draft";
     remove.type = "button";
     remove.dataset.id = String(draft.id);
-    remove.textContent = "Kuyruktan çıkar";
-    actions.append(remove);
+    remove.textContent = "Sil";
+    const report = document.createElement("a");
+    report.className = "button button-secondary";
+    report.textContent = "Rapor";
+    report.href = "{{ url_for('transcodes.job_report', job_id=0) }}".replace("/0/", "/" + draft.id + "/");
+    report.target = "_blank";
+    report.rel = "noopener";
+    actions.append(approve, remove, report);
     previewPanel.append(preview, note);
-    card.append(top, previewButton, previewPanel, actions);
+    card.append(top, actions, previewPanel);
     bindDraftPreview(card);
     draftList.append(card);
     refreshQueueState();
@@ -686,6 +702,22 @@
       errorBox.hidden = false;
       errorBox.textContent = error.message;
       refreshBuilderState();
+    }
+  });
+  draftList.addEventListener("click", async (event) => {
+    const button = event.target.closest(".approve-draft");
+    if (!button || !window.confirm("Bu video onaylanıp başlatılsın mı?")) return;
+    button.disabled = true;
+    try {
+      const body = new FormData();
+      body.append("csrf_token", csrfToken);
+      const response = await fetch(button.dataset.url, {method:"POST",headers:{"X-Requested-With":"XMLHttpRequest"},body});
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.error || "Video başlatılamadı.");
+      window.location.reload();
+    } catch (error) {
+      button.disabled = false;
+      queueMessage.textContent = error.message;
     }
   });
   draftList.addEventListener("click", async (event) => {
