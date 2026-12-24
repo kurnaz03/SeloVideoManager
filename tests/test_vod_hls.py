@@ -87,6 +87,43 @@ class VodHlsTests(unittest.TestCase):
         self.addCleanup(db.close)
         return db
 
+    def test_customer_playlist_proxies_authorized_live_segments(self):
+        from unittest.mock import patch
+        from selovideomanager import customers
+        with self.app.app_context():
+            db = get_db()
+            category = db.execute("SELECT id FROM live_channel_category LIMIT 1").fetchone()[0]
+            db.execute("UPDATE vod_live_channel SET live_category_id=? WHERE id=?", (category, self.channel))
+            db.commit()
+        output = self.media / "_vod_channels" / str(self.channel) / "ready_0"
+        output.mkdir(parents=True)
+        segment = "segment_0_0_000000.ts"
+        (output / segment).write_bytes(b"test-segment")
+        (output / "schedule.json").write_text(json.dumps({
+            "revision": 0, "start_at": time.time() - 1,
+            "segments": [{"file": segment, "duration": 6, "boundary": True}]
+        }), encoding="utf-8")
+        user = {"id": 1, "username": "alice", "max_connections": 1}
+        client = self.app.test_client()
+        with patch.object(customers, "_active_xtream_user", return_value=user), \
+             patch.object(customers, "_allowed_categories", return_value=(set(), set(), {category})), \
+             patch.object(customers, "_reserve_stream_slot", return_value="session"), \
+             patch.object(customers, "_finish_live_request"):
+            listing = client.get("/get.php?username=alice&password=secret&type=m3u_plus")
+            self.assertIn(f"/live/alice/secret/{self.channel}.m3u8", listing.text)
+            self.assertNotIn("/stream/test-token/", listing.text)
+            playlist = client.get(f"/live/alice/secret/{self.channel}.m3u8")
+            self.assertEqual(playlist.status_code, 200)
+            self.assertIn(f"/live/alice/secret/{self.channel}/", playlist.text)
+            response = client.get(f"/live/alice/secret/{self.channel}/segment_0_0_000000_seq_0.ts")
+            self.assertEqual(response.data, b"test-segment")
+            response.close()
+        with patch.object(customers, "_active_xtream_user", return_value=None):
+            self.assertEqual(client.get(f"/live/alice/wrong/{self.channel}.m3u8").status_code, 404)
+        with patch.object(customers, "_active_xtream_user", return_value=user), \
+             patch.object(customers, "_allowed_categories", return_value=(set(), set(), set())):
+            self.assertEqual(client.get(f"/live/alice/secret/{self.channel}.m3u8").status_code, 404)
+
     def test_clock_loops_with_discontinuity(self):
         from selovideomanager.vod_hls import live_playlist
         schedule = {"start_at": 100, "segments": [
