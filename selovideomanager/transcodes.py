@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import sqlite3
 import shutil
@@ -110,6 +111,10 @@ def init_db(app):
         job_columns = {row[1] for row in connection.execute("PRAGMA table_info(transcode_job)").fetchall()}
         if "profile_json" not in job_columns:
             connection.execute("ALTER TABLE transcode_job ADD COLUMN profile_json TEXT NOT NULL DEFAULT '{}'")
+        if "source_size" not in job_columns:
+            connection.execute("ALTER TABLE transcode_job ADD COLUMN source_size INTEGER")
+        if "telemetry_json" not in job_columns:
+            connection.execute("ALTER TABLE transcode_job ADD COLUMN telemetry_json TEXT NOT NULL DEFAULT '{}'")
 
 
 def _default_profile(preset):
@@ -918,14 +923,43 @@ def _ffmpeg_hls_command(source, output, profile, segment_pattern, progress_path)
     return command
 
 
-def _update_progress(db, job_id, progress):
-    db.execute(
-        """UPDATE transcode_job SET progress=?, updated_at=CURRENT_TIMESTAMP
-           WHERE id=? AND status='processing'""",
-        (max(0.0, min(99.0, float(progress))), job_id),
-    )
-    db.commit()
+def _source_size(relative_path):
+    try:
+        _root, source = _media_paths(relative_path)
+        return source.stat().st_size if source.is_file() else None
+    except (OSError, ValueError):
+        return None
 
+
+def _metric_number(value, maximum):
+    try:
+        number = float(str(value).strip().rstrip("x"))
+        return number if math.isfinite(number) and 0 <= number <= maximum else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _ffmpeg_metrics(values, duration):
+    speed = _metric_number(values.get("speed"), 10000)
+    elapsed = _metric_number(values.get("out_time_ms"), 10**16)
+    eta = max(0, (float(duration) - elapsed / 1_000_000) / speed) if duration and elapsed is not None and speed else None
+    encoder = str(values.get("encoder") or "")[:64]
+    if not all(c.isalnum() or c in "_-" for c in encoder):
+        encoder = ""
+    return {"encoder": encoder, "fps": _metric_number(values.get("fps"), 100000),
+            "speed": speed, "eta_seconds": round(eta) if eta is not None else None,
+            "current_size": _metric_number(values.get("total_size"), 10**16)}
+
+
+def _update_progress(db, job_id, progress, metrics=None):
+    if metrics is None:
+        db.execute("""UPDATE transcode_job SET progress=?, updated_at=CURRENT_TIMESTAMP
+                      WHERE id=? AND status='processing'""", (max(0.0, min(99.0, float(progress))), job_id))
+    else:
+        db.execute("""UPDATE transcode_job SET progress=?, telemetry_json=?, updated_at=CURRENT_TIMESTAMP
+                      WHERE id=? AND status='processing'""",
+                   (max(0.0, min(99.0, float(progress))), json.dumps(metrics), job_id))
+    db.commit()
 
 def _video_coverage(path):
     result = subprocess.run(
@@ -1635,13 +1669,15 @@ def agent_claim():
     if not row:
         db.commit()
         return jsonify(job=None)
+    source_size = _source_size(row["source_path"])
     changed = db.execute(
         """UPDATE transcode_job SET status='processing', attempts=attempts+1,
+           source_size=COALESCE(source_size, ?), telemetry_json='{}',
            started_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP
            WHERE id=? AND status='queued' AND worker_server_id=?
              AND NOT EXISTS (SELECT 1 FROM transcode_job WHERE status='processing')
              AND id=(SELECT MIN(id) FROM transcode_job WHERE status='queued')""",
-        (row["id"], server["id"]),
+        (source_size, row["id"], server["id"]),
     ).rowcount
     db.commit()
     if not changed:
@@ -1708,11 +1744,26 @@ def agent_progress(job_id):
     except (TypeError, ValueError):
         return jsonify(error="İlerleme değeri geçersiz."), 400
     db = get_db()
-    changed = db.execute(
-        """UPDATE transcode_job SET progress=?, updated_at=CURRENT_TIMESTAMP
-           WHERE id=? AND worker_server_id=? AND status='processing'""",
-        (progress, job_id, server["id"]),
-    ).rowcount
+    metrics = payload.get("metrics")
+    if isinstance(metrics, dict):
+        encoder = str(metrics.get("encoder") or "")[:64]
+        if not all(c.isalnum() or c in "_-" for c in encoder):
+            encoder = ""
+        clean = {"encoder": encoder, "fps": _metric_number(metrics.get("fps"), 100000),
+                 "speed": _metric_number(metrics.get("speed"), 10000),
+                 "eta_seconds": _metric_number(metrics.get("eta_seconds"), 10**9),
+                 "current_size": _metric_number(metrics.get("current_size"), 10**16)}
+        changed = db.execute(
+            """UPDATE transcode_job SET progress=?, telemetry_json=?, updated_at=CURRENT_TIMESTAMP
+               WHERE id=? AND worker_server_id=? AND status='processing'""",
+            (progress, json.dumps(clean), job_id, server["id"]),
+        ).rowcount
+    else:
+        changed = db.execute(
+            """UPDATE transcode_job SET progress=?, updated_at=CURRENT_TIMESTAMP
+               WHERE id=? AND worker_server_id=? AND status='processing'""",
+            (progress, job_id, server["id"]),
+        ).rowcount
     db.commit()
     return (jsonify(ok=True) if changed else (jsonify(error="İş etkin değil."), 409))
 
@@ -1857,8 +1908,13 @@ def _local_process(app, row):
         profile = _job_profile(row)
         if profile.get("logo_path"):
             profile["logo_path"] = str((root / profile["logo_path"]).resolve())
+        command = _ffmpeg_command(source, staged, profile)
+        encoder = command[command.index("-c:v") + 1]
+        db.execute("UPDATE transcode_job SET source_size=COALESCE(source_size, ?), telemetry_json='{}' WHERE id=?",
+                   (source.stat().st_size, job_id))
+        db.commit()
         process = subprocess.Popen(
-            _ffmpeg_command(source, staged, profile),
+            command,
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, bufsize=1,
         )
@@ -1866,14 +1922,18 @@ def _local_process(app, row):
             _active_local_processes[job_id] = process
         progress_value = None
         last_update = 0.0
+        metrics = {"encoder": encoder}
         for line in iter(process.stdout.readline, ""):
-            if line.startswith("out_time_ms=") and row["duration_seconds"]:
+            key, separator, value = line.strip().partition("=")
+            if separator and key in {"fps", "speed", "out_time_ms", "total_size"}:
+                metrics[key] = value
+            if key == "out_time_ms" and row["duration_seconds"]:
                 try:
-                    progress_value = float(line.split("=", 1)[1]) / 1_000_000 / row["duration_seconds"] * 100
+                    progress_value = float(value) / 1_000_000 / row["duration_seconds"] * 100
                 except ValueError:
                     pass
-            if progress_value is not None and time.monotonic() - last_update > 3:
-                _update_progress(db, job_id, progress_value)
+            if key == "progress" and progress_value is not None and time.monotonic() - last_update > 3:
+                _update_progress(db, job_id, progress_value, _ffmpeg_metrics(metrics, row["duration_seconds"]))
                 last_update = time.monotonic()
             control = db.execute(
                 "SELECT cancel_requested FROM transcode_job WHERE id=?", (job_id,)
@@ -1969,10 +2029,19 @@ def ensure_worker(app):
 @login_required
 def jobs_status():
     rows = get_db().execute(
-        """SELECT id, status, progress, error, error_report, updated_at, cancel_requested
+        """SELECT id, status, progress, error, error_report, updated_at, cancel_requested,
+                  source_size, output_size, telemetry_json
            FROM transcode_job WHERE status!='draft' ORDER BY id DESC LIMIT 100"""
     ).fetchall()
-    return jsonify(jobs=[dict(row) for row in rows])
+    jobs = []
+    for row in rows:
+        item = dict(row)
+        try:
+            item["metrics"] = json.loads(item.pop("telemetry_json") or "{}")
+        except (TypeError, ValueError):
+            item["metrics"] = {}
+        jobs.append(item)
+    return jsonify(jobs=jobs)
 
 
 @bp.post("/jobs/<int:job_id>/start")
