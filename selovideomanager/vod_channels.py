@@ -986,7 +986,15 @@ def hls_file(access_token, filename):
     directory = vod_hls.available_segment_directory(output, filename, channel["stream_revision"])
     if directory is None:
         abort(404)
-    response = send_from_directory(directory, vod_hls.segment_file(filename), conditional=True)
+    name = vod_hls.segment_file(filename)
+    schedule = vod_hls.available_schedule(output, channel["stream_revision"])
+    ticks = vod_hls.segment_timestamp_offset(schedule, filename) if schedule else 0
+    if ticks:
+        path = directory / name
+        response = Response(vod_hls.shifted_segment(path, ticks), mimetype="video/mp2t")
+        response.content_length = path.stat().st_size
+    else:
+        response = send_from_directory(directory, name, conditional=True)
+        response.mimetype = "video/mp2t"
     response.headers["Cache-Control"] = "public, max-age=30"
-    response.mimetype = "video/mp2t"
     return response
