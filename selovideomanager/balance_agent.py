@@ -27,7 +27,7 @@ from urllib.error import HTTPError, URLError
 import urllib.request
 from urllib.request import Request, urlopen
 
-AGENT_SOFTWARE_VERSION = 19
+AGENT_SOFTWARE_VERSION = 20
 
 CONFIG_PATH = Path(os.environ.get("SELO_AGENT_CONFIG", "/etc/selovideomanager-agent.env"))
 DATA_DIR = Path(os.environ.get("SELO_AGENT_DATA", "/var/lib/selovideomanager-agent"))
@@ -1649,7 +1649,9 @@ def _radio_agent_loop():
                         age = time.time() - (out / "index.m3u8").stat().st_mtime
                     except OSError:
                         age = None
-                    if process.poll() is not None or (time.monotonic() - started > 60 and (age is None or age > 30)):
+                    elapsed = time.monotonic() - started
+                    if process.poll() is not None or (age is None and elapsed > 1800) or (
+                            age is not None and age > 30 and elapsed > 60):
                         stop(cid)
                         retries[cid] = time.monotonic() + 15
                         try:
