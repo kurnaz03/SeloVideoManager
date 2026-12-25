@@ -2,7 +2,7 @@
 {% block title %}Radyo Live kanalları · SeloVideoManager{% endblock %}
 {% block content %}
 <header class="page-intro"><div><h1>Radyo Live kanalları</h1><p>Loop video ve canlı radyo sesini HLS olarak birleştir.</p></div>
-<a class="button button-secondary" href="{{ url_for('radio_live.index') }}">Kategoriler ve şablonlar</a></header>
+<a class="button button-secondary" href="{{ url_for('radio_live.index') }}">Kategoriler ve şablonlar</a><a class="button button-secondary" href="{{ url_for('radio_live.health') }}">Yayın sağlığı</a></header>
 {% macro fields(item=none) %}
   <label>Kanal adı<input name="name" maxlength="100" required value="{{ item.name if item else '' }}"></label>
   <label>Radyo kategorisi<select name="category_id" required><option value="">Kategori seçin</option>
