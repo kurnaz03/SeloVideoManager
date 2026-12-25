@@ -138,3 +138,26 @@ def status(db, channel_id):
     events = db.execute("""SELECT state,detail,log_tail,created_at FROM vod_health_event
         WHERE channel_id=? ORDER BY id DESC LIMIT 10""", (channel_id,)).fetchall()
     return {"current": dict(row) if row else None, "events": [dict(e) for e in events]}
+
+
+def summaries(db):
+    """Return one health summary per channel without probing from web requests."""
+    rows = db.execute("""SELECT ch.id,ch.is_enabled,ch.stream_revision,ch.last_error,ch.origin_error,
+        hs.revision,hs.state,hs.detail,hs.checked_at,
+        CAST(strftime('%s','now') AS INTEGER)-CAST(strftime('%s',hs.checked_at) AS INTEGER) AS age
+        FROM vod_live_channel ch LEFT JOIN vod_health_state hs ON hs.channel_id=ch.id""").fetchall()
+    result = {}
+    for row in rows:
+        error = row["origin_error"] or row["last_error"]
+        if not row["is_enabled"]:
+            state, detail = "stopped", "Yayın durduruldu."
+        elif error:
+            state, detail = "error", error
+        elif row["revision"] != row["stream_revision"] or row["state"] is None:
+            state, detail = "preparing", "İlk sağlık kontrolü bekleniyor."
+        elif row["age"] is None or row["age"] > INTERVAL * 3:
+            state, detail = "stale", "Sağlık kontrolü gecikti. VOD izleyicisini kontrol edin."
+        else:
+            state, detail = row["state"], row["detail"]
+        result[row["id"]] = {"state": state, "detail": detail, "checked_at": row["checked_at"]}
+    return result
