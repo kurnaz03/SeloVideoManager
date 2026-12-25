@@ -18,6 +18,13 @@
   </div>
 </header>
 <section class="card">
+  <section class="vod-alert" id="vod-alert" aria-label="Yayın uyarıları" hidden>
+    <div class="vod-alert-heading">
+      <strong id="vod-alert-title" role="status"></strong>
+      <button type="button" class="vod-health-filter" id="vod-alert-filter" aria-pressed="false">Sorunlu kanalları göster</button>
+    </div>
+    <details><summary>Kanalları ve hata ayrıntılarını göster</summary><ul id="vod-alert-list"></ul></details>
+  </section>
   <div class="vod-health-summary" aria-label="Yayın sağlık filtreleri">
     {% for key, label in [('all','Tümü'),('healthy','Sağlıklı'),('error','Sorunlu'),('preparing','Hazırlanıyor'),('stale','Kontrol gecikti'),('stopped','Durduruldu')] %}
     <button type="button" class="vod-health-filter" data-health-filter="{{ key }}" aria-pressed="{{ 'true' if key == 'all' else 'false' }}">{{ label }} <span data-health-count="{{ key }}">0</span></button>
@@ -50,7 +57,8 @@
         {% for channel in channels %}
         {% set state = 'live' if channel.is_running else 'error' if channel.last_error else 'starting' if channel.is_enabled else 'off' %}
         <tr data-id="{{ channel.id }}" data-name="{{ channel.name }}" data-source="{{ channel.stream_server_name or 'Ana sunucu' }}" data-server="{{ channel.stream_server_id or 'main' }}"
-            data-category="{{ channel.category_name or '' }}" data-state="{{ state }}" data-health="{{ channel.health.state }}" data-clients="{{ channel.client_count }}"
+            data-category="{{ channel.category_name or '' }}" data-state="{{ state }}" data-health="{{ channel.health.state }}"
+            data-health-detail="{{ channel.health.detail }}" data-health-url="{{ url_for('vod_channels.edit', channel_id=channel.id) }}#vod-health-section" data-clients="{{ channel.client_count }}"
             data-uptime="{{ channel.uptime_seconds if channel.uptime_seconds is not none else -1 }}">
           <td>{{ channel.id }}</td>
           <td><span class="vod-icon" aria-hidden="true">▶</span></td>
@@ -93,6 +101,14 @@
   <p id="vod-player-message" role="status"></p>
 </dialog>
 <style>
+.vod-alert[hidden]{display:none!important}
+.vod-alert{border:1px solid #e6b7b0;border-radius:6px;background:#fff3f0;color:#912b21;padding:10px 12px;margin-bottom:12px}
+.vod-alert-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.vod-alert details{margin-top:7px;font-size:.85rem}
+.vod-alert summary{cursor:pointer}
+.vod-alert ul{margin:8px 0 0;padding-left:20px}
+.vod-alert li{margin:4px 0;overflow-wrap:anywhere}
+.vod-alert a{color:inherit;text-decoration:underline}
 .vod-health-summary{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:12px}
 .vod-health-filter{display:inline-flex!important;align-items:center;gap:6px;border:1px solid #cbd2da!important;border-radius:4px!important;background:#fff!important;color:#344054!important;padding:5px 9px!important;font:inherit!important;font-size:.8rem!important;cursor:pointer}
 .vod-health-filter[aria-pressed="true"]{background:#e8edf1!important;border-color:#8493a3!important;font-weight:650!important}
@@ -150,6 +166,36 @@
   let page = 1, sort = "id", ascending = true, healthFilter = "all";
   const healthLabels = {healthy:"Sağlıklı", error:"Sorunlu", preparing:"Hazırlanıyor", stale:"Kontrol gecikti", stopped:"Durduruldu"};
   const healthButtons = [...document.querySelectorAll("[data-health-filter]")];
+  const alertPanel = document.getElementById("vod-alert"), alertTitle = document.getElementById("vod-alert-title"),
+    alertList = document.getElementById("vod-alert-list"), alertFilter = document.getElementById("vod-alert-filter");
+  let alertSignature = "";
+  function updateAlerts() {
+    const issues = rows.filter(row => ["error","stale"].includes(row.dataset.health));
+    if (!issues.length && healthFilter === "issues") {
+      healthFilter = "all";
+      healthButtons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.healthFilter === "all")));
+    }
+    alertPanel.hidden = !issues.length;
+    alertFilter.setAttribute("aria-pressed", String(healthFilter === "issues"));
+    const signature = JSON.stringify(issues.map(row => [row.dataset.id, row.dataset.health, row.dataset.healthDetail]));
+    if (signature === alertSignature) return;
+    alertSignature = signature;
+    alertTitle.textContent = issues.length + " kanalda yayın uyarısı var";
+    alertList.replaceChildren();
+    for (const row of issues) {
+      const item = document.createElement("li"), link = document.createElement("a");
+      link.href = row.dataset.healthUrl; link.textContent = row.dataset.name;
+      item.append(link, document.createTextNode(" · " + (row.dataset.healthDetail || healthLabels[row.dataset.health] || "Kontrol gerekli")));
+      alertList.appendChild(item);
+    }
+    alertFilter.setAttribute("aria-pressed", String(healthFilter === "issues"));
+  }
+  alertFilter.addEventListener("click", () => {
+    healthFilter = healthFilter === "issues" ? "all" : "issues";
+    healthButtons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.healthFilter === healthFilter)));
+    search.value = ""; server.value = ""; category.value = ""; status.value = "";
+    page = 1; updateAlerts(); render();
+  });
   function updateHealthCounts() {
     const counts = {all:rows.length};
     rows.forEach(row => counts[row.dataset.health] = (counts[row.dataset.health] || 0) + 1);
@@ -158,13 +204,13 @@
   healthButtons.forEach(button => button.addEventListener("click", () => {
     healthFilter = button.dataset.healthFilter;
     healthButtons.forEach(b => b.setAttribute("aria-pressed", String(b === button)));
-    page = 1; render();
+    page = 1; updateAlerts(); render();
   }));
   function render() {
     const term = search.value.toLocaleLowerCase("tr-TR").trim();
     const filtered = rows.filter(row => (!term || (row.dataset.name + " " + row.dataset.category).toLocaleLowerCase("tr-TR").includes(term)) &&
       (!server.value || row.dataset.server === server.value) && (!category.value || row.dataset.category === category.value) &&
-      (!status.value || row.dataset.state === status.value) && (healthFilter === "all" || row.dataset.health === healthFilter));
+      (!status.value || row.dataset.state === status.value) && (healthFilter === "all" || (healthFilter === "issues" ? ["error","stale"].includes(row.dataset.health) : row.dataset.health === healthFilter)));
     const perPage = Number(size.value), pages = Math.max(1, Math.ceil(filtered.length / perPage));
     page = Math.min(Math.max(1, page), pages);
     rows.forEach(row => row.hidden = true);
@@ -208,17 +254,18 @@
         if (info.health) {
           const label = row.querySelector("[data-health-label]");
           row.dataset.health = info.health.state;
+          row.dataset.healthDetail = info.health.detail || "";
           label.dataset.healthState = info.health.state;
           label.textContent = healthLabels[info.health.state] || "Bilinmiyor";
           label.title = (info.health.detail || "") + " · " + (info.health.checked_at || "Henüz kontrol edilmedi");
         }
         row.querySelector("[data-playing]").textContent = info.playback ? "Şimdi: " + info.playback.current : "";
       });
-      updateHealthCounts();
-      if (healthFilter !== "all") render();
+      updateHealthCounts(); updateAlerts();
+      render();
     } catch (_) {}
   }
-  updateHealthCounts(); render(); updateUptime(); refreshMetrics();
+  updateHealthCounts(); updateAlerts(); render(); updateUptime(); refreshMetrics();
   window.setInterval(updateUptime, 1000);
   window.setInterval(refreshMetrics, 10000);
 })();
