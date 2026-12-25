@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Radyo yayın sağlığı · SeloVideoManager{% endblock %}
+{% block content %}
+<header class="page-intro"><div><h1>Radyo yayın sağlığı</h1><p>Bağlantıları test et, yayın durumunu ve hata geçmişini izle.</p></div>
+<a class="button button-secondary" href="{{ url_for('radio_live.channels') }}">Radyo kanalları</a></header>
+<section class="card">
+<h2>Yayın bağlantısını test et</h2>
+<form id="probe-form" class="radio-channel-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<label>Radyo adresi<input name="audio_url" type="url" required placeholder="https://radio.example/live.m3u8"></label>
+<label>Test sunucusu<select name="stream_server_id"><option value="main">Ana sunucu</option>
+{% for server in servers %}<option value="{{ server.id }}">{{ server.name }}</option>{% endfor %}</select></label>
+<button class="button button-primary" type="submit">Link test et</button>
+</form>
+<p id="probe-result" role="status" aria-live="polite"></p>
+</section>
+<section class="card"><h2>Canlı kanallar</h2>
+<div style="overflow-x:auto"><table class="table"><thead><tr><th>Kanal</th><th>Sunucu</th><th>Durum</th><th>Kesintisiz süre</th><th>Yeniden deneme</th><th>Son hata</th><th>İşlem</th></tr></thead><tbody id="health-channels"></tbody></table></div>
+<p id="refresh-status" role="status"></p></section>
+<section class="card"><h2>Olay ve hata geçmişi</h2>
+<label>Kanal<select id="event-filter"><option value="">Tüm kanallar</option></select></label>
+<div style="overflow-x:auto"><table class="table"><thead><tr><th>Zaman (UTC)</th><th>Kanal</th><th>Durum</th><th>Açıklama</th></tr></thead><tbody id="health-events"></tbody></table></div>
+</section>
+<script>
+(() => {
+const overview = {{ url_for('radio_live.health_overview')|tojson }};
+const probe = {{ url_for('radio_live.health_probe')|tojson }};
+const resultBase = {{ url_for('radio_live.health_probe_result', job_id=0)|tojson }};
+const form = document.getElementById('probe-form'), output = document.getElementById('probe-result');
+const filter = document.getElementById('event-filter');
+const csrf = form.elements.csrf_token.value;
+const labels = {live:'Canlı',starting:'Başlıyor',stopping:'Durduruluyor',stopped:'Durduruldu',error:'Hata'};
+function cell(tr, value) {const td=document.createElement('td'); td.textContent=value ?? '—'; tr.append(td); return td;}
+function duration(s) {s=Number(s)||0; return [Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(n=>String(n).padStart(2,'0')).join(':');}
+async function test(data) {
+ output.textContent='Bağlantı test ediliyor…';
+ try {
+  const r=await fetch(probe,{method:'POST',body:data,headers:{'X-CSRFToken':csrf}});
+  const job=await r.json(); if(!r.ok) throw Error(job.error || 'Test başlatılamadı.');
+  for(let i=0;i<85;i++) {
+   await new Promise(resolve=>setTimeout(resolve,2000));
+   const response=await fetch(resultBase.replace(/0$/,String(job.id)),{cache:'no-store'});
+   if(!response.ok) throw Error('Test sonucu alınamadı.');
+   const v=await response.json();
+   if(v.state==='success'||v.state==='error') {
+    output.textContent=(v.result.message||'Test tamamlandı.')+(v.result.codec ? ' · '+v.result.codec : '')+(v.result.latency_ms ? ' · '+v.result.latency_ms+' ms' : ''); return;
+   }
+  }
+  output.textContent='Test zaman aşımına uğradı. Sunucu ajanını kontrol edin.';
+ } catch(e) {output.textContent=e.message || 'Bağlantı testi başarısız.';}
+}
+form.addEventListener('submit',e=>{e.preventDefault(); test(new FormData(form));});
+let filterSignature='';
+async function refresh() {
+ try {
+  const r=await fetch(overview+(filter.value?'?channel_id='+encodeURIComponent(filter.value):''),{cache:'no-store'});
+  if(!r.ok) throw Error();
+  const data=await r.json(), body=document.getElementById('health-channels'), events=document.getElementById('health-events');
+  body.replaceChildren(); events.replaceChildren();
+  const sig=JSON.stringify(data.channels.map(c=>[c.id,c.name]));
+  if(sig!==filterSignature) {
+   const selected=filter.value; filter.replaceChildren(new Option('Tüm kanallar',''));
+   data.channels.forEach(c=>filter.add(new Option(c.name,String(c.id))));
+   filter.value=selected; filterSignature=sig;
+  }
+  data.channels.forEach(c=>{
+   const tr=document.createElement('tr'); cell(tr,c.name); cell(tr,c.server_name||'Ana sunucu');
+   cell(tr,labels[c.state]||c.state); cell(tr,duration(c.uptime_seconds)); cell(tr,c.restart_count); cell(tr,c.last_error||'—');
+   const button=document.createElement('button'); button.type='button'; button.className='button button-secondary'; button.textContent='Test et';
+   button.onclick=()=>{const fd=new FormData();fd.append('channel_id',c.id);fd.append('csrf_token',csrf);test(fd);};
+   cell(tr,'').append(button); body.append(tr);
+  });
+  data.events.forEach(e=>{
+   const tr=document.createElement('tr');cell(tr,e.created_at);cell(tr,e.channel_name);cell(tr,labels[e.state]||e.state);
+   const detail=cell(tr,e.detail); if(e.log_tail) {
+    const box=document.createElement('details'), summary=document.createElement('summary'), pre=document.createElement('pre');
+    summary.textContent='Hata günlüğü';pre.textContent=e.log_tail;pre.style.whiteSpace='pre-wrap';box.append(summary,pre);detail.append(box);
+   } events.append(tr);
+  });
+  document.getElementById('refresh-status').textContent='Durum 10 saniyede bir yenilenir.';
+ } catch(e) {document.getElementById('refresh-status').textContent='Durum alınamadı. Oturumu ve bağlantıyı kontrol edin.';}
+}
+filter.addEventListener('change',refresh); refresh(); setInterval(refresh,10000);
+})();
+</script>
+{% endblock %}
