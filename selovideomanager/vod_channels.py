@@ -931,15 +931,40 @@ def _check_http_segment(url, token):
 @login_required
 def diagnostics(channel_id):
     channel = get_db().execute(
-        "SELECT id, name, profile_id, is_enabled, last_error, stream_revision, access_token FROM vod_live_channel WHERE id=?", (channel_id,)
+        "SELECT id, name, profile_id, is_enabled, last_error, stream_revision, access_token, stream_server_id, origin_ready_revision, origin_error FROM vod_live_channel WHERE id=?", (channel_id,)
     ).fetchone()
     if not channel:
         abort(404)
     root, output_dir = _channel_output_dir(channel_id)
     videos = list({row["id"]: dict(row) for row in _channel_videos(get_db(), channel_id)}.values())
     validation = None
+    origin_status = None
+    server = None
+    if channel["stream_server_id"]:
+        server = get_db().execute(
+            "SELECT name, ssh_host, agent_token_hash, agent_enabled FROM balance_server WHERE id=?",
+            (channel["stream_server_id"],),
+        ).fetchone()
+        origin_status = {
+            "name": server["name"] if server else "Sunucu bulunamadı",
+            "ready": channel["origin_ready_revision"] == channel["stream_revision"],
+            "error": channel["origin_error"],
+        }
     if request.method == "POST":
-        if request.form.get("action") == "playback":
+        if request.form.get("action") == "origin":
+            if not server or not server["agent_enabled"]:
+                validation = {"ok": False, "message": "Etkin balance sunucusu bulunamadı."}
+            else:
+                try:
+                    with _origin_request(server["ssh_host"], server["agent_token_hash"],
+                                         f"/vod/{channel_id}/{channel['stream_revision']}/health", timeout=5) as response:
+                        if response.status != 200:
+                            raise ValueError("Kaynak hazır değil.")
+                    validation = {"ok": True, "message": "Panel balance sunucusuna ulaştı ve segment önbelleği hazır."}
+                except (OSError, ValueError, urllib.error.URLError) as exc:
+                    validation = {"ok": False, "message": "Panel balance sunucusuna erişemedi veya önbellek hazır değil. "
+                                  "TCP 18987 erişimini ve ajan günlüğünü kontrol edin. " + str(exc)[:180]}
+        elif request.form.get("action") == "playback":
             if not channel["is_enabled"]:
                 validation = {"ok": False, "message": "Önce kanalı başlatın."}
             else:
@@ -1047,7 +1072,7 @@ def diagnostics(channel_id):
         process_state=process_state, progress_age=progress_age, build_info=build_info, videos=videos, validation=validation,
         monitor_status=monitor_status, monitor_local=dict(_monitor_state),
         monitor_alive=bool(_monitor_thread and _monitor_thread.is_alive()),
-        error=error, age=age, log_tail=log_tail,
+        error=error, age=age, log_tail=log_tail, origin_status=origin_status,
         video_ok=any(s.get("codec_type") == "video" for s in streams),
         audio_ok=any(s.get("codec_type") == "audio" for s in streams),
     )
