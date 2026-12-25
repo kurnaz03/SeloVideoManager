@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}TV kanal ayarları · SeloVideoManager{% endblock %}
+{% block content %}
+<header class="page-intro"><div><h1>{{ 'TV kanalını düzenle' if channel else 'Yeni TV kanalı' }}</h1><p>Kaynak, sunucular ve yayın modu ayarlarını belirle.</p></div></header>
+{% include "tv_nav.html" %}
+<section class="card">
+<form method="post" class="radio-channel-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>Kanal adı<input name="name" maxlength="100" required value="{{ channel.name if channel else '' }}"></label>
+  <label>TV kategorisi<select name="category_id" required><option value="">Kategori seçin</option>
+    {% for c in categories %}<option value="{{ c.id }}" {% if channel and channel.category_id == c.id %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+  </select></label>
+  <label>Kaynak URL<input type="url" name="source_url" required placeholder="https://example.com/live.m3u8" value="{{ channel.source_url if channel else '' }}"></label>
+  <label>Logo URL (isteğe bağlı)<input type="url" name="logo_url" value="{{ channel.logo_url if channel else '' }}"></label>
+  <label>EPG ID (isteğe bağlı)<input name="epg_id" maxlength="200" value="{{ channel.epg_id if channel else '' }}"></label>
+  <fieldset><legend>Yayın sunucuları</legend>
+    <label><input type="checkbox" name="use_main" value="1" {% if not channel or channel.use_main %}checked{% endif %}> Ana sunucu</label>
+    {% for s in servers %}<label><input type="checkbox" name="server_ids" value="{{ s.id }}" {% if s.id in selected %}checked{% endif %}> {{ s.name }}</label>
+    {% else %}<small>Etkin balance sunucusu bulunamadı.</small>{% endfor %}
+  </fieldset>
+  <label>Yayın modu<select name="mode" id="tv-mode">
+    {% for value,label in [('copy','Stream Copy'),('profile','Transcode profili'),('manual','Manuel transcode')] %}
+    <option value="{{ value }}" {% if (channel and channel.mode == value) or (not channel and value == 'copy') %}selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select></label>
+  <div id="tv-profile" class="tv-mode-section"><label>Transcode profili<select name="profile_id"><option value="">Profil seçin</option>
+    {% for p in profiles %}<option value="{{ p.id }}" {% if channel and channel.profile_id == p.id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}
+  </select></label></div>
+  <div id="tv-manual" class="tv-mode-section">
+    {% for key,label,options in [('encoder','Encoder',[('cpu','CPU'),('nvidia','NVIDIA GPU'),('qsv','Intel QSV')]),
+      ('codec','Video codec',[('h264','H.264'),('hevc','H.265')]),
+      ('resolution','Çözünürlük',[('original','Orijinal'),('1080','1080p'),('720','720p'),('480','480p')]),
+      ('fps','FPS',[('original','Orijinal'),('25','25'),('30','30'),('50','50'),('60','60')]),
+      ('audio','Ses',[('copy','Copy'),('aac','AAC')]),('format','Format',[('hls','HLS'),('mpegts','MPEG-TS')])] %}
+    <label>{{ label }}<select name="{{ key }}">{% for value,text in options %}
+      <option value="{{ value }}" {% if manual.get(key) == value %}selected{% endif %}>{{ text }}</option>{% endfor %}
+    </select></label>
+    {% endfor %}
+    <label>Video bitrate (kbit/s, 0 otomatik)<input type="number" name="bitrate" min="0" max="100000" value="{{ manual.get('bitrate_kbps', 0) }}"></label>
+  </div>
+  <button class="button button-primary">Kaydet</button>
+  <a class="button button-secondary" href="{{ url_for('tv_channels.index') }}">Vazgeç</a>
+</form>
+</section>
+<style>
+.radio-channel-form fieldset,.tv-mode-section{grid-column:1/-1}
+.tv-mode-section:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.radio-channel-form fieldset label{display:flex;align-items:center;gap:6px}
+.radio-channel-form fieldset input{width:auto}
+@media(max-width:540px){.tv-mode-section:not([hidden]){grid-template-columns:1fr}}
+</style>
+<script>
+(() => {
+  const mode=document.getElementById("tv-mode"), profile=document.getElementById("tv-profile"), manual=document.getElementById("tv-manual");
+  function update(){profile.hidden=mode.value!=="profile";manual.hidden=mode.value!=="manual";}
+  mode.addEventListener("change",update); update();
+})();
+</script>
+{% endblock %}
