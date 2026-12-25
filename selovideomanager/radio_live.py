@@ -14,7 +14,7 @@ from flask import Blueprint, current_app, flash, redirect, render_template, requ
 from flask_login import login_required
 
 from . import get_db, csrf
-from . import radio_health
+from . import radio_health, radio_schedule
 from .radio_engine import stream_root
 from .radio_stream_worker import parse_url, image_codec
 
@@ -74,6 +74,7 @@ def init_db(app):
         if "agent_seen_at" not in columns:
             db.execute("ALTER TABLE radio_live_channel ADD COLUMN agent_seen_at TEXT")
         radio_health.init_db(db)
+        radio_schedule.init_db(db)
         db.commit()
 
 
@@ -254,8 +255,10 @@ def delete_template(template_id):
     row = db.execute("SELECT filename FROM radio_loop_template WHERE id=?", (template_id,)).fetchone()
     if not row:
         abort(404)
-    if db.execute("SELECT 1 FROM radio_live_channel WHERE template_id=?", (template_id,)).fetchone():
+    if db.execute("SELECT 1 FROM radio_live_channel WHERE template_id=? OR scheduled_template_id=?", (template_id, template_id)).fetchone():
         flash("Bu şablonu kullanan radyo kanalları var.", "error")
+    elif db.execute("SELECT 1 FROM radio_schedule_rule WHERE template_id=?", (template_id,)).fetchone():
+        flash("Bu şablon yayın programında kullanılıyor. Önce programdan kaldırın.", "error")
     elif db.execute("SELECT 1 FROM radio_live_category WHERE default_template_id=?", (template_id,)).fetchone():
         flash("Önce bu şablonu kullanan kategorilerin varsayılanını değiştirin.", "error")
     else:
@@ -526,7 +529,7 @@ def agent_channels():
     server = _radio_agent()
     if not server:
         return jsonify(error="Ajan doğrulanamadı."), 401
-    rows = get_db().execute("""SELECT id,revision,enabled,state,audio_url,template_id FROM radio_live_channel
+    rows = get_db().execute("""SELECT id,revision,enabled,state,audio_url,COALESCE(scheduled_template_id,template_id) AS template_id FROM radio_live_channel
         WHERE stream_server_id=?""", (server["id"],)).fetchall()
     response = jsonify(channels=[dict(row) for row in rows],
         worker_sha256=hashlib.sha256(Path(__file__).with_name("radio_stream_worker.py").read_bytes()).hexdigest())
@@ -551,7 +554,7 @@ def agent_video(channel_id, revision):
     if not server:
         return jsonify(error="Ajan doğrulanamadı."), 401
     row = get_db().execute("""SELECT t.filename FROM radio_live_channel c
-        JOIN radio_loop_template t ON t.id=c.template_id WHERE c.id=? AND c.revision=?
+        JOIN radio_loop_template t ON t.id=COALESCE(c.scheduled_template_id,c.template_id) WHERE c.id=? AND c.revision=?
         AND c.stream_server_id=? AND c.enabled=1""", (channel_id, revision, server["id"])).fetchone()
     if not row:
         abort(404)
@@ -670,3 +673,77 @@ def agent_probe_complete(job_id):
     except (ValueError, TypeError):
         return jsonify(error="Geçersiz sonuç."), 400
     return jsonify(ok=True)
+
+
+
+@bp.get("/schedule")
+@login_required
+def schedule():
+    db = get_db()
+    channels = db.execute("SELECT id,name FROM radio_live_channel ORDER BY name COLLATE NOCASE").fetchall()
+    cid = request.args.get("channel_id", type=int)
+    if cid is None and channels:
+        cid = channels[0]["id"]
+    if cid is not None and not any(c["id"] == cid for c in channels):
+        abort(404)
+    settings = db.execute("SELECT * FROM radio_schedule_settings WHERE channel_id=?", (cid,)).fetchone()
+    rules = db.execute("""SELECT r.*,t.name AS template_name FROM radio_schedule_rule r
+        JOIN radio_loop_template t ON t.id=r.template_id WHERE r.channel_id=?
+        ORDER BY r.weekday,r.minute""", (cid,)).fetchall()
+    templates = db.execute("SELECT id,name FROM radio_loop_template ORDER BY name COLLATE NOCASE").fetchall()
+    return render_template("radio_schedule.html", channels=channels, cid=cid, settings=settings,
+                           rules=rules, templates=templates, zones=radio_schedule.ZONES,
+                           days=radio_schedule.DAYS)
+
+
+@bp.post("/schedule/<int:channel_id>/settings")
+@login_required
+def schedule_settings(channel_id):
+    db = get_db()
+    if not db.execute("SELECT 1 FROM radio_live_channel WHERE id=?", (channel_id,)).fetchone():
+        abort(404)
+    zone = request.form.get("timezone", "")
+    if zone not in radio_schedule.ZONES:
+        flash("Geçerli bir saat dilimi seçin.", "error")
+    else:
+        db.execute("""INSERT INTO radio_schedule_settings(channel_id,timezone,enabled) VALUES(?,?,?)
+            ON CONFLICT(channel_id) DO UPDATE SET timezone=excluded.timezone,enabled=excluded.enabled""",
+            (channel_id, zone, int(request.form.get("enabled") == "1")))
+        db.commit()
+        flash("Yayın programı ayarları kaydedildi.", "success")
+    return redirect(url_for("radio_live.schedule", channel_id=channel_id))
+
+
+@bp.post("/schedule/<int:channel_id>/rules")
+@login_required
+def schedule_rule_create(channel_id):
+    db = get_db()
+    if not db.execute("SELECT 1 FROM radio_live_channel WHERE id=?", (channel_id,)).fetchone():
+        abort(404)
+    try:
+        day = request.form.get("weekday", type=int)
+        clock = request.form.get("time", "")
+        tid = request.form.get("template_id", type=int)
+        if day not in range(7) or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", clock):
+            raise ValueError("Geçerli gün ve saat seçin.")
+        if not db.execute("SELECT 1 FROM radio_loop_template WHERE id=?", (tid,)).fetchone():
+            raise ValueError("Şablon seçin.")
+        hour, minute = map(int, clock.split(":"))
+        db.execute("INSERT INTO radio_schedule_rule(channel_id,weekday,minute,template_id) VALUES(?,?,?,?)",
+                   (channel_id, day, hour * 60 + minute, tid))
+        db.commit()
+        flash("Program satırı eklendi.", "success")
+    except (ValueError, sqlite3.IntegrityError) as exc:
+        db.rollback()
+        flash(str(exc) if isinstance(exc, ValueError) else "Bu gün ve saat için program zaten var.", "error")
+    return redirect(url_for("radio_live.schedule", channel_id=channel_id))
+
+
+@bp.post("/schedule/<int:channel_id>/rules/<int:rule_id>/delete")
+@login_required
+def schedule_rule_delete(channel_id, rule_id):
+    db = get_db()
+    db.execute("DELETE FROM radio_schedule_rule WHERE id=? AND channel_id=?", (rule_id, channel_id))
+    db.commit()
+    flash("Program satırı silindi.", "success")
+    return redirect(url_for("radio_live.schedule", channel_id=channel_id))
