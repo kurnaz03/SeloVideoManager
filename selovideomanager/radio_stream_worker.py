@@ -14,6 +14,7 @@ import ssl
 import subprocess
 import sys
 import threading
+import time
 import urllib.parse
 from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -182,7 +183,54 @@ def child_exec(parent, command):
     os.execvp(command[0], command)
 
 
+def probe_main():
+    started = time.monotonic()
+    connection = response = relay = None
+    result = {"ok": False, "message": "Ses akışı doğrulanamadı."}
+    try:
+        config = json.loads(sys.stdin.read(8193))
+        url = config["audio_url"]
+        connection, response, final_url = open_audio(url)
+        content_type = (response.getheader("Content-Type") or "").lower()
+        prefix = response.read(512)
+        hls = ("mpegurl" in content_type or prefix.lstrip().startswith(b"#EXTM3U") or
+               urllib.parse.urlsplit(final_url).path.lower().endswith(".m3u8"))
+        if not prefix or prefix.lstrip().lower().startswith((b"[playlist]", b"<?xml")):
+            raise ValueError("Geçersiz radyo akışı.")
+        response.close()
+        connection.close()
+        response = connection = None
+        relay = Relay()
+        command = [sys.executable, str(Path(__file__).resolve()), "--ffmpeg", str(os.getpid()),
+                   "ffprobe", "-v", "error", "-protocol_whitelist", "http,tcp,crypto"]
+        if hls:
+            command += ["-allowed_extensions", "ALL"]
+        command += ["-analyzeduration", "3000000", "-probesize", "1000000",
+                    "-select_streams", "a", "-show_entries", "stream=codec_name,codec_type",
+                    "-of", "json", "-i", relay.address(final_url, playlist=hls)]
+        proc = subprocess.run(command, capture_output=True, text=True, timeout=25, check=True)
+        streams = json.loads(proc.stdout).get("streams", [])
+        if streams:
+            result = {"ok": True, "kind": "hls" if hls else "direct",
+                      "codec": streams[0].get("codec_name", ""),
+                      "message": "Ses akışı doğrulandı."}
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError, http.client.HTTPException):
+        pass
+    finally:
+        if response:
+            response.close()
+        if connection:
+            connection.close()
+        if relay:
+            relay.close()
+    result["latency_ms"] = int((time.monotonic() - started) * 1000)
+    print(json.dumps(result, ensure_ascii=False))
+    return 0
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "--probe":
+        return probe_main()
     if len(sys.argv) > 1 and sys.argv[1] == "--ffmpeg":
         return child_exec(int(sys.argv[2]), sys.argv[3:])
     if len(sys.argv) > 1 and sys.argv[1] == "--config":
