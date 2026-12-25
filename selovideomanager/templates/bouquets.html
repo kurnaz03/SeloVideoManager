@@ -10,7 +10,7 @@
 {%- endmacro %}
 {% macro choices(current=none) -%}
 <div class="bq-choices">
-  {% for label, field, categories, key in [('Film kategorileri','movie_category_ids',movie_categories,'movie_ids'),('Dizi kategorileri','series_category_ids',series_categories,'series_ids'),('VOD Channels kategorileri','live_category_ids',live_categories,'live_ids'),('Radyo Live kategorileri','radio_category_ids',radio_categories,'radio_ids')] %}
+  {% for label, field, categories, key in [('Film kategorileri','movie_category_ids',movie_categories,'movie_ids'),('Dizi kategorileri','series_category_ids',series_categories,'series_ids'),('VOD Channels kategorileri','live_category_ids',live_categories,'live_ids'),('Radyo Live kategorileri','radio_category_ids',radio_categories,'radio_ids'),('TV kategorileri','tv_category_ids',tv_categories,'tv_ids')] %}
   <fieldset><legend>{{ label }}</legend>
     {% for category in categories %}
     <label><input type="checkbox" name="{{ field }}" value="{{ category.id }}" {% if current and category.id in selected[current.id][key] %}checked{% endif %}> {{ category.name }}</label>
@@ -73,6 +73,7 @@
   <p><strong>Dizi kategorileri</strong><br>{{ bouquet.series_names or 'Yok' }}</p>
   <p><strong>VOD Channels kategorileri</strong><br>{{ bouquet.live_names or 'Yok' }}</p>
   <p><strong>Radyo Live kategorileri</strong><br>{{ bouquet.radio_names or 'Yok' }}</p>
+  <p><strong>TV kategorileri</strong><br>{{ bouquet.tv_names or 'Yok' }}</p>
 </dialog>
 <dialog id="bq-edit-{{ bouquet.id }}" class="bq-dialog">
   <div class="bq-dialog-head"><h2>Bouquet düzenle</h2><button type="button" data-close>Kapat</button></div>
