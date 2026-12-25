@@ -58,13 +58,16 @@
   <div class="vod-builder" id="vod-video-builder">
     <section class="vod-panel">
       <div class="vod-panel-heading"><div><h2>Videolar</h2><p>{{ profile.name }} profilinde dönüştürülen videolar</p></div><span class="vod-count">{{ videos|length }}</span></div>
+      <label class="vod-search-label">Video ara
+        <input type="search" id="vod-search" placeholder="Video adıyla ara…" autocomplete="off">
+      </label>
       <div class="vod-selection-tools">
         <label><input type="checkbox" id="vod-select-all"> Tümünü seç</label>
         <button type="button" class="button button-secondary" data-action="add-selected" disabled>Seçilenleri ekle →</button>
       </div>
       <div class="vod-video-list" id="vod-source-list">
         {% for video in videos %}
-        <div class="vod-video-row" data-id="{{ video.id }}">
+        <div class="vod-video-row" data-id="{{ video.id }}" data-duration="{{ video.duration_seconds or 0 }}">
           <label class="vod-source-label">
             <input type="checkbox" class="vod-source-check">
             <span class="vod-video-title"><strong>{{ video.title }}</strong><small>{{ video.width or '—' }} × {{ video.height or '—' }} · {{ video.container|upper }} · {{ ((video.duration_seconds or 0)|int // 60) }} dk · {{ (video.file_size or 0)|filesizeformat }}</small></span>
@@ -78,14 +81,20 @@
     </section>
     <section class="vod-panel">
       <div class="vod-panel-heading"><div><h2>Playlist</h2><p>Yayın sırası · 7/24 döngü</p></div><span class="vod-count" id="playlist-count">0</span></div>
+      <p class="vod-total" id="vod-total" role="status">Toplam süre 00:00:00</p>
       <div class="vod-video-list playlist-list" id="vod-playlist-list"><div class="empty-state" id="playlist-empty"><strong>Playlist boş</strong><p>Soldan video ekleyerek yayın listesini oluştur.</p></div></div>
-      <div class="playlist-hint">Yukarı ve aşağı oklarıyla yayın sırasını belirleyebilirsin.</div>
+      <div class="playlist-hint">Sürükleyerek veya yukarı ve aşağı oklarıyla yayın sırasını belirleyebilirsin.</div>
     </section>
   </div>
   <div class="form-actions"><a class="button button-secondary" href="{{ url_for('vod_channels.index') }}">İptal</a><button class="button button-primary" type="submit" id="save-channel" {% if not videos or (mode == 'edit' and channel.is_enabled) %}disabled{% endif %}>{{ 'Kanalı oluştur' if mode == 'new' else 'Oynatma listesini güncelle' }}</button></div>
 </form>
 {% endif %}
 <style>
+.vod-search-label{display:grid;gap:5px;margin-bottom:10px;font-size:.88rem;font-weight:600}
+.vod-search-label input{width:100%;min-width:0;box-sizing:border-box}
+.vod-total{margin:0 0 10px;font-size:.88rem;font-weight:650;color:var(--text,#344054)}
+.playlist-drag-handle{cursor:grab;user-select:none;flex:none;color:var(--muted,#667085);padding:4px}
+.playlist-entry.is-dragging{opacity:.55}
 .vod-lifecycle{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px;padding:10px 12px;border:1px solid var(--border,#d9e1ea);border-radius:8px}
 .vod-lifecycle>div{display:flex;gap:6px;margin-left:auto}
 .vod-lifecycle small{flex-basis:100%;color:var(--muted,#667085)}
@@ -116,6 +125,13 @@
   const save = document.getElementById("save-channel");
   const initialPlaylist = {{ playlist_ids|tojson }};
   const sourceRows = [...source.querySelectorAll(".vod-video-row")];
+  const search = document.getElementById("vod-search"), total = document.getElementById("vod-total");
+  const normalize = value => value.toLocaleLowerCase("tr-TR").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ı/g, "i").trim();
+  const matchesSearch = row => normalize(row.querySelector(".vod-video-title").textContent).includes(normalize(search.value));
+  function durationText(seconds) {
+    const n = Math.max(0, Math.floor(seconds));
+    return [Math.floor(n / 3600), Math.floor(n % 3600 / 60), n % 60].map(v => String(v).padStart(2, "0")).join(":");
+  }
   const form = document.getElementById("vod-channel-form");
   const lifecycle = form.querySelector(".vod-lifecycle");
   const stop = document.getElementById("vod-stop"), start = document.getElementById("vod-start");
@@ -159,10 +175,10 @@
   if (stop) stop.addEventListener("click", () => changeRunning(stop));
   if (start) start.addEventListener("click", () => changeRunning(start));
   form.addEventListener("input", event => {
-    if (!event.target.matches(".vod-source-check, #vod-select-all")) markDirty();
+    if (!event.target.matches(".vod-source-check, #vod-select-all, #vod-search")) markDirty();
   });
   form.addEventListener("change", event => {
-    if (!event.target.matches(".vod-source-check, #vod-select-all")) markDirty();
+    if (!event.target.matches(".vod-source-check, #vod-select-all, #vod-search")) markDirty();
   });
 
   function updateSelection() {
@@ -174,18 +190,23 @@
     addSelected.disabled = checked.length === 0;
     addSelected.textContent = checked.length ? "Seçilenleri ekle (" + checked.length + ") →" : "Seçilenleri ekle →";
     sourceEmpty.hidden = available.length > 0 || sourceRows.length === 0;
+    sourceEmpty.textContent = search.value.trim() ? "Aramaya uygun video bulunamadı." : "Seçilebilecek başka video yok.";
   }
   function sync() {
     const rows = [...playlist.querySelectorAll(".playlist-entry")];
     const ids = new Set(rows.map(row => row.dataset.id));
     count.textContent = String(rows.length);
+    const durations = rows.map(row => Number(row.dataset.duration) || 0);
+    const unknown = durations.filter(value => value <= 0).length;
+    total.textContent = "Toplam süre " + durationText(durations.reduce((sum, value) => sum + value, 0)) +
+      (unknown ? " · " + unknown + " videonun süresi bilinmiyor" : "");
     empty.hidden = rows.length > 0;
     rows.forEach((row, index) => {
       row.querySelector('[data-action="up"]').disabled = index === 0;
       row.querySelector('[data-action="down"]').disabled = index === rows.length - 1;
     });
     sourceRows.forEach(row => {
-      row.hidden = ids.has(row.dataset.id);
+      row.hidden = ids.has(row.dataset.id) || !matchesSearch(row);
       if (row.hidden) row.querySelector(".vod-source-check").checked = false;
     });
     if (save) save.disabled = rows.length === 0 || running || busy;
@@ -197,6 +218,14 @@
     const row = document.createElement("div");
     row.className = "vod-video-row playlist-entry";
     row.dataset.id = sourceRow.dataset.id;
+    row.dataset.duration = sourceRow.dataset.duration;
+    const handle = document.createElement("span");
+    handle.className = "playlist-drag-handle";
+    handle.draggable = true;
+    handle.textContent = "⠿";
+    handle.title = "Sürükleyerek sırala";
+    handle.setAttribute("aria-hidden", "true");
+    row.appendChild(handle);
     row.appendChild(sourceRow.querySelector(".vod-video-title").cloneNode(true));
     const actions = document.createElement("div");
     actions.className = "vod-video-actions playlist-controls";
@@ -209,6 +238,37 @@
     row.appendChild(actions);
     playlist.appendChild(row);
   }
+  search.addEventListener("input", sync);
+  let dragged = null, dragOrder = "";
+  const order = () => [...playlist.querySelectorAll(".playlist-entry")].map(row => row.dataset.id).join(",");
+  playlist.addEventListener("dragstart", event => {
+    const handle = event.target.closest(".playlist-drag-handle");
+    if (!handle) return;
+    dragged = handle.closest(".playlist-entry");
+    dragOrder = order();
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", dragged.dataset.id);
+    dragged.classList.add("is-dragging");
+  });
+  playlist.addEventListener("dragover", event => {
+    if (!dragged) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    const target = event.target.closest(".playlist-entry");
+    if (!target || target === dragged) return;
+    const bounds = target.getBoundingClientRect();
+    playlist.insertBefore(dragged, event.clientY < bounds.top + bounds.height / 2 ? target : target.nextElementSibling);
+  });
+  playlist.addEventListener("drop", event => {
+    if (dragged) event.preventDefault();
+  });
+  playlist.addEventListener("dragend", () => {
+    if (!dragged) return;
+    dragged.classList.remove("is-dragging");
+    if (order() !== dragOrder) markDirty();
+    dragged = null;
+    sync();
+  });
   selectAll.addEventListener("change", () => {
     sourceRows.filter(row => !row.hidden).forEach(row => {
       row.querySelector(".vod-source-check").checked = selectAll.checked;
