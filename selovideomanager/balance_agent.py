@@ -27,7 +27,7 @@ from urllib.error import HTTPError, URLError
 import urllib.request
 from urllib.request import Request, urlopen
 
-AGENT_SOFTWARE_VERSION = 21
+AGENT_SOFTWARE_VERSION = 22
 
 CONFIG_PATH = Path(os.environ.get("SELO_AGENT_CONFIG", "/etc/selovideomanager-agent.env"))
 DATA_DIR = Path(os.environ.get("SELO_AGENT_DATA", "/var/lib/selovideomanager-agent"))
@@ -1733,9 +1733,9 @@ def _tv_agent_loop():
     supervisor = None
     worker = root / "worker.py"
 
-    def report(cid, revision, state, error):
+    def report(cid, revision, state, error, info=None):
         api_request(f"/tv-stream/api/agent/{cid}/{revision}/status",
-                    payload={"state": state, "error": error}, timeout=15)
+                    payload={"state": state, "error": error, "info": info or {}}, timeout=15)
 
     while True:
         try:

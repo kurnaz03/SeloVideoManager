@@ -148,25 +148,33 @@ def _table_metrics(db):
                 if config.get(key)} if config.get("mode") == "encode" else {}
         result[row["id"]] = {"enabled": bool(row["enabled"]), "revision": row["revision"], "info": info,
             "clients": row["clients"], "servers": [], "state": "starting" if row["enabled"] else "off",
-            "uptime": None}
+            "uptime": None, "measured": {}}
     for row in db.execute("""SELECT c.id,0 AS server_id,'Ana sunucu' AS name,t.state,t.error,t.live_since,
         t.revision=c.revision AND t.seen_at>datetime('now','-90 seconds') AS fresh,
-        CAST((julianday('now')-julianday(t.live_since))*86400 AS INTEGER) AS elapsed
+        CAST((julianday('now')-julianday(t.live_since))*86400 AS INTEGER) AS elapsed,t.info_json
         FROM tv_channel c LEFT JOIN tv_stream_state t ON t.channel_id=c.id AND t.server_id=0
         WHERE c.use_main=1
         UNION ALL
         SELECT c.id,s.id,s.name,t.state,t.error,t.live_since,
         t.revision=c.revision AND t.seen_at>datetime('now','-90 seconds'),
-        CAST((julianday('now')-julianday(t.live_since))*86400 AS INTEGER)
+        CAST((julianday('now')-julianday(t.live_since))*86400 AS INTEGER),t.info_json
         FROM tv_channel c JOIN tv_channel_server cs ON cs.channel_id=c.id
         JOIN balance_server s ON s.id=cs.server_id
         LEFT JOIN tv_stream_state t ON t.channel_id=c.id AND t.server_id=s.id"""):
         item = result[row["id"]]
-        state = "off" if not item["enabled"] else (row["state"] if row["fresh"] else "starting")
+        state = "off" if not item["enabled"] else (row["state"] if row["fresh"] else
+                "error" if row["state"] == "live" else "starting")
+        try:
+            measured = json.loads(row["info_json"] or "{}") if state == "live" else {}
+        except (ValueError, TypeError):
+            measured = {}
+        error = "Ajan yanıtı gecikti." if item["enabled"] and not row["fresh"] and row["state"] == "live" else row["error"] or ""
         item["servers"].append({"id": row["server_id"], "name": row["name"], "state": state,
-                                "error": row["error"] or ""})
+                                "error": error, "info": measured})
         if state == "live":
             item["state"] = "live"
+            if measured and not item["measured"]:
+                item["measured"] = measured
             if row["elapsed"] is not None:
                 item["uptime"] = max(item["uptime"] or 0, max(0, row["elapsed"]))
         elif state == "error" and item["state"] != "live":

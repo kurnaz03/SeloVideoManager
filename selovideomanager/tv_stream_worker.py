@@ -1,5 +1,7 @@
 """Standalone TV HLS worker, also distributed to authenticated balance agents."""
 import json
+import hashlib
+import inspect
 import os
 import re
 import sys
@@ -8,6 +10,8 @@ import signal
 import shutil
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
+from fractions import Fraction
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -64,6 +68,46 @@ def command(config):
     return args
 
 
+def probe_playlist(directory):
+    """Inspect generated local HLS only. Never return source URLs or ffprobe logs."""
+    directory = Path(directory)
+    playlist = directory / "index.m3u8"
+    try:
+        output = subprocess.run(
+            ["ffprobe", "-v", "error", "-analyzeduration", "3000000", "-probesize", "2000000",
+             "-show_entries", "stream=codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate,bit_rate",
+             "-of", "json", str(playlist)], capture_output=True, timeout=15, check=True)
+        if len(output.stdout) > 65536:
+            return {}
+        streams = json.loads(output.stdout).get("streams", [])
+        video = next((s for s in streams if s.get("codec_type") == "video"), {})
+        audio = next((s for s in streams if s.get("codec_type") == "audio"), {})
+        def fps(value):
+            try:
+                n = float(Fraction(str(value)))
+                return round(n, 2) if 0 < n <= 240 else 0
+            except (ValueError, ZeroDivisionError, TypeError):
+                return 0
+        duration, size, seconds = 0, 0, None
+        for line in playlist.read_text(encoding="utf-8").splitlines():
+            if line.startswith("#EXTINF:"):
+                seconds = float(line.split(":", 1)[1].split(",", 1)[0])
+            elif seconds is not None and re.fullmatch(r"seg_\d+\.ts", line):
+                try:
+                    size += (directory / line).stat().st_size
+                    duration += seconds
+                except OSError:
+                    pass
+                seconds = None
+        return {"video": str(video.get("codec_name", ""))[:24],
+                "audio": str(audio.get("codec_name", ""))[:24],
+                "width": int(video.get("width") or 0), "height": int(video.get("height") or 0),
+                "fps": fps(video.get("avg_frame_rate")) or fps(video.get("r_frame_rate")),
+                "kbps": round(size * 8 / duration / 1000) if duration > 0 else 0}
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        return {}
+
+
 class Supervisor:
     """Manage one isolated FFmpeg process per assigned channel."""
     def __init__(self, root, worker):
@@ -73,12 +117,47 @@ class Supervisor:
         self.worker = str(worker)
         self.processes = {}
         self.retry = {}
+        self.playlists = {}
+        self.probes = {}
+        self.last_probe = {}
+        self.info = {}
+        self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="tv-probe")
+
+    def telemetry(self, cid, revision, out):
+        key = (cid, revision)
+        now = time.monotonic()
+        try:
+            digest = hashlib.sha256((out / "index.m3u8").read_bytes()).digest()
+        except OSError:
+            return False, {}
+        previous = self.playlists.get(key)
+        if not previous or previous[0] != digest:
+            self.playlists[key] = (digest, now)
+        healthy = now - self.playlists[key][1] <= 35
+        future = self.probes.get(key)
+        if future and future.done():
+            self.probes.pop(key, None)
+            try:
+                self.info[key] = future.result()
+            except Exception:
+                self.info[key] = {}
+        if healthy and key not in self.probes and len(self.probes) < 2 and now - self.last_probe.get(key, -1000) >= 60:
+            self.probes[key] = self.pool.submit(probe_playlist, out)
+            self.last_probe[key] = now
+        return healthy, self.info.get(key, {})
 
     def stop(self, cid):
         entry = self.processes.pop(cid, None)
         if not entry:
             return
         process, log, _revision, _started = entry
+        key = (cid, _revision)
+        self.playlists.pop(key, None)
+        self.info.pop(key, None)
+        self.last_probe.pop(key, None)
+        future = self.probes.pop(key, None)
+        if future:
+            future.cancel()
         if process.poll() is None:
             try:
                 os.killpg(process.pid, signal.SIGTERM)
@@ -91,6 +170,12 @@ class Supervisor:
         log.close()
 
     def sync(self, rows, report):
+        # Older agents accept four status arguments.
+        try:
+            inspect.signature(report).bind(0, 0, "live", "", {})
+            emit = report
+        except TypeError:
+            emit = lambda cid, rev, state, error, info: report(cid, rev, state, error)
         wanted = {int(r["id"]): r for r in rows if r["enabled"]}
         for cid in list(self.processes):
             if cid not in wanted or self.processes[cid][2] != wanted[cid]["revision"]:
@@ -98,7 +183,7 @@ class Supervisor:
         for row in rows:
             cid, revision = int(row["id"]), int(row["revision"])
             if not row["enabled"]:
-                report(cid, revision, "stopped", "")
+                emit(cid, revision, "stopped", "", {})
                 continue
             out = self.root / f"{cid}_{revision}"
             entry = self.processes.get(cid)
@@ -110,11 +195,13 @@ class Supervisor:
                     age = None
                 if process.poll() is None and (age is None or age <= 35) and (
                         age is not None or time.monotonic() - started < 60):
-                    report(cid, revision, "live" if age is not None else "starting", "")
-                    continue
+                    healthy, info = self.telemetry(cid, revision, out) if age is not None else (True, {})
+                    if healthy:
+                        emit(cid, revision, "live" if age is not None else "starting", "", info)
+                        continue
                 self.stop(cid)
                 self.retry[cid] = time.monotonic() + 15
-                report(cid, revision, "error", "FFmpeg durdu veya HLS güncellenmiyor. Sunucudaki TV günlüğünü kontrol edin.")
+                emit(cid, revision, "error", "FFmpeg durdu veya HLS güncellenmiyor. Sunucudaki TV günlüğünü kontrol edin.", {})
                 continue
             if time.monotonic() < self.retry.get(cid, 0):
                 continue
@@ -137,10 +224,10 @@ class Supervisor:
                     log.close()
                     raise
                 self.processes[cid] = (process, log, revision, time.monotonic())
-                report(cid, revision, "starting", "")
+                emit(cid, revision, "starting", "", {})
             except (OSError, ValueError):
                 self.retry[cid] = time.monotonic() + 30
-                report(cid, revision, "error", "TV yayını başlatılamadı.")
+                emit(cid, revision, "error", "TV yayını başlatılamadı.", {})
 
 
 if __name__ == "__main__":

@@ -60,7 +60,7 @@
         <td><button class="tv-play" type="button" data-preview="{{ url_for('tv_runtime.balanced_stream', cid=c.id) }}" {% if m.state != 'live' %}disabled{% endif %} title="Önizleme" aria-label="Önizleme">▶</button></td>
         <td>{% if c.epg_id %}<span title="{{ c.epg_id }}" class="tv-epg">{{ icon('epg') }}</span>{% else %}—{% endif %}</td>
         <td><strong>{{ {'copy':'Stream Copy','profile':'Profil','manual':'Manuel'}.get(c.mode) }}</strong>
-          <small>{% if m.info %}{{ m.info.encoder }}{% if m.info.height %} · {{ m.info.height }}p{% endif %}
+          <small data-stream-info>{% if m.info %}{{ m.info.encoder }}{% if m.info.height %} · {{ m.info.height }}p{% endif %}
           {% if m.info.bitrate %} · {{ m.info.bitrate }} kbps{% endif %}{% else %}{{ c.profile_name if c.mode == 'profile' else 'Codec bilgisi yok' }}{% endif %}</small></td>
       </tr>
       {% endfor %}
@@ -101,6 +101,16 @@
   const states = {{ metrics|tojson }};
   let page=1, sort='id', asc=true, auto=false, last=Date.now();
   const labels={live:'UP',starting:'WAIT',error:'ERROR',off:'DOWN'};
+  const initialInfo=new Map(rows.map(row=>[row,row.querySelector('[data-stream-info]').textContent]));
+  function streamInfo(info){
+    if(!info || !Object.keys(info).length)return '';
+    return [info.video?.toUpperCase(),info.width && info.height ? info.width+'×'+info.height : '',
+      info.audio?.toUpperCase(),info.fps ? info.fps+' FPS' : '',info.kbps ? '≈ '+info.kbps+' kbps' : ''].filter(Boolean).join(' · ');
+  }
+  function showMeasured(row, measured){
+    const text=streamInfo(measured);
+    row.querySelector('[data-stream-info]').textContent=text||initialInfo.get(row);
+  }
   function render(){
     const term=$('tv-search').value.toLocaleLowerCase('tr-TR'), server=$('tv-server').value,
       category=$('tv-category').value, status=$('tv-status').value, size=Number($('tv-size').value);
@@ -137,6 +147,7 @@
         r.dataset.state=m.state;r.querySelector('[data-count]').textContent=m.clients;
         badge.className='tv-badge '+m.state;badge.textContent=labels[m.state]||'—';
         r.querySelector('[data-uptime]').dataset.uptime=m.uptime??'';
+        showMeasured(r,m.measured);
         r.querySelector('[data-preview]').disabled=m.state!=='live';});
       uptime();render();
     }catch(_){}
@@ -146,9 +157,10 @@
     $('tv-player-message').textContent='';video.play().catch(()=>{$('tv-player-message').textContent='Tarayıcı HLS oynatmayı desteklemeyebilir.';});});
   player.addEventListener('close',()=>{video.pause();video.removeAttribute('src');video.load();});
   document.querySelectorAll('[data-details]').forEach(b=>b.onclick=()=>{const box=$('tv-detail-content');box.replaceChildren();
-    states[b.dataset.details].servers.forEach(s=>{const p=document.createElement('p');p.textContent=s.name+' · '+(labels[s.state]||s.state)+(s.error?' · '+s.error:'');box.appendChild(p);});
+    states[b.dataset.details].servers.forEach(s=>{const p=document.createElement('p');p.textContent=s.name+' · '+(labels[s.state]||s.state)+(s.error?' · '+s.error:'')+(streamInfo(s.info)?' · '+streamInfo(s.info):'');box.appendChild(p);});
     $('tv-detail-dialog').showModal();});
   document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
+  rows.forEach(row=>showMeasured(row,states[row.dataset.id].measured));
   render();uptime();setInterval(uptime,1000);setInterval(()=>{if(auto)refresh();},10000);
 })();
 </script>

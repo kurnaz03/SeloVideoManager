@@ -18,6 +18,8 @@ bp = Blueprint("tv_runtime", __name__, url_prefix="/tv-stream")
 TV_ID_BASE = 2_000_000_000
 _guard = threading.Lock()
 _started = False
+_origin_failures = {}
+_origin_lock = threading.Lock()
 
 
 def init_db(app):
@@ -37,6 +39,8 @@ def init_db(app):
         state_columns = {r["name"] for r in db.execute("PRAGMA table_info(tv_stream_state)")}
         if "live_since" not in state_columns:
             db.execute("ALTER TABLE tv_stream_state ADD COLUMN live_since TEXT")
+        if "info_json" not in state_columns:
+            db.execute("ALTER TABLE tv_stream_state ADD COLUMN info_json TEXT NOT NULL DEFAULT '{}'")
         db.commit()
 
 
@@ -99,7 +103,7 @@ def _rows(server_id):
              "config": json.loads(r["runtime_json"]) if r["enabled"] else {}} for r in rows]
 
 
-def _report(server_id, cid, revision, state, error):
+def _report(server_id, cid, revision, state, error, info=None):
     db = get_db()
     if state not in ("starting", "live", "error", "stopped"):
         return False
@@ -112,14 +116,28 @@ def _report(server_id, cid, revision, state, error):
     enabled = db.execute("SELECT enabled FROM tv_channel WHERE id=?", (cid,)).fetchone()["enabled"]
     if not enabled:
         state, error = "stopped", ""
-    db.execute("""INSERT INTO tv_stream_state(channel_id,server_id,revision,state,error,live_since)
-        VALUES(?,?,?,?,?,CASE WHEN ?='live' THEN CURRENT_TIMESTAMP END)
+    info = info if isinstance(info, dict) and state == "live" else {}
+    clean = {}
+    for key in ("video", "audio"):
+        value = str(info.get(key, ""))[:24]
+        if re.fullmatch(r"[a-zA-Z0-9_]*", value):
+            clean[key] = value
+    for key, maximum in (("width", 16384), ("height", 8640), ("fps", 240), ("kbps", 1000000)):
+        try:
+            value = float(info.get(key, 0))
+            if 0 < value <= maximum:
+                clean[key] = round(value, 2) if key == "fps" else int(value)
+        except (ValueError, TypeError, OverflowError):
+            pass
+    db.execute("""INSERT INTO tv_stream_state(channel_id,server_id,revision,state,error,live_since,info_json)
+        VALUES(?,?,?,?,?,CASE WHEN ?='live' THEN CURRENT_TIMESTAMP END,?)
         ON CONFLICT(channel_id,server_id) DO UPDATE SET
         live_since=CASE WHEN excluded.state!='live' THEN NULL
           WHEN tv_stream_state.state='live' AND tv_stream_state.revision=excluded.revision
           THEN COALESCE(tv_stream_state.live_since,CURRENT_TIMESTAMP) ELSE CURRENT_TIMESTAMP END,
-        revision=excluded.revision,state=excluded.state,error=excluded.error,seen_at=CURRENT_TIMESTAMP""",
-        (cid, server_id, revision, state, str(error)[:300], state))
+        revision=excluded.revision,state=excluded.state,error=excluded.error,
+        info_json=excluded.info_json,seen_at=CURRENT_TIMESTAMP""",
+        (cid, server_id, revision, state, str(error)[:300], state, json.dumps(clean)))
     db.commit()
     return True
 
@@ -193,7 +211,7 @@ def status(cid, revision):
     if not server:
         return jsonify(error="Unauthorized"), 401
     payload = request.get_json(silent=True) or {}
-    ok = _report(server["id"], cid, revision, payload.get("state"), payload.get("error", ""))
+    ok = _report(server["id"], cid, revision, payload.get("state"), payload.get("error", ""), payload.get("info"))
     return jsonify(ok=ok)
 
 
@@ -222,6 +240,10 @@ def stream_response(cid, filename, server_id=None, affinity=""):
         abort(404)
     for server in servers:
         sid = server["server_id"]
+        origin_key = (cid, revision["revision"], sid)
+        with _origin_lock:
+            if _origin_failures.get(origin_key, 0) > time.monotonic():
+                continue
         try:
             if sid == 0:
                 directory = Path(current_app.config["DATABASE_PATH"]).parent / "tv-hls" / f"{cid}_{revision['revision']}"
@@ -232,13 +254,15 @@ def stream_response(cid, filename, server_id=None, affinity=""):
             else:
                 from .vod_channels import _origin_request
                 handle = _origin_request(server["ssh_host"], server["agent_token_hash"],
-                    f"/tv/{cid}/{revision['revision']}/{filename}")
+                    f"/tv/{cid}/{revision['revision']}/{filename}", timeout=5)
             if filename == "index.m3u8":
                 try:
                     raw = handle.read(1024 * 1024 + 1)
                     if len(raw) > 1024 * 1024:
                         continue
                     playlist = raw.decode("utf-8")
+                    if not playlist.startswith("#EXTM3U") or not re.search(r"(?m)^seg_\d+\.ts$", playlist):
+                        raise ValueError("Invalid HLS playlist")
                 finally:
                     handle.close()
                 return playlist, sid
@@ -253,6 +277,14 @@ def stream_response(cid, filename, server_id=None, affinity=""):
             response.headers["Cache-Control"] = "private, no-store"
             return response, sid
         except (OSError, ValueError, UnicodeError):
+            if filename == "index.m3u8":
+                with _origin_lock:
+                    _origin_failures[origin_key] = time.monotonic() + 10
+                    if len(_origin_failures) > 1024:
+                        now = time.monotonic()
+                        for key in list(_origin_failures):
+                            if _origin_failures[key] <= now:
+                                _origin_failures.pop(key, None)
             continue
     abort(503)
 
