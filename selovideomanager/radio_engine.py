@@ -68,8 +68,9 @@ def _tick(app):
                 age = time.time() - playlist.stat().st_mtime
             except OSError:
                 age = None
-            if process.poll() is not None or (time.monotonic() - started > 60 and
-                                              (age is None or age > 30)):
+            elapsed = time.monotonic() - started
+            if process.poll() is not None or (age is None and elapsed > 1800) or (
+                    age is not None and age > 30 and elapsed > 60):
                 _stop(cid)
                 try:
                     with (out / "encoder.log").open("rb") as f:
