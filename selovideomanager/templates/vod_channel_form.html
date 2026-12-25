@@ -38,6 +38,12 @@
     <progress id="vod-playback-progress" max="100" value="0" aria-label="Video ilerlemesi"></progress>
     <small id="vod-playback-time">—</small>
     <small id="vod-playback-error" role="status"></small>
+    <div class="vod-health">
+      <div class="vod-health-heading"><strong>Yayın sağlık kontrolü</strong><span id="vod-health-badge" class="vod-server-badge">Kontrol bekleniyor</span></div>
+      <small id="vod-health-detail"></small>
+      <small id="vod-health-uptime"></small>
+      <details><summary>Kesinti ve işlem geçmişi</summary><div id="vod-health-events"></div></details>
+    </div>
     <div class="vod-server-status">
       <small>Kayıtlı yayın sunucusu</small>
       <strong id="vod-server-name">—</strong>
@@ -110,6 +116,12 @@
 </form>
 {% endif %}
 <style>
+.vod-health{margin-top:12px;padding:10px 0;border-top:1px solid var(--border,#d9e1ea);display:grid;gap:5px}
+.vod-health-heading{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.vod-health details{font-size:.85rem}
+.vod-health summary{cursor:pointer}
+.vod-health-event{padding:7px 0;border-bottom:1px solid var(--border,#d9e1ea);overflow-wrap:anywhere}
+.vod-health-event pre{white-space:pre-wrap;max-height:160px;overflow:auto}
 .vod-form-actions{align-items:center;flex-wrap:wrap}
 .vod-form-actions .button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:0 14px;border:1px solid var(--border,#d9e1ea);border-radius:8px;font-size:.875rem;font-weight:600;line-height:1.2;text-decoration:none}
 .vod-form-actions .button[hidden]{display:none!important}
@@ -181,6 +193,31 @@
   const playbackTime = document.getElementById("vod-playback-time"), playbackError = document.getElementById("vod-playback-error");
   const serverName = document.getElementById("vod-server-name"), serverBadge = document.getElementById("vod-server-badge"),
     serverDetail = document.getElementById("vod-server-detail");
+  const healthBadge = document.getElementById("vod-health-badge"), healthDetail = document.getElementById("vod-health-detail"),
+    healthUptime = document.getElementById("vod-health-uptime"), healthEvents = document.getElementById("vod-health-events");
+  function paintHealth(data) {
+    if (!healthBadge) return;
+    const health = data.health || {}, current = health.current;
+    const state = data.state === "stopped" ? "stopped" : current?.state || "preparing";
+    healthBadge.textContent = ({healthy:"Sağlıklı", error:"Sorun var", preparing:"Hazırlanıyor", stopped:"Durduruldu"})[state] || "Bilinmiyor";
+    healthBadge.dataset.state = state === "healthy" ? "online" : state === "error" ? "offline" : "";
+    healthDetail.textContent = current ? current.detail + " · Son kontrol " + current.checked_at + " UTC" : "";
+    healthUptime.textContent = data.state === "stopped" ? "" : "Son başlatmadan beri: " + durationText(Number(data.uptime_seconds) || 0);
+    healthEvents.replaceChildren();
+    const events = health.events || [];
+    if (!events.length) healthEvents.textContent = "Henüz kayıt yok.";
+    for (const event of events) {
+      const row = document.createElement("div");
+      row.className = "vod-health-event";
+      row.textContent = event.created_at + " UTC · " + event.detail;
+      if (event.log_tail) {
+        const log = document.createElement("pre");
+        log.textContent = event.log_tail;
+        row.appendChild(log);
+      }
+      healthEvents.appendChild(row);
+    }
+  }
   function paintServer(server) {
     if (!serverName || !serverBadge || !serverDetail) return;
     if (!server) {
@@ -216,6 +253,7 @@
       playbackState.textContent = ({live:"Yayında", stopped:"Durduruldu", preparing:"Hazırlanıyor", error:"Hata"})[data.state] || "Bilinmiyor";
       playbackError.textContent = data.error || "";
       paintServer(data.server);
+      paintHealth(data);
       playbackSample = data.playback || null;
       playbackAt = Date.now();
       currentTitle.textContent = playbackSample?.current || "—";
