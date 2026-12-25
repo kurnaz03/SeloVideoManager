@@ -33,6 +33,16 @@
     <small>Listeyi güncellemek için önce yayını durdur. Kaydettikten sonra tekrar başlat.</small>
     <span id="vod-lifecycle-message" role="alert"></span>
   </div>
+  <section class="vod-now-playing" id="vod-now-playing" data-url="{{ url_for('vod_channels.channel_playback_status', channel_id=channel.id) }}">
+    <div class="vod-now-heading"><strong>Canlı oynatma</strong><span id="vod-playback-state">Kontrol ediliyor…</span></div>
+    <div class="vod-now-grid">
+      <div><small>Şimdi oynatılıyor</small><strong id="vod-current-title">—</strong></div>
+      <div><small>Sıradaki</small><strong id="vod-next-title">—</strong></div>
+    </div>
+    <progress id="vod-playback-progress" max="100" value="0" aria-label="Video ilerlemesi"></progress>
+    <small id="vod-playback-time">—</small>
+    <small id="vod-playback-error" role="status"></small>
+  </section>
   {% endif %}
   <div class="channel-fields">
   <label class="channel-name">Kanal adı<input type="text" name="name" maxlength="100" required value="{{ channel.name if channel else '' }}" placeholder="Ör. CineTime 1 HD"></label>
@@ -90,6 +100,13 @@
 </form>
 {% endif %}
 <style>
+.vod-now-playing{border:1px solid var(--border,#d9e1ea);border-radius:8px;padding:12px;margin-bottom:16px}
+.vod-now-heading,.vod-now-grid{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.vod-now-heading{margin-bottom:10px}.vod-now-heading span,.vod-now-playing small{color:var(--muted,#667085);font-size:.8rem}
+.vod-now-grid>div{flex:1;min-width:0;display:grid;gap:3px;overflow-wrap:anywhere}
+.vod-now-playing progress{display:block;width:100%;height:8px;margin:10px 0 4px;accent-color:#078fa9}
+#vod-playback-error{display:block;color:#b42318}
+@media(max-width:560px){.vod-now-grid{align-items:flex-start;flex-direction:column}}
 .vod-search-label{display:grid;gap:5px;margin-bottom:10px;font-size:.88rem;font-weight:600}
 .vod-search-label input{width:100%;min-width:0;box-sizing:border-box}
 .vod-total{margin:0 0 10px;font-size:.88rem;font-weight:650;color:var(--text,#344054)}
@@ -138,6 +155,45 @@
   const stateLabel = document.getElementById("vod-channel-state");
   const lifecycleMessage = document.getElementById("vod-lifecycle-message");
   let running = lifecycle?.dataset.running === "true", dirty = false, busy = false;
+  const nowPanel = document.getElementById("vod-now-playing");
+  const playbackState = document.getElementById("vod-playback-state");
+  const currentTitle = document.getElementById("vod-current-title"), nextTitle = document.getElementById("vod-next-title");
+  const playbackProgress = document.getElementById("vod-playback-progress");
+  const playbackTime = document.getElementById("vod-playback-time"), playbackError = document.getElementById("vod-playback-error");
+  let playbackSample = null, playbackAt = 0, playbackRequest = 0;
+  function paintPlayback() {
+    if (!nowPanel || !playbackSample) return;
+    const duration = Number(playbackSample.duration) || 0;
+    const elapsed = Math.min(duration, Math.max(0, (Number(playbackSample.elapsed) || 0) + (Date.now() - playbackAt) / 1000));
+    playbackProgress.value = duration ? elapsed / duration * 100 : 0;
+    playbackTime.textContent = durationText(elapsed) + " / " + durationText(duration);
+  }
+  async function refreshPlayback() {
+    if (!nowPanel || busy || document.hidden) return;
+    const requestId = ++playbackRequest;
+    try {
+      const response = await fetch(nowPanel.dataset.url, {cache: "no-store"});
+      if (!response.ok) throw new Error("Yayın bilgisi alınamadı.");
+      const data = await response.json();
+      if (requestId !== playbackRequest) return;
+      playbackState.textContent = ({live:"Yayında", stopped:"Durduruldu", preparing:"Hazırlanıyor", error:"Hata"})[data.state] || "Bilinmiyor";
+      playbackError.textContent = data.error || "";
+      playbackSample = data.playback || null;
+      playbackAt = Date.now();
+      currentTitle.textContent = playbackSample?.current || "—";
+      nextTitle.textContent = playbackSample?.next || "—";
+      if (playbackSample) paintPlayback();
+      else { playbackProgress.value = 0; playbackTime.textContent = "—"; }
+    } catch (error) {
+      if (requestId !== playbackRequest) return;
+      playbackState.textContent = "Bağlantı bekleniyor";
+      playbackError.textContent = "Yayın bilgisi yenilenemedi.";
+      playbackSample = null;
+      currentTitle.textContent = nextTitle.textContent = "—";
+      playbackProgress.value = 0;
+      playbackTime.textContent = "—";
+    }
+  }
 
   function updateControls() {
     if (!lifecycle) return;
@@ -153,6 +209,7 @@
   async function changeRunning(button) {
     if (!button || busy) return;
     busy = true;
+    playbackRequest++;
     if (lifecycleMessage) lifecycleMessage.textContent = "";
     updateControls();
     try {
@@ -170,6 +227,7 @@
     } finally {
       busy = false;
       sync();
+      refreshPlayback();
     }
   }
   if (stop) stop.addEventListener("click", () => changeRunning(stop));
@@ -299,6 +357,12 @@
     if (sourceRow) add(sourceRow);
   }
   sync();
+  if (nowPanel) {
+    refreshPlayback();
+    window.setInterval(paintPlayback, 1000);
+    window.setInterval(refreshPlayback, 10000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshPlayback(); });
+  }
 })();
 </script>
 {% endblock %}
