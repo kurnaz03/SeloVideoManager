@@ -18,6 +18,11 @@
   </div>
 </header>
 <section class="card">
+  <div class="vod-health-summary" aria-label="Yayın sağlık filtreleri">
+    {% for key, label in [('all','Tümü'),('healthy','Sağlıklı'),('error','Sorunlu'),('preparing','Hazırlanıyor'),('stale','Kontrol gecikti'),('stopped','Durduruldu')] %}
+    <button type="button" class="vod-health-filter" data-health-filter="{{ key }}" aria-pressed="{{ 'true' if key == 'all' else 'false' }}">{{ label }} <span data-health-count="{{ key }}">0</span></button>
+    {% endfor %}
+  </div>
   <div class="vod-filter-head"><button type="button" class="vod-classic" id="vod-filter-toggle" aria-expanded="false" aria-controls="vod-filter-panel">Filtrele ▾</button></div>
   <div id="vod-filter-panel" hidden><div class="vod-tools">
     <label> <span class="sr-only">Kanal ara</span><input id="vod-search" type="search" placeholder="Kanal ara…"></label>
@@ -39,13 +44,13 @@
       <thead><tr>
         <th><button data-sort="id">ID ↕</button></th><th>İkon</th><th><button data-sort="name">Name ↕</button></th>
         <th><button data-sort="source">Source ↕</button></th><th><button data-sort="clients">Clients ↕</button></th>
-        <th><button data-sort="uptime">Uptime ↕</button></th><th>Actions</th><th>Player</th><th>EPG</th><th>Stream info</th>
+        <th><button data-sort="uptime">Uptime ↕</button></th><th>Sağlık</th><th>Actions</th><th>Player</th><th>EPG</th><th>Stream info</th>
       </tr></thead>
       <tbody id="vod-rows">
         {% for channel in channels %}
         {% set state = 'live' if channel.is_running else 'error' if channel.last_error else 'starting' if channel.is_enabled else 'off' %}
         <tr data-id="{{ channel.id }}" data-name="{{ channel.name }}" data-source="{{ channel.stream_server_name or 'Ana sunucu' }}" data-server="{{ channel.stream_server_id or 'main' }}"
-            data-category="{{ channel.category_name or '' }}" data-state="{{ state }}" data-clients="{{ channel.client_count }}"
+            data-category="{{ channel.category_name or '' }}" data-state="{{ state }}" data-health="{{ channel.health.state }}" data-clients="{{ channel.client_count }}"
             data-uptime="{{ channel.uptime_seconds if channel.uptime_seconds is not none else -1 }}">
           <td>{{ channel.id }}</td>
           <td><span class="vod-icon" aria-hidden="true">▶</span></td>
@@ -55,6 +60,7 @@
           <td><span class="vod-state {{ state }}">{{ {'live':'UP','starting':'WAIT','error':'ERROR','off':'DOWN'}[state] }}</span>
             {% if channel.uptime_seconds is not none %}<small data-uptime-label="{{ channel.uptime_seconds }}"></small>{% endif %}
           </td>
+          <td><a class="vod-health-label" data-health-label data-health-state="{{ channel.health.state }}" title="{{ channel.health.detail }} · {{ channel.health.checked_at or 'Henüz kontrol edilmedi' }}" href="{{ url_for('vod_channels.diagnostics', channel_id=channel.id) }}">{{ {'healthy':'Sağlıklı','error':'Sorunlu','preparing':'Hazırlanıyor','stale':'Kontrol gecikti','stopped':'Durduruldu'}.get(channel.health.state, 'Bilinmiyor') }}</a></td>
           <td>
             <div class="vod-inline-actions">
               <a href="{{ url_for('vod_channels.edit', channel_id=channel.id) }}" title="Düzenle" aria-label="Düzenle">{{ vod_icon('edit') }}</a>
@@ -87,6 +93,14 @@
   <p id="vod-player-message" role="status"></p>
 </dialog>
 <style>
+.vod-health-summary{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:12px}
+.vod-health-filter{display:inline-flex!important;align-items:center;gap:6px;border:1px solid #cbd2da!important;border-radius:4px!important;background:#fff!important;color:#344054!important;padding:5px 9px!important;font:inherit!important;font-size:.8rem!important;cursor:pointer}
+.vod-health-filter[aria-pressed="true"]{background:#e8edf1!important;border-color:#8493a3!important;font-weight:650!important}
+.vod-health-filter span{font-variant-numeric:tabular-nums}
+.vod-health-label{display:inline-block;padding:4px 7px;border-radius:3px;background:#e8edf1;color:#475467;font-size:.76rem;font-weight:650;text-decoration:none}
+.vod-health-label[data-health-state="healthy"]{background:#e2f5e9;color:#17643c}
+.vod-health-label[data-health-state="error"]{background:#fff0ee;color:#a52a20}
+.vod-health-label[data-health-state="preparing"],.vod-health-label[data-health-state="stale"]{background:#fff4d8;color:#805500}
 #vod-filter-panel[hidden],.vod-table tbody tr[hidden]{display:none!important}
 .vod-filter-head{display:flex;justify-content:flex-end;margin-bottom:12px}
 .vod-classic,.vod-player,.vod-footer button,.vod-dialog button{background:#fff!important;color:#344054!important;border:1px solid #cbd2da!important;border-radius:4px!important;box-shadow:none!important;padding:7px 12px!important;font:inherit;cursor:pointer}
@@ -133,12 +147,24 @@
     filterPanel.hidden = !filterPanel.hidden;
     filterToggle.setAttribute("aria-expanded", String(!filterPanel.hidden));
   });
-  let page = 1, sort = "id", ascending = true;
+  let page = 1, sort = "id", ascending = true, healthFilter = "all";
+  const healthLabels = {healthy:"Sağlıklı", error:"Sorunlu", preparing:"Hazırlanıyor", stale:"Kontrol gecikti", stopped:"Durduruldu"};
+  const healthButtons = [...document.querySelectorAll("[data-health-filter]")];
+  function updateHealthCounts() {
+    const counts = {all:rows.length};
+    rows.forEach(row => counts[row.dataset.health] = (counts[row.dataset.health] || 0) + 1);
+    document.querySelectorAll("[data-health-count]").forEach(el => el.textContent = counts[el.dataset.healthCount] || 0);
+  }
+  healthButtons.forEach(button => button.addEventListener("click", () => {
+    healthFilter = button.dataset.healthFilter;
+    healthButtons.forEach(b => b.setAttribute("aria-pressed", String(b === button)));
+    page = 1; render();
+  }));
   function render() {
     const term = search.value.toLocaleLowerCase("tr-TR").trim();
     const filtered = rows.filter(row => (!term || (row.dataset.name + " " + row.dataset.category).toLocaleLowerCase("tr-TR").includes(term)) &&
       (!server.value || row.dataset.server === server.value) && (!category.value || row.dataset.category === category.value) &&
-      (!status.value || row.dataset.state === status.value));
+      (!status.value || row.dataset.state === status.value) && (healthFilter === "all" || row.dataset.health === healthFilter));
     const perPage = Number(size.value), pages = Math.max(1, Math.ceil(filtered.length / perPage));
     page = Math.min(Math.max(1, page), pages);
     rows.forEach(row => row.hidden = true);
@@ -179,11 +205,20 @@
         if (!info) return;
         row.querySelector("[data-client-count]").textContent = info.clients;
         row.dataset.clients = info.clients;
+        if (info.health) {
+          const label = row.querySelector("[data-health-label]");
+          row.dataset.health = info.health.state;
+          label.dataset.healthState = info.health.state;
+          label.textContent = healthLabels[info.health.state] || "Bilinmiyor";
+          label.title = (info.health.detail || "") + " · " + (info.health.checked_at || "Henüz kontrol edilmedi");
+        }
         row.querySelector("[data-playing]").textContent = info.playback ? "Şimdi: " + info.playback.current : "";
       });
+      updateHealthCounts();
+      if (healthFilter !== "all") render();
     } catch (_) {}
   }
-  render(); updateUptime(); refreshMetrics();
+  updateHealthCounts(); render(); updateUptime(); refreshMetrics();
   window.setInterval(updateUptime, 1000);
   window.setInterval(refreshMetrics, 10000);
 })();
