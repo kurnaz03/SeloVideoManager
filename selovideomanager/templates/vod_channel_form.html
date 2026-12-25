@@ -26,10 +26,6 @@
   {% if mode == 'edit' %}
   <div class="vod-lifecycle" data-running="{{ 'true' if channel.is_enabled else 'false' }}">
     <strong id="vod-channel-state" role="status">{{ 'Yayın açık' if channel.is_enabled else 'Yayın durduruldu' }}</strong>
-    <div>
-      <button type="button" class="button button-secondary" id="vod-stop" data-url="{{ url_for('vod_channels.stop', channel_id=channel.id) }}" {% if not channel.is_enabled %}disabled{% endif %}>Durdur</button>
-      <button type="button" class="button button-secondary" id="vod-start" data-url="{{ url_for('vod_channels.start', channel_id=channel.id) }}" {% if channel.is_enabled %}disabled{% endif %}>Başlat</button>
-    </div>
     <small>Listeyi güncellemek için önce yayını durdur. Kaydettikten sonra tekrar başlat.</small>
     <span id="vod-lifecycle-message" role="alert"></span>
   </div>
@@ -103,10 +99,20 @@
     </section>
   </div>
   <p class="vod-unsaved" id="vod-unsaved" role="status" hidden>Kaydedilmemiş değişiklikler var.</p>
-  <div class="form-actions"><a class="button button-secondary" href="{{ url_for('vod_channels.index') }}">İptal</a><button class="button button-primary" type="submit" id="save-channel" {% if not videos or (mode == 'edit' and channel.is_enabled) %}disabled{% endif %}>{{ 'Kanalı oluştur' if mode == 'new' else 'Oynatma listesini güncelle' }}</button></div>
+  <div class="form-actions vod-form-actions">
+    {% if mode == 'edit' %}
+    <button type="button" class="button button-secondary" id="vod-stop" data-url="{{ url_for('vod_channels.stop', channel_id=channel.id) }}" {% if not channel.is_enabled %}hidden disabled{% endif %}>Durdur</button>
+    <button type="button" class="button button-secondary" id="vod-start" data-url="{{ url_for('vod_channels.start', channel_id=channel.id) }}" {% if channel.is_enabled %}hidden disabled{% endif %}>Başlat</button>
+    {% endif %}
+    <button class="button button-secondary" type="submit" id="save-channel" {% if not videos or (mode == 'edit' and channel.is_enabled) %}disabled{% endif %}>{{ 'Kanalı oluştur' if mode == 'new' else 'Oynatma listesini güncelle' }}</button>
+    <a class="button button-secondary" href="{{ url_for('vod_channels.index') }}">İptal</a>
+  </div>
 </form>
 {% endif %}
 <style>
+.vod-form-actions{align-items:center;flex-wrap:wrap}
+.vod-form-actions .button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:0 14px;border:1px solid var(--border,#d9e1ea);border-radius:8px;font-size:.875rem;font-weight:600;line-height:1.2;text-decoration:none}
+.vod-form-actions .button[hidden]{display:none!important}
 .vod-server-status{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--border,#d9e1ea)}
 .vod-server-badge{border-radius:999px;padding:3px 9px;font-size:.75rem;font-weight:650;background:#edf1f5;color:#475467}
 .vod-server-badge[data-state="online"]{background:#e2f5e9;color:#17643c}
@@ -231,8 +237,8 @@
   function updateControls() {
     if (unsaved) unsaved.hidden = !dirty || submitting;
     if (!lifecycle) return;
-    if (stop) stop.disabled = !running || busy;
-    if (start) start.disabled = running || dirty || busy;
+    if (stop) { stop.hidden = !running; stop.disabled = !running || busy; }
+    if (start) { start.hidden = running; start.disabled = running || dirty || busy; }
     if (stateLabel) stateLabel.textContent = running ? "Yayın açık" : "Yayın durduruldu";
   }
   function markDirty() {
