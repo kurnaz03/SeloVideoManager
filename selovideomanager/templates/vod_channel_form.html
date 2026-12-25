@@ -47,16 +47,23 @@
   <div class="vod-builder" id="vod-video-builder">
     <section class="vod-panel">
       <div class="vod-panel-heading"><div><h2>Videolar</h2><p>{{ profile.name }} profilinde dönüştürülen videolar</p></div><span class="vod-count">{{ videos|length }}</span></div>
+      <div class="vod-selection-tools">
+        <label><input type="checkbox" id="vod-select-all"> Tümünü seç</label>
+        <button type="button" class="button button-secondary" data-action="add-selected" disabled>Seçilenleri ekle →</button>
+      </div>
       <div class="vod-video-list" id="vod-source-list">
         {% for video in videos %}
         <div class="vod-video-row" data-id="{{ video.id }}">
-          <div class="vod-video-title"><strong>{{ video.title }}</strong><small>{{ video.width or '—' }} × {{ video.height or '—' }} · {{ video.container|upper }} · {{ ((video.duration_seconds or 0)|int // 60) }} dk · {{ (video.file_size or 0)|filesizeformat }}</small></div>
-          <div class="vod-video-actions"><button type="button" class="button button-secondary" data-action="add">Ekle →</button></div>
+          <label class="vod-source-label">
+            <input type="checkbox" class="vod-source-check">
+            <span class="vod-video-title"><strong>{{ video.title }}</strong><small>{{ video.width or '—' }} × {{ video.height or '—' }} · {{ video.container|upper }} · {{ ((video.duration_seconds or 0)|int // 60) }} dk · {{ (video.file_size or 0)|filesizeformat }}</small></span>
+          </label>
         </div>
         {% else %}
         <div class="empty-state"><strong>Bu profilde video yok</strong><p>Önce bu profil ile en az bir videoyu dönüştürün.</p></div>
         {% endfor %}
       </div>
+      <div class="empty-state" id="vod-source-empty" hidden>Seçilebilecek başka video yok.</div>
     </section>
     <section class="vod-panel">
       <div class="vod-panel-heading"><div><h2>Playlist</h2><p>Yayın sırası · 7/24 döngü</p></div><span class="vod-count" id="playlist-count">0</span></div>
@@ -68,6 +75,10 @@
 </form>
 {% endif %}
 <style>
+.vod-selection-tools{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.vod-selection-tools label,.vod-source-label{display:flex;align-items:center;gap:8px;cursor:pointer}
+.vod-source-label{width:100%;min-width:0}
+.vod-source-check,#vod-select-all{width:16px!important;height:16px!important;min-height:0!important;flex:none;margin:0!important;accent-color:#078fa9}
 .channel-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:start}
 .channel-fields .channel-name,.channel-fields .channel-category{display:grid;gap:6px;min-width:0;max-width:none;margin:0;font-weight:650}
 .channel-fields input,.channel-fields select{box-sizing:border-box;width:100%;min-width:0}
@@ -83,24 +94,39 @@
   const source = document.getElementById("vod-source-list");
   const playlist = document.getElementById("vod-playlist-list");
   const empty = document.getElementById("playlist-empty");
+  const sourceEmpty = document.getElementById("vod-source-empty");
+  const selectAll = document.getElementById("vod-select-all");
+  const addSelected = builder.querySelector('[data-action="add-selected"]');
   const count = document.getElementById("playlist-count");
   const save = document.getElementById("save-channel");
   const initialPlaylist = {{ playlist_ids|tojson }};
+  const sourceRows = [...source.querySelectorAll(".vod-video-row")];
+
+  function updateSelection() {
+    const available = sourceRows.filter(row => !row.hidden);
+    const checked = available.filter(row => row.querySelector(".vod-source-check").checked);
+    selectAll.disabled = available.length === 0;
+    selectAll.checked = available.length > 0 && checked.length === available.length;
+    selectAll.indeterminate = checked.length > 0 && checked.length < available.length;
+    addSelected.disabled = checked.length === 0;
+    addSelected.textContent = checked.length ? "Seçilenleri ekle (" + checked.length + ") →" : "Seçilenleri ekle →";
+    sourceEmpty.hidden = available.length > 0 || sourceRows.length === 0;
+  }
   function sync() {
     const rows = [...playlist.querySelectorAll(".playlist-entry")];
+    const ids = new Set(rows.map(row => row.dataset.id));
     count.textContent = String(rows.length);
     empty.hidden = rows.length > 0;
     rows.forEach((row, index) => {
       row.querySelector('[data-action="up"]').disabled = index === 0;
       row.querySelector('[data-action="down"]').disabled = index === rows.length - 1;
     });
-    source.querySelectorAll(".vod-video-row").forEach(row => {
-      const addButton = row.querySelector('[data-action="add"]');
-      const selected = rows.some(item => item.dataset.id === row.dataset.id);
-      addButton.disabled = selected;
-      addButton.textContent = selected ? "Eklendi" : "Ekle →";
+    sourceRows.forEach(row => {
+      row.hidden = ids.has(row.dataset.id);
+      if (row.hidden) row.querySelector(".vod-source-check").checked = false;
     });
     if (save) save.disabled = rows.length === 0;
+    updateSelection();
   }
   function add(sourceRow) {
     if (playlist.querySelector('.playlist-entry[data-id="' + sourceRow.dataset.id + '"]')) return;
@@ -118,26 +144,32 @@
     actions.innerHTML = '<button type="button" class="button button-secondary" data-action="up" aria-label="Yukarı taşı">↑</button><button type="button" class="button button-secondary" data-action="down" aria-label="Aşağı taşı">↓</button><button type="button" class="button button-secondary" data-action="remove">Çıkar</button>';
     row.appendChild(actions);
     playlist.appendChild(row);
-    sync();
   }
-  function remove(row) {
-    row.remove();
-    sync();
-  }
+  selectAll.addEventListener("change", () => {
+    sourceRows.filter(row => !row.hidden).forEach(row => {
+      row.querySelector(".vod-source-check").checked = selectAll.checked;
+    });
+    updateSelection();
+  });
+  source.addEventListener("change", updateSelection);
   builder.addEventListener("click", event => {
     const button = event.target.closest("button[data-action]");
     if (!button) return;
-    const row = button.closest(".vod-video-row");
-    if (!row) return;
     const action = button.dataset.action;
-    if (action === "add") add(row);
-    if (action === "remove") remove(row);
+    if (action === "add-selected") {
+      sourceRows.filter(row => !row.hidden && row.querySelector(".vod-source-check").checked).forEach(add);
+      sync();
+      return;
+    }
+    const row = button.closest(".playlist-entry");
+    if (!row) return;
+    if (action === "remove") row.remove();
     if (action === "up" && row.previousElementSibling?.classList.contains("playlist-entry")) playlist.insertBefore(row,row.previousElementSibling);
     if (action === "down" && row.nextElementSibling?.classList.contains("playlist-entry")) playlist.insertBefore(row.nextElementSibling,row);
     sync();
   });
   for (const id of initialPlaylist) {
-    const sourceRow = source.querySelector('.vod-video-row[data-id="' + String(id) + '"]');
+    const sourceRow = sourceRows.find(row => row.dataset.id === String(id));
     if (sourceRow) add(sourceRow);
   }
   sync();
