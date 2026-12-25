@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% block title %}Canlı izleyiciler · SeloVideoManager{% endblock %}
+{% block content %}
+<header class="page-intro"><div><h1>Canlı izleyiciler</h1><p>VOD kanallarındaki kayıtlı izleyici bağlantıları.</p></div>
+  <a class="button button-secondary" href="{{ url_for('vod_channels.index') }}">VOD kanalları</a>
+</header>
+<section class="card viewer-monitor">
+  <div class="viewer-toolbar">
+    <strong id="viewer-total" role="status">Bağlantılar yükleniyor…</strong>
+    <label><input id="viewer-auto" type="checkbox" checked> Otomatik yenile</label>
+    <button class="button button-secondary" id="viewer-refresh" type="button">Yenile</button>
+  </div>
+  <p id="viewer-message" role="status"></p>
+  <div class="viewer-channels" id="viewer-channels" aria-label="Kanal bağlantı sayıları"></div>
+  <div class="viewer-toolbar">
+    <label>Kanal <select id="viewer-channel"><option value="">Tüm kanallar</option></select></label>
+    <span id="viewer-count"></span>
+  </div>
+  <div class="viewer-table-wrap"><table class="viewer-table">
+    <thead><tr><th>Kanal</th><th>Kullanıcı</th><th>IP adresi</th><th>Başlangıç</th><th>Son erişim</th></tr></thead>
+    <tbody id="viewer-rows"></tbody>
+  </table></div>
+  <div class="viewer-pages"><button class="button button-secondary" id="viewer-prev" type="button">‹ Önceki</button>
+    <span id="viewer-page">1 / 1</span><button class="button button-secondary" id="viewer-next" type="button">Sonraki ›</button></div>
+  <p class="viewer-note">HLS oturumları son erişimden sonra en fazla 2 dakika çevrimiçi sayılır. Panel dışındaki doğrudan yayın bağlantıları bu sayıya dahil değildir.</p>
+</section>
+<style>
+.viewer-toolbar,.viewer-pages{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.viewer-toolbar{justify-content:space-between;margin-bottom:12px}
+.viewer-toolbar label{display:flex;align-items:center;gap:8px}
+.viewer-channels{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:12px 0 18px}
+.viewer-channel{border:1px solid var(--border,#d9e1ea)!important;border-radius:6px!important;background:var(--surface,#fff)!important;color:inherit!important;padding:9px!important;text-align:left;cursor:pointer;display:grid;gap:4px}
+.viewer-channel[aria-pressed="true"]{border-color:#16835d!important;background:#e2f5e9!important;color:#17643c!important}
+.viewer-channel strong{font-size:1.15rem}
+.viewer-table-wrap{overflow-x:auto}
+.viewer-table{width:100%;border-collapse:collapse;font-size:.88rem}
+.viewer-table th,.viewer-table td{border:1px solid var(--border,#d9e1ea);padding:8px;text-align:left}
+.viewer-table th{background:#eef1f4;color:#475467}
+.viewer-pages{justify-content:flex-end;margin-top:12px}
+.viewer-note,#viewer-message{font-size:.82rem;color:var(--muted,#667085)}
+</style>
+<script>
+(() => {
+  const byId = id => document.getElementById("viewer-" + id);
+  const channel = byId("channel"), rows = byId("rows"), cards = byId("channels"), auto = byId("auto");
+  let page = 1, pages = 1, busy = false, channelSignature = "";
+  function localTime(value) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("tr-TR");
+  }
+  function selectChannel(id) {
+    channel.value = String(id || ""); page = 1; refresh();
+  }
+  function paint(data) {
+    byId("total").textContent = data.all_connections + " aktif bağlantı";
+    const signature = JSON.stringify([data.channels, channel.value]);
+    if (signature !== channelSignature) {
+      channelSignature = signature;
+      const selected = channel.value;
+      channel.replaceChildren(new Option("Tüm kanallar", ""));
+      cards.replaceChildren();
+      for (const item of data.channels) {
+        channel.add(new Option(item.name, String(item.id)));
+        const button = document.createElement("button"), name = document.createElement("span"), count = document.createElement("strong");
+        button.type = "button"; button.className = "viewer-channel";
+        button.setAttribute("aria-pressed", String(selected === String(item.id)));
+        name.textContent = item.name; count.textContent = item.connections + " bağlantı";
+        button.append(name, count); button.onclick = () => selectChannel(item.id); cards.appendChild(button);
+      }
+      channel.value = selected;
+      if (channel.selectedIndex < 0) channel.value = "";
+    }
+    rows.replaceChildren();
+    for (const item of data.connections) {
+      const row = document.createElement("tr");
+      for (const value of [item.channel_name,item.username,item.ip_address || "—",localTime(item.started_at),localTime(item.last_seen_at)]) {
+        const cell = document.createElement("td"); cell.textContent = value; row.appendChild(cell);
+      }
+      rows.appendChild(row);
+    }
+    if (!data.connections.length) {
+      const row = document.createElement("tr"), cell = document.createElement("td");
+      cell.colSpan = 5; cell.textContent = "Aktif bağlantı bulunamadı."; row.appendChild(cell); rows.appendChild(row);
+    }
+    page = data.page; pages = data.pages;
+    byId("count").textContent = data.total + " bağlantı";
+    byId("page").textContent = page + " / " + pages;
+    byId("prev").disabled = page <= 1; byId("next").disabled = page >= pages;
+    byId("message").textContent = "Son yenileme " + new Date().toLocaleTimeString("tr-TR");
+  }
+  async function refresh() {
+    if (busy) return;
+    busy = true;
+    const selected = channel.value, requestedPage = page;
+    const params = new URLSearchParams({page:String(page)});
+    if (selected) params.set("channel_id", selected);
+    try {
+      const response = await fetch("{{ url_for('viewer_monitor.status') }}?" + params, {cache:"no-store"});
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (channel.value !== selected || page !== requestedPage) return;
+      paint(data);
+    } catch (_) {
+      byId("message").textContent = "Bağlantı bilgisi alınamadı. Görünen veriler güncel olmayabilir.";
+    } finally {
+      busy = false;
+      if (channel.value !== selected || page !== requestedPage) refresh();
+    }
+  }
+  channel.onchange = () => { page = 1; refresh(); };
+  byId("refresh").onclick = refresh;
+  byId("prev").onclick = () => { if (page > 1) { page--; refresh(); } };
+  byId("next").onclick = () => { if (page < pages) { page++; refresh(); } };
+  window.setInterval(() => { if (auto.checked && !document.hidden) refresh(); }, 10000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && auto.checked) refresh(); });
+  refresh();
+})();
+</script>
+{% endblock %}
