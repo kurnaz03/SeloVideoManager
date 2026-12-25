@@ -540,6 +540,15 @@ def _playlist_response(user, auth_mode, token=None, password=None):
                     ORDER BY c.name COLLATE NOCASE,ch.name COLLATE NOCASE""", ids
             ).fetchall()
         )
+    from .tv_runtime import allowed_tv_categories
+    tv_categories = allowed_tv_categories(user)
+    if tv_categories:
+        ids = sorted(tv_categories)
+        marks = ",".join("?" for _ in ids)
+        entries.extend(("tv", row) for row in db.execute(
+            f"""SELECT ch.id,ch.name,c.name AS category_name FROM tv_channel ch
+                JOIN tv_category c ON c.id=ch.category_id
+                WHERE ch.enabled=1 AND ch.category_id IN ({marks}) ORDER BY c.name,ch.name""", ids))
     lines = ["#EXTM3U"]
     for kind, item in entries:
         if kind == "movie":
@@ -574,6 +583,15 @@ def _playlist_response(user, auth_mode, token=None, password=None):
                     "customers.episode_stream", token=token, episode_id=item["id"],
                     extension=extension, _external=True
                 )
+        elif kind == "tv":
+            from .tv_runtime import TV_ID_BASE
+            title = item["name"]
+            if auth_mode == "xtream":
+                media_url = url_for("customers.xtream_live_channel", username=user["username"],
+                    password=password, channel_id=TV_ID_BASE + item["id"], _external=True)
+            else:
+                media_url = url_for("tv_runtime.token_stream", token=token,
+                    cid=item["id"], filename="index.m3u8", _external=True)
         elif kind == "radio":
             title = item["name"]
             if auth_mode == "xtream":
@@ -760,6 +778,15 @@ def xtream_live_channel(username, password, channel_id):
     if not user:
         abort(404)
     from .radio_live import RADIO_ID_BASE, _customer_hls
+    from .tv_runtime import TV_ID_BASE
+    if channel_id >= TV_ID_BASE:
+        from .tv_runtime import customer_stream
+        cid = channel_id - TV_ID_BASE
+        if request.path.endswith(".m3u8"):
+            return customer_stream(user, cid, "index.m3u8", segment_url=lambda server, name:
+                url_for("tv_runtime.xtream_stream", username=username, password=password,
+                        cid=cid, filename=name, server=server, _external=True))
+        abort(404)
     if channel_id >= RADIO_ID_BASE:
         return _customer_hls(user, channel_id - RADIO_ID_BASE, "index.m3u8", lambda filename: url_for(
             "customers.xtream_live_segment", username=username, password=password,
@@ -778,6 +805,15 @@ def xtream_live_segment(username, password, channel_id, filename):
     if not user:
         abort(404)
     from .radio_live import RADIO_ID_BASE, _customer_hls
+    from .tv_runtime import TV_ID_BASE
+    if channel_id >= TV_ID_BASE:
+        from .tv_runtime import customer_stream
+        cid = channel_id - TV_ID_BASE
+        if request.path.endswith(".m3u8"):
+            return customer_stream(user, cid, "index.m3u8", segment_url=lambda server, name:
+                url_for("tv_runtime.xtream_stream", username=username, password=password,
+                        cid=cid, filename=name, server=server, _external=True))
+        abort(404)
     if channel_id >= RADIO_ID_BASE:
         return _customer_hls(user, channel_id - RADIO_ID_BASE, filename)
     return _authorized_live_channel(user, channel_id, filename, None)
@@ -919,6 +955,15 @@ def player_api():
             for row in db.execute(f"""SELECT id,name,category_id FROM radio_live_channel
                     WHERE enabled=1 AND category_id IN ({marks}) ORDER BY name""", ids):
                 streams.append((RADIO_ID_BASE + row["id"], row["name"], RADIO_ID_BASE + row["category_id"]))
+        from .tv_runtime import TV_ID_BASE, allowed_tv_categories
+        tv_ids = sorted(allowed_tv_categories(user))
+        if tv_ids:
+            marks = ",".join("?" for _ in tv_ids)
+            for row in db.execute(f"SELECT id,name FROM tv_category WHERE id IN ({marks}) ORDER BY name", tv_ids):
+                categories.append({"category_id": str(TV_ID_BASE + row["id"]), "category_name": row["name"], "parent_id": 0})
+            for row in db.execute(f"""SELECT id,name,category_id FROM tv_channel
+                    WHERE enabled=1 AND category_id IN ({marks}) ORDER BY name""", tv_ids):
+                streams.append((TV_ID_BASE + row["id"], row["name"], TV_ID_BASE + row["category_id"]))
         if action == "get_live_categories":
             payload = categories
         else:

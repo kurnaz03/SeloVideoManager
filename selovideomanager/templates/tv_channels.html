@@ -1,24 +1,27 @@
 {% extends "base.html" %}
 {% block title %}TV Channels · SeloVideoManager{% endblock %}
 {% block content %}
-<header class="page-intro"><div><h1>TV Channels</h1><p>TV kanallarını, kategorilerini ve yayın sunucusu ayarlarını yönet.</p></div>
-<a class="button button-primary" href="{{ url_for('tv_channels.channel_form') }}">+ TV kanalı ekle</a></header>
+<header class="page-intro"><div><h1>TV Channels</h1><p>TV yayınlarını ve sunucu durumlarını yönet.</p></div>
+<a class="button button-primary" href="{{ url_for('tv_channels.channel_form') }}">+ TV kanal ekle</a></header>
 {% include "tv_nav.html" %}
 <section class="card">
-  <h2>TV kanalları</h2>
-  <p>Bu aşamada kanal ayarları kaydedilir. Canlı yayın ve otomatik yük dağıtımı henüz etkin değildir.</p>
-  <div style="overflow-x:auto"><table class="table"><thead><tr><th>ID</th><th>Kanal</th><th>Kategori</th><th>Sunucular</th><th>Yayın modu</th><th>İşlem</th></tr></thead><tbody>
-  {% for c in channels %}<tr>
-    <td>{{ c.id }}</td><td>{{ c.name }}</td><td>{{ c.category_name }}</td>
-    <td>{% if c.use_main %}Ana sunucu{% if server_names.get(c.id) %}, {% endif %}{% endif %}{{ server_names.get(c.id, [])|join(', ') }}</td>
-    <td>{% if c.mode == 'copy' %}Stream Copy{% elif c.mode == 'profile' %}{{ c.profile_name or 'Profil seçilmeli' }}{% else %}Manuel{% endif %}</td>
-    <td><div style="display:flex;gap:6px;flex-wrap:wrap">
-      <a class="button button-secondary" href="{{ url_for('tv_channels.channel_form', channel_id=c.id) }}">Düzenle</a>
-      <form method="post" action="{{ url_for('tv_channels.channel_delete', channel_id=c.id) }}" onsubmit="return confirm('TV kanalı silinsin mi?')">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary">Sil</button>
-      </form>
-    </div></td>
-  </tr>{% else %}<tr><td colspan="6">Henüz TV kanalı yok.</td></tr>{% endfor %}
-  </tbody></table></div>
-</section>
+<div style="overflow-x:auto"><table class="table"><thead><tr><th>ID</th><th>Kanal</th><th>Kategori</th><th>Sunucu durumu</th><th>Mod</th><th>İşlemler</th></tr></thead><tbody>
+{% for c in channels %}<tr>
+<td>{{ c.id }}</td><td>{{ c.name }}</td><td>{{ c.category_name }}</td>
+<td>{% if not c.enabled %}<span>Kapalı</span>{% else %}
+{% for s in states.get(c.id, []) if s.revision == c.revision %}
+<div title="{{ s.error }}">{{ s.server_name or ('Ana sunucu' if s.server_id == 0 else 'Sunucu') }} ·
+<strong>{{ 'Yanıt yok' if not s.fresh else {'live':'Yayında','starting':'Başlıyor','error':'Hata','stopped':'Durdu'}.get(s.state,s.state) }}</strong>
+{% if s.fresh and s.state == 'live' %}<a href="{{ url_for('tv_runtime.admin_stream', cid=c.id, server_id=s.server_id, filename='index.m3u8') }}">HLS</a>{% endif %}</div>
+{% else %}Başlatma bekleniyor{% endfor %}{% endif %}</td>
+<td>{{ {'copy':'Stream Copy','profile':c.profile_name or 'Profil','manual':'Manuel'}.get(c.mode) }}</td>
+<td><div style="display:flex;gap:6px;flex-wrap:wrap">
+<form method="post" action="{{ url_for('tv_channels.stop' if c.enabled else 'tv_channels.start', channel_id=c.id) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-primary">{{ 'Durdur' if c.enabled else 'Başlat' }}</button></form>
+{% if not c.enabled %}<a class="button button-secondary" href="{{ url_for('tv_channels.channel_form', channel_id=c.id) }}">Düzenle</a>
+<form method="post" action="{{ url_for('tv_channels.channel_delete', channel_id=c.id) }}" onsubmit="return confirm('Kanal silinsin mi?')">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary">Sil</button></form>{% endif %}
+</div></td></tr>
+{% else %}<tr><td colspan="6">Henüz TV kanalı yok.</td></tr>{% endfor %}
+</tbody></table></div></section>
 {% endblock %}

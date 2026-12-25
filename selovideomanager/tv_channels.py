@@ -68,7 +68,7 @@ def _manual():
     choices = {"encoder": ("cpu", "nvidia", "qsv"), "codec": ("h264", "hevc"),
                "resolution": ("original", "1080", "720", "480"),
                "fps": ("original", "25", "30", "50", "60"), "audio": ("copy", "aac"),
-               "format": ("hls", "mpegts")}
+               "format": ("hls",)}
     for key, allowed in choices.items():
         value = request.form.get(key, allowed[0])
         if value not in allowed:
@@ -132,7 +132,41 @@ def index():
     for row in db.execute("""SELECT cs.channel_id,s.name FROM tv_channel_server cs
         JOIN balance_server s ON s.id=cs.server_id ORDER BY s.name"""):
         names.setdefault(row["channel_id"], []).append(row["name"])
-    return render_template("tv_channels.html", channels=channels, server_names=names)
+    states = {}
+    for row in db.execute("""SELECT t.*,s.name AS server_name,
+        t.seen_at>datetime('now','-90 seconds') AS fresh FROM tv_stream_state t
+        LEFT JOIN balance_server s ON s.id=t.server_id"""):
+        states.setdefault(row["channel_id"], []).append(row)
+    return render_template("tv_channels.html", channels=channels, server_names=names, states=states)
+
+
+@bp.post("/<int:channel_id>/start")
+@login_required
+def start(channel_id):
+    from .tv_runtime import _config
+    db = get_db()
+    row = db.execute("SELECT * FROM tv_channel WHERE id=?", (channel_id,)).fetchone()
+    if not row:
+        abort(404)
+    try:
+        config = _config(row)
+        db.execute("UPDATE tv_channel SET enabled=1,revision=revision+1,runtime_json=? WHERE id=? AND enabled=0",
+                   (json.dumps(config), channel_id))
+        db.commit()
+        flash("TV yayını başlatma isteği gönderildi.", "success")
+    except (ValueError, TypeError) as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("tv_channels.index"))
+
+
+@bp.post("/<int:channel_id>/stop")
+@login_required
+def stop(channel_id):
+    db = get_db()
+    db.execute("UPDATE tv_channel SET enabled=0 WHERE id=?", (channel_id,))
+    db.commit()
+    flash("TV yayını durduruluyor.", "success")
+    return redirect(url_for("tv_channels.index"))
 
 
 @bp.get("/categories")
@@ -199,6 +233,9 @@ def channel_form(channel_id=None):
     channel = db.execute("SELECT * FROM tv_channel WHERE id=?", (channel_id,)).fetchone() if channel_id else None
     if channel_id and not channel:
         abort(404)
+    if channel and channel["enabled"]:
+        flash("Düzenlemek için önce yayını durdurun.", "error")
+        return redirect(url_for("tv_channels.index"))
     if request.method == "POST":
         try:
             values, servers = _values(db)
@@ -228,7 +265,7 @@ def channel_form(channel_id=None):
 @login_required
 def channel_delete(channel_id):
     db = get_db()
-    db.execute("DELETE FROM tv_channel WHERE id=?", (channel_id,))
+    changed = db.execute("DELETE FROM tv_channel WHERE id=? AND enabled=0", (channel_id,)).rowcount
     db.commit()
-    flash("TV kanalı silindi.", "success")
+    flash("TV kanalı silindi." if changed else "Önce yayını durdurun.", "success" if changed else "error")
     return redirect(url_for("tv_channels.index"))

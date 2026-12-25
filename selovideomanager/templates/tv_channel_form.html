@@ -30,7 +30,7 @@
       ('codec','Video codec',[('h264','H.264'),('hevc','H.265')]),
       ('resolution','Çözünürlük',[('original','Orijinal'),('1080','1080p'),('720','720p'),('480','480p')]),
       ('fps','FPS',[('original','Orijinal'),('25','25'),('30','30'),('50','50'),('60','60')]),
-      ('audio','Ses',[('copy','Copy'),('aac','AAC')]),('format','Format',[('hls','HLS'),('mpegts','MPEG-TS')])] %}
+      ('audio','Ses',[('copy','Copy'),('aac','AAC')]),('format','Format',[('hls','HLS')])] %}
     <label>{{ label }}<select name="{{ key }}">{% for value,text in options %}
       <option value="{{ value }}" {% if manual.get(key) == value %}selected{% endif %}>{{ text }}</option>{% endfor %}
     </select></label>

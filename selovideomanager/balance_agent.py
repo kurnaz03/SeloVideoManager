@@ -27,7 +27,7 @@ from urllib.error import HTTPError, URLError
 import urllib.request
 from urllib.request import Request, urlopen
 
-AGENT_SOFTWARE_VERSION = 20
+AGENT_SOFTWARE_VERSION = 21
 
 CONFIG_PATH = Path(os.environ.get("SELO_AGENT_CONFIG", "/etc/selovideomanager-agent.env"))
 DATA_DIR = Path(os.environ.get("SELO_AGENT_DATA", "/var/lib/selovideomanager-agent"))
@@ -1359,6 +1359,7 @@ def _check_agent_update():
 
 
 RADIO_ORIGIN_NEEDED = threading.Event()
+TV_ORIGIN_NEEDED = threading.Event()
 VOD_ORIGIN_PORT = 18987
 VOD_CACHE = DATA_DIR / "vod-origin"
 
@@ -1372,6 +1373,28 @@ def _start_vod_origin():
             pass
 
         def do_GET(self):
+            tv = re.fullmatch(r"/tv/(\d+)/(\d+)/(index\.m3u8|seg_\d+\.ts)", self.path)
+            if tv:
+                stamp = self.headers.get("X-Selo-Time", "")
+                signature = self.headers.get("X-Selo-Signature", "")
+                try:
+                    valid_time = abs(int(time.time()) - int(stamp)) <= 60
+                except ValueError:
+                    valid_time = False
+                expected = hmac.new(key, (stamp + "\n" + self.path).encode(), hashlib.sha256).hexdigest()
+                if not valid_time or not hmac.compare_digest(signature, expected):
+                    self.send_error(403)
+                    return
+                cid, revision, name = tv.groups()
+                try:
+                    with (DATA_DIR / "tv-hls" / (cid + "_" + revision) / name).open("rb") as source:
+                        self.send_response(200)
+                        self.send_header("Content-Length", str(os.fstat(source.fileno()).st_size))
+                        self.end_headers()
+                        shutil.copyfileobj(source, self.wfile, 188 * 1024)
+                except (OSError, BrokenPipeError):
+                    return
+                return
             radio = re.fullmatch(r"/radio/(\d+)/(\d+)/(index\.m3u8|seg_\d+\.ts)", self.path)
             if radio:
                 stamp = self.headers.get("X-Selo-Time", "")
@@ -1496,9 +1519,9 @@ def _vod_origin_loop():
         try:
             result = api_request("/vod-channels/api/agent/origins", timeout=20)
             channels = result.get("channels", [])
-            if (channels or RADIO_ORIGIN_NEEDED.is_set()) and server is None:
+            if (channels or RADIO_ORIGIN_NEEDED.is_set() or TV_ORIGIN_NEEDED.is_set()) and server is None:
                 server = _start_vod_origin()
-            if not channels and not RADIO_ORIGIN_NEEDED.is_set() and server is not None:
+            if not channels and not RADIO_ORIGIN_NEEDED.is_set() and not TV_ORIGIN_NEEDED.is_set() and server is not None:
                 server.shutdown()
                 server.server_close()
                 server = None
@@ -1701,10 +1724,54 @@ def _radio_agent_loop():
         time.sleep(15)
 
 
+
+def _tv_agent_loop():
+    import runpy
+    root = DATA_DIR / "tv-work"
+    root.mkdir(parents=True, exist_ok=True)
+    root.chmod(0o700)
+    supervisor = None
+    worker = root / "worker.py"
+
+    def report(cid, revision, state, error):
+        api_request(f"/tv-stream/api/agent/{cid}/{revision}/status",
+                    payload={"state": state, "error": error}, timeout=15)
+
+    while True:
+        try:
+            result = api_request("/tv-stream/api/agent/assignments", timeout=20)
+            rows = result.get("channels", [])
+            expected = result["worker_sha256"]
+            if any(row["enabled"] for row in rows) and (
+                    not worker.exists() or hashlib.sha256(worker.read_bytes()).hexdigest() != expected):
+                payload = api_request("/tv-stream/api/agent/worker", timeout=20)
+                source = base64.b64decode(payload["source"], validate=True)
+                if len(source) > 1024 * 1024 or hashlib.sha256(source).hexdigest() != expected:
+                    raise ValueError("TV worker hash mismatch")
+                compile(source, "tv_stream_worker.py", "exec")
+                if supervisor:
+                    for cid in list(supervisor.processes):
+                        supervisor.stop(cid)
+                    supervisor = None
+                _atomic_agent_file(worker, source)
+            if supervisor is None and worker.exists():
+                supervisor = runpy.run_path(str(worker))["Supervisor"](DATA_DIR / "tv-hls", worker)
+            if supervisor:
+                supervisor.sync(rows, report)
+            if any(row["enabled"] for row in rows):
+                TV_ORIGIN_NEEDED.set()
+            else:
+                TV_ORIGIN_NEEDED.clear()
+        except Exception as error:
+            print("TV agent: " + type(error).__name__, file=sys.stderr, flush=True)
+        time.sleep(10)
+
+
 def run():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     threading.Thread(target=heartbeat_loop, name="selo-balance-heartbeat", daemon=True).start()
     threading.Thread(target=_vod_origin_loop, name="selo-vod-sync", daemon=True).start()
+    threading.Thread(target=_tv_agent_loop, name="selo-tv-sync", daemon=True).start()
     threading.Thread(target=_radio_agent_loop, name="selo-radio-sync", daemon=True).start()
     next_queue = "download"
     next_update_check = time.monotonic() + 30 + int.from_bytes(hashlib.sha256(socket.gethostname().encode()).digest()[:2], "big") % 61
