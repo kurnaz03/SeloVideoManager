@@ -1,8 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Radyo yayın sağlığı · SeloVideoManager{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/radio-ui.css', v='v1') }}">{% endblock %}
 {% block content %}
-<header class="page-intro"><div><h1>Radyo yayın sağlığı</h1><p>Bağlantıları test et, yayın durumunu ve hata geçmişini izle.</p></div>
-<a class="button button-secondary" href="{{ url_for('radio_live.channels') }}">Radyo kanalları</a></header>
+<header class="page-intro"><div><h1>Radyo yayın sağlığı</h1><p>Bağlantıları test et, yayın durumunu ve hata geçmişini izle.</p></div></header>
+{% include "radio_nav.html" %}
+
 <section class="card">
 <h2>Yayın bağlantısını test et</h2>
 <form id="probe-form" class="radio-channel-form">
