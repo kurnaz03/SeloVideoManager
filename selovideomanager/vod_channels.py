@@ -585,6 +585,22 @@ def _playback_info(db, channel_id, output, revision):
         return None
 
 
+@bp.get("/api/health-alerts")
+@login_required
+def health_alerts():
+    db = get_db()
+    health = vod_health.summaries(db)
+    names = {row["id"]: row["name"] for row in db.execute("SELECT id,name FROM vod_live_channel")}
+    alerts = [{"id": cid, "name": names.get(cid, "Kanal"), "state": item["state"],
+               "detail": item["detail"], "checked_at": item["checked_at"],
+               "url": url_for("vod_channels.edit", channel_id=cid) + "#vod-health-section"}
+              for cid, item in health.items() if item["state"] in ("error", "stale")]
+    alerts.sort(key=lambda item: (item["state"] != "error", item["name"].casefold()))
+    response = jsonify(total=len(alerts), alerts=alerts[:10])
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @bp.get("/api/table-status")
 @login_required
 def table_status():
