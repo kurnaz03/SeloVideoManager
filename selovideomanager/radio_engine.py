@@ -9,7 +9,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import get_db
+from . import get_db, radio_health
 
 _guard = threading.Lock()
 _started = False
@@ -38,15 +38,13 @@ def _stop(channel_id):
     log.close()
 
 
-def _status(db, cid, state, error=""):
-    db.execute("""UPDATE radio_live_channel SET state=?,last_error=?
-                  WHERE id=? AND (state!=? OR last_error!=?)""",
-               (state, error[:500], cid, state, error[:500]))
-    db.commit()
+def _status(db, cid, state, error="", log_tail=""):
+    radio_health.set_state(db, cid, state, error, log_tail)
 
 
 def _tick(app):
     db = get_db()
+    radio_health.tick(db)
     rows = db.execute("""SELECT c.id,c.revision,t.filename FROM radio_live_channel c
         JOIN radio_loop_template t ON t.id=c.template_id WHERE c.enabled=1 AND c.stream_server_id IS NULL""").fetchall()
     active = {r["id"]: r for r in rows}
@@ -55,11 +53,11 @@ def _tick(app):
         entry = _processes[cid]
         if cid not in active or entry[3] != active[cid]["revision"]:
             _stop(cid)
-    db.execute("UPDATE radio_live_channel SET state='stopped',last_error='' WHERE enabled=0 AND stream_server_id IS NULL AND state!='stopped'")
-    db.execute("""UPDATE radio_live_channel SET state='error',last_error='Balance ajanından yanıt alınamıyor.'
-        WHERE enabled=1 AND stream_server_id IS NOT NULL AND agent_seen_at IS NOT NULL
-        AND datetime(agent_seen_at)<datetime('now','-90 seconds')""")
-    db.commit()
+    for row in db.execute("SELECT id FROM radio_live_channel WHERE enabled=0 AND stream_server_id IS NULL AND state!='stopped'").fetchall():
+        _status(db, row["id"], "stopped")
+    for row in db.execute("""SELECT id FROM radio_live_channel WHERE enabled=1 AND stream_server_id IS NOT NULL
+            AND agent_seen_at IS NOT NULL AND datetime(agent_seen_at)<datetime('now','-90 seconds')""").fetchall():
+        _status(db, row["id"], "error", "Balance ajanından yanıt alınamıyor.")
     for cid, row in active.items():
         out = root / str(cid)
         entry = _processes.get(cid)
@@ -80,7 +78,7 @@ def _tick(app):
                         detail = f.read().decode("utf-8", "replace").strip()
                 except OSError:
                     detail = ""
-                _status(db, cid, "error", detail or "HLS yayını yanıt vermedi.")
+                _status(db, cid, "error", detail or "HLS yayını yanıt vermedi.", detail)
                 _retry[cid] = time.monotonic() + 15
             else:
                 _status(db, cid, "live" if age is not None and age <= 30 else "starting")
