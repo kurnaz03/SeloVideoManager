@@ -634,7 +634,24 @@ def channel_playback_status(channel_id):
             except (OSError, ValueError):
                 playback = None
             state = "live" if playback else "preparing"
-    response = jsonify(state=state, playback=playback, error=error)
+    if channel["stream_server_id"]:
+        server = db.execute(
+            """SELECT name, agent_enabled,
+                      CAST(strftime('%s','now') AS INTEGER) - CAST(strftime('%s',last_seen_at) AS INTEGER) AS age
+               FROM balance_server WHERE id=?""", (channel["stream_server_id"],),
+        ).fetchone()
+        age = max(0, int(server["age"])) if server and server["age"] is not None else None
+        server_status = {
+            "kind": "balance", "name": server["name"] if server else "Sunucu bulunamadı",
+            "online": bool(server and server["agent_enabled"] and age is not None and age <= 45),
+            "last_seen_seconds": age,
+            "segments_ready": bool(channel["is_enabled"] and
+                                   channel["origin_ready_revision"] == channel["stream_revision"]),
+        }
+    else:
+        server_status = {"kind": "main", "name": "Ana sunucu", "online": True,
+                         "last_seen_seconds": None, "segments_ready": state == "live"}
+    response = jsonify(state=state, playback=playback, error=error, server=server_status)
     response.headers["Cache-Control"] = "no-store"
     return response
 
