@@ -9,7 +9,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import get_db, radio_health
+from . import get_db, radio_health, radio_schedule
 
 _guard = threading.Lock()
 _started = False
@@ -45,8 +45,9 @@ def _status(db, cid, state, error="", log_tail=""):
 def _tick(app):
     db = get_db()
     radio_health.tick(db)
+    radio_schedule.apply(db)
     rows = db.execute("""SELECT c.id,c.revision,t.filename FROM radio_live_channel c
-        JOIN radio_loop_template t ON t.id=c.template_id WHERE c.enabled=1 AND c.stream_server_id IS NULL""").fetchall()
+        JOIN radio_loop_template t ON t.id=COALESCE(c.scheduled_template_id,c.template_id) WHERE c.enabled=1 AND c.stream_server_id IS NULL""").fetchall()
     active = {r["id"]: r for r in rows}
     root = stream_root(app.config["DATABASE_PATH"])
     for cid in list(_processes):
