@@ -23,7 +23,7 @@ from flask import Blueprint, abort, current_app, flash, redirect, render_templat
 from flask_login import login_required
 
 from flask import Response, jsonify
-from . import vod_hls
+from . import vod_hls, vod_health
 from . import get_db, csrf
 from .movies import _media_root
 
@@ -86,6 +86,7 @@ def init_db(app):
         if "stream_revision" not in channel_columns:
             connection.execute("ALTER TABLE vod_live_channel ADD COLUMN stream_revision INTEGER NOT NULL DEFAULT 0")
         connection.execute("CREATE TABLE IF NOT EXISTS vod_channel_cleanup (channel_id INTEGER PRIMARY KEY)")
+        vod_health.init_db(connection)
         if "live_category_id" not in channel_columns:
             connection.execute(
                 "ALTER TABLE vod_live_channel ADD COLUMN live_category_id INTEGER REFERENCES live_channel_category(id) ON DELETE SET NULL"
@@ -407,13 +408,12 @@ def _monitor(app, stop_event=None):
                                 continue
                         with app.app_context():
                             db = get_db()
-                            channels = {
-                                int(row["id"]): row["stream_revision"]
-                                for row in db.execute(
-                                    "SELECT id, stream_revision FROM vod_live_channel WHERE is_enabled=1"
-                                )
-                            }
+                            active = db.execute(
+                                "SELECT id, stream_revision, stream_server_id FROM vod_live_channel WHERE is_enabled=1"
+                            ).fetchall()
+                            channels = {int(row["id"]): row["stream_revision"] for row in active}
                             _reconcile(app, db, channels)
+                            vod_health.tick(db, active, _channel_output_dir, _origin_request, _builds)
                             for row in db.execute("SELECT channel_id FROM vod_channel_cleanup").fetchall():
                                 channel_id = int(row["channel_id"])
                                 if channel_id in _processes:
@@ -616,7 +616,7 @@ def channel_playback_status(channel_id):
     db = get_db()
     channel = db.execute(
         """SELECT id, is_enabled, stream_revision, stream_server_id, origin_ready_revision,
-                  origin_error, last_error FROM vod_live_channel WHERE id=?""", (channel_id,),
+                  origin_error, last_error, enabled_at FROM vod_live_channel WHERE id=?""", (channel_id,),
     ).fetchone()
     if not channel:
         abort(404)
@@ -651,7 +651,19 @@ def channel_playback_status(channel_id):
     else:
         server_status = {"kind": "main", "name": "Ana sunucu", "online": True,
                          "last_seen_seconds": None, "segments_ready": state == "live"}
-    response = jsonify(state=state, playback=playback, error=error, server=server_status)
+    health = vod_health.status(db, channel_id)
+    if not channel["is_enabled"]:
+        health["current"] = None
+    elif health["current"]:
+        revision = db.execute("SELECT revision FROM vod_health_state WHERE channel_id=?", (channel_id,)).fetchone()
+        if not revision or revision["revision"] != channel["stream_revision"]:
+            health["current"] = None
+    elapsed = db.execute(
+        "SELECT MAX(0, CAST(strftime('%s','now') AS INTEGER)-CAST(strftime('%s',?) AS INTEGER))",
+        (channel["enabled_at"],),
+    ).fetchone()[0] if channel["is_enabled"] and channel["enabled_at"] else 0
+    response = jsonify(state=state, playback=playback, error=error, server=server_status,
+                       health=health, uptime_seconds=elapsed or 0)
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -876,7 +888,7 @@ def edit(channel_id):
 @login_required
 def start(channel_id):
     db = get_db()
-    channel = db.execute("SELECT id FROM vod_live_channel WHERE id=?", (channel_id,)).fetchone()
+    channel = db.execute("SELECT id, is_enabled FROM vod_live_channel WHERE id=?", (channel_id,)).fetchone()
     if not channel:
         abort(404)
     count = db.execute("SELECT COUNT(*) FROM vod_live_channel_item WHERE channel_id=?", (channel_id,)).fetchone()[0]
@@ -889,6 +901,9 @@ def start(channel_id):
             "UPDATE vod_live_channel SET is_enabled=1, enabled_at=CASE WHEN is_enabled=0 THEN CURRENT_TIMESTAMP ELSE enabled_at END, origin_ready_revision=CASE WHEN is_enabled=0 THEN -1 ELSE origin_ready_revision END, origin_error='', last_error='', updated_at=CURRENT_TIMESTAMP WHERE id=?",
             (channel_id,),
         )
+        if not channel["is_enabled"]:
+            db.execute("DELETE FROM vod_health_state WHERE channel_id=?", (channel_id,))
+            vod_health._event(db, channel_id, "started", "Yayın başlatıldı.", Path("."))
         db.commit()
         if request.headers.get("X-Requested-With") == "XMLHttpRequest":
             return jsonify(ok=True, enabled=True)
@@ -904,6 +919,9 @@ def stop(channel_id):
         "UPDATE vod_live_channel SET is_enabled=0, enabled_at=NULL, origin_ready_revision=-1, origin_error='', updated_at=CURRENT_TIMESTAMP WHERE id=?",
         (channel_id,),
     )
+    db.execute("DELETE FROM vod_health_state WHERE channel_id=?", (channel_id,))
+    if db.execute("SELECT 1 FROM vod_live_channel WHERE id=?", (channel_id,)).fetchone():
+        vod_health._event(db, channel_id, "stopped", "Yayın durduruldu.", Path("."))
     db.commit()
     if request.headers.get("X-Requested-With") == "XMLHttpRequest":
         return jsonify(ok=True, enabled=False)
