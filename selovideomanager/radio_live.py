@@ -14,6 +14,7 @@ from flask import Blueprint, current_app, flash, redirect, render_template, requ
 from flask_login import login_required
 
 from . import get_db, csrf
+from . import radio_health
 from .radio_engine import stream_root
 from .radio_stream_worker import parse_url
 
@@ -70,6 +71,7 @@ def init_db(app):
             db.execute("ALTER TABLE radio_live_channel ADD COLUMN stream_server_id INTEGER REFERENCES balance_server(id)")
         if "agent_seen_at" not in columns:
             db.execute("ALTER TABLE radio_live_channel ADD COLUMN agent_seen_at TEXT")
+        radio_health.init_db(db)
         db.commit()
 
 
@@ -322,8 +324,12 @@ def edit_channel(channel_id):
 @login_required
 def start_channel(channel_id):
     db = get_db()
+    old = db.execute("SELECT state FROM radio_live_channel WHERE id=?", (channel_id,)).fetchone()
     changed = db.execute("""UPDATE radio_live_channel SET enabled=1,revision=revision+1,
         state='starting',last_error='',agent_seen_at=CURRENT_TIMESTAMP WHERE id=? AND enabled=0 AND state='stopped'""", (channel_id,)).rowcount
+    if changed:
+        radio_health.begin(db, channel_id)
+        radio_health.record(db, channel_id, old["state"], "starting")
     db.commit()
     flash("Radyo yayını başlatılıyor." if changed else "Kanal başlatılamadı.", "success" if changed else "error")
     return redirect(url_for("radio_live.channels"))
@@ -333,7 +339,10 @@ def start_channel(channel_id):
 @login_required
 def stop_channel(channel_id):
     db = get_db()
-    db.execute("UPDATE radio_live_channel SET enabled=0,state='stopping' WHERE id=? AND enabled=1", (channel_id,))
+    old = db.execute("SELECT state FROM radio_live_channel WHERE id=? AND enabled=1", (channel_id,)).fetchone()
+    if old:
+        db.execute("UPDATE radio_live_channel SET enabled=0,state='stopping' WHERE id=?", (channel_id,))
+        radio_health.record(db, channel_id, old["state"], "stopping")
     db.commit()
     flash("Radyo yayını durduruluyor.", "success")
     return redirect(url_for("radio_live.channels"))
@@ -343,6 +352,10 @@ def stop_channel(channel_id):
 @login_required
 def delete_channel(channel_id):
     db = get_db()
+    if db.execute("SELECT 1 FROM radio_live_channel WHERE id=? AND enabled=0 AND state='stopped'",
+                  (channel_id,)).fetchone():
+        db.execute("DELETE FROM radio_health_event WHERE channel_id=?", (channel_id,))
+        db.execute("DELETE FROM radio_health_state WHERE channel_id=?", (channel_id,))
     changed = db.execute("DELETE FROM radio_live_channel WHERE id=? AND enabled=0 AND state='stopped'",
                          (channel_id,)).rowcount
     db.commit()
@@ -498,7 +511,8 @@ def agent_channels():
         return jsonify(error="Ajan doğrulanamadı."), 401
     rows = get_db().execute("""SELECT id,revision,enabled,state,audio_url,template_id FROM radio_live_channel
         WHERE stream_server_id=?""", (server["id"],)).fetchall()
-    response = jsonify(channels=[dict(row) for row in rows])
+    response = jsonify(channels=[dict(row) for row in rows],
+        worker_sha256=hashlib.sha256(Path(__file__).with_name("radio_stream_worker.py").read_bytes()).hexdigest())
     response.headers["Cache-Control"] = "private, no-store"
     return response
 
@@ -540,10 +554,102 @@ def agent_status(channel_id, revision):
     if state not in ("starting", "live", "error", "stopped"):
         return jsonify(error="Geçersiz durum."), 400
     db = get_db()
+    old = db.execute("SELECT state,enabled FROM radio_live_channel WHERE id=? AND revision=? AND stream_server_id=?", (channel_id, revision, server["id"])).fetchone()
     changed = db.execute("""UPDATE radio_live_channel SET
         state=CASE WHEN enabled=0 THEN 'stopped' ELSE ? END,
         last_error=CASE WHEN enabled=0 THEN '' ELSE ? END,agent_seen_at=CURRENT_TIMESTAMP
         WHERE id=? AND revision=? AND stream_server_id=?""",
-        (state, str(payload.get("error") or "")[:500], channel_id, revision, server["id"])).rowcount
+        (state, radio_health.clean_log(payload.get("error"))[:500], channel_id, revision, server["id"])).rowcount
+    if changed and old:
+        radio_health.record(db, channel_id, old["state"], state if old["enabled"] else "stopped",
+                            payload.get("error", "") if old["enabled"] else "", payload.get("log_tail", ""))
     db.commit()
     return jsonify(ok=bool(changed))
+
+
+
+@bp.get("/health")
+@login_required
+def health():
+    servers = get_db().execute("""SELECT id,name FROM balance_server WHERE agent_enabled=1
+        AND agent_token_hash!='' AND ssh_host!='' ORDER BY name""").fetchall()
+    return render_template("radio_health.html", servers=servers)
+
+
+@bp.get("/api/health/overview")
+@login_required
+def health_overview():
+    db = get_db()
+    response = jsonify(channels=radio_health.overview(db),
+                       events=radio_health.events(db, request.args.get("channel_id", type=int)))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@bp.post("/health/probe")
+@login_required
+def health_probe():
+    db = get_db()
+    cid = request.form.get("channel_id", type=int)
+    if cid is not None:
+        row = db.execute("SELECT audio_url,stream_server_id FROM radio_live_channel WHERE id=?", (cid,)).fetchone()
+        if not row:
+            return jsonify(error="Kanal bulunamadı."), 404
+        url, server_id = row["audio_url"], row["stream_server_id"]
+    else:
+        url = request.form.get("audio_url", "").strip()
+        raw = request.form.get("stream_server_id", "main")
+        server_id = None if raw == "main" else request.form.get("stream_server_id", type=int)
+        if raw != "main" and (server_id is None or not db.execute(
+            """SELECT 1 FROM balance_server WHERE id=? AND agent_enabled=1
+               AND agent_token_hash!='' AND ssh_host!=''""", (server_id,)).fetchone()):
+            return jsonify(error="Geçerli bir sunucu seçin."), 400
+    try:
+        parse_url(url)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    job = db.execute("INSERT INTO radio_probe_job(server_id,audio_url) VALUES(?,?)", (server_id, url)).lastrowid
+    db.commit()
+    return jsonify(id=job), 202
+
+
+@bp.get("/api/health/probes/<int:job_id>")
+@login_required
+def health_probe_result(job_id):
+    row = get_db().execute("SELECT state,result FROM radio_probe_job WHERE id=?", (job_id,)).fetchone()
+    if not row:
+        abort(404)
+    response = jsonify(state=row["state"], result=json.loads(row["result"]) if row["result"].startswith("{") else
+                       {"message": row["result"]})
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@bp.post("/api/agent/probes/claim")
+@csrf.exempt
+def agent_probe_claim():
+    server = _radio_agent()
+    if not server:
+        return jsonify(error="Ajan doğrulanamadı."), 401
+    job = radio_health.claim(get_db(), server["id"])
+    if job:
+        job["worker_sha256"] = hashlib.sha256(Path(__file__).with_name("radio_stream_worker.py").read_bytes()).hexdigest()
+    response = jsonify(job=job)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@bp.post("/api/agent/probes/<int:job_id>/complete")
+@csrf.exempt
+def agent_probe_complete(job_id):
+    server = _radio_agent()
+    if not server:
+        return jsonify(error="Ajan doğrulanamadı."), 401
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify(error="Geçersiz sonuç."), 400
+    try:
+        radio_health.complete(get_db(), job_id, server["id"], payload)
+    except (ValueError, TypeError):
+        return jsonify(error="Geçersiz sonuç."), 400
+    return jsonify(ok=True)
