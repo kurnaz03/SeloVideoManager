@@ -279,6 +279,7 @@ def create_app(test_config=None):
     from .packages import bp as packages_bp, init_db as init_packages_db
     from .customers import bp as customers_bp, init_db as init_customers_db
     from .radio_live import bp as radio_live_bp, init_db as init_radio_live_db
+    from .radio_engine import ensure_worker as ensure_radio_worker
     from .viewer_monitor import bp as viewer_monitor_bp
     from .transcodes import bp as transcodes_bp, ensure_worker as ensure_transcode_worker, init_db as init_transcodes_db
     from .vod_channels import bp as vod_channels_bp, ensure_worker as ensure_vod_channels_worker, init_db as init_vod_channels_db
@@ -314,5 +315,6 @@ def create_app(test_config=None):
         ensure_downloader_worker(app)
         ensure_transcode_worker(app)
         ensure_vod_channels_worker(app)
+        ensure_radio_worker(app)
 
     return app
