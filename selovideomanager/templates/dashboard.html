@@ -8,6 +8,64 @@
 
 {% include "_update_notice.html" %}
 
+<section id="dashboard-vod-alerts" class="dashboard-vod-alerts" aria-label="VOD yayın uyarıları" hidden>
+  <div class="dashboard-vod-alert-head">
+    <div><strong id="dashboard-vod-alert-title" role="status"></strong><p id="dashboard-vod-alert-description"></p></div>
+    <a class="dashboard-small-link" href="{{ url_for('vod_channels.index') }}">VOD kanallarına git →</a>
+  </div>
+  <ul id="dashboard-vod-alert-list"></ul>
+</section>
+<style>
+.dashboard-vod-alerts[hidden]{display:none!important}
+.dashboard-vod-alerts{border:1px solid #e6b7b0;border-radius:8px;background:#fff3f0;color:#912b21;padding:12px 16px;margin:12px 0}
+.dashboard-vod-alert-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.dashboard-vod-alert-head p{margin:4px 0 0;font-size:.85rem}
+.dashboard-vod-alerts ul{margin:8px 0 0;padding-left:20px}
+.dashboard-vod-alerts li{margin:4px 0;font-size:.85rem;overflow-wrap:anywhere}
+.dashboard-vod-alerts a{color:inherit;text-decoration:underline}
+</style>
+<script>
+(() => {
+  const panel = document.getElementById("dashboard-vod-alerts"),
+    title = document.getElementById("dashboard-vod-alert-title"),
+    description = document.getElementById("dashboard-vod-alert-description"),
+    list = document.getElementById("dashboard-vod-alert-list");
+  let pending = false, previous = "";
+  async function refresh() {
+    if (pending || document.hidden) return;
+    pending = true;
+    try {
+      const response = await fetch("{{ url_for('vod_channels.health_alerts') }}", {cache:"no-store"});
+      if (!response.ok) throw new Error("unavailable");
+      const data = await response.json();
+      const signature = JSON.stringify(data);
+      if (signature !== previous) {
+        previous = signature;
+        panel.hidden = !data.total;
+        title.textContent = data.total + " VOD kanalı için yayın uyarısı";
+        description.textContent = data.total > 10 ? "İlk 10 uyarı gösteriliyor." : "Yayın sağlığı veya kontrol gecikmesi tespit edildi.";
+        list.replaceChildren();
+        for (const alert of data.alerts) {
+          const item = document.createElement("li"), link = document.createElement("a");
+          link.href = alert.url; link.textContent = alert.name;
+          item.append(link, document.createTextNode(" · " + alert.detail));
+          list.appendChild(item);
+        }
+      }
+    } catch (_) {
+      previous = "";
+      panel.hidden = false;
+      title.textContent = "VOD sağlık bilgisi alınamadı";
+      description.textContent = "Bağlantı tekrar kontrol edilecek.";
+      list.replaceChildren();
+    } finally { pending = false; }
+  }
+  refresh();
+  window.setInterval(refresh, 30000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+})();
+</script>
+
 <section class="dashboard-kpis" aria-label="Genel özet">
   <article class="dashboard-kpi dashboard-kpi-movies">
     <span class="summary-label">Film kayıtları</span>
