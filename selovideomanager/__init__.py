@@ -5,6 +5,7 @@ from pathlib import Path
 from flask import Flask, current_app, g
 from flask_login import LoginManager
 from flask_wtf.csrf import CSRFProtect
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 csrf = CSRFProtect()
 login_manager = LoginManager()
@@ -236,6 +237,17 @@ def _init_db(app):
 
 def create_app(test_config=None):
     app = Flask(__name__, instance_relative_config=True)
+    # The bundled Nginx connects to Gunicorn over loopback and sets X-Forwarded-Proto.
+    # Preserve the existing client-IP handling and trust the scheme only from loopback.
+    original_wsgi = app.wsgi_app
+    proxy_wsgi = ProxyFix(original_wsgi, x_for=0, x_proto=1, x_host=0, x_port=0, x_prefix=0)
+
+    def trusted_proxy_wsgi(environ, start_response):
+        if environ.get("REMOTE_ADDR") in {"127.0.0.1", "::1"}:
+            return proxy_wsgi(environ, start_response)
+        return original_wsgi(environ, start_response)
+
+    app.wsgi_app = trusted_proxy_wsgi
     app.config.from_mapping(
         SECRET_KEY=os.environ.get("SECRET_KEY", "development-key-change-before-deploy"),
         DATABASE_PATH=os.environ.get(
