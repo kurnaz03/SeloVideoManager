@@ -1,18 +1,43 @@
 {% extends "base.html" %}
 {% block title %}TV EPG · SeloVideoManager{% endblock %}
 {% block content %}
-<header class="page-intro"><div><h1>TV EPG rehberi</h1><p>XMLTV programlarını içe aktar ve kanal kimliklerini eşleştir.</p></div></header>
+<header class="page-intro"><div><h1>TV EPG rehberi</h1><p>XMLTV adresinden programları al ve kanallarla eşleştir.</p></div></header>
 {% include "tv_nav.html" %}
 <section class="card">
-  <h2>XMLTV içe aktar</h2>
-  <p>UTF-8 XML veya gzip dosyası, en fazla 32 MB. Program saatleri Türkiye saatiyle gösterilir.</p>
-  {% if guide %}<p>Son içe aktarma {{ guide.filename }} · {{ guide.imported_at }} UTC</p>{% endif %}
-  <form method="post" enctype="multipart/form-data">
+  <h2>EPG kaynak adresi</h2>
+  <p>XMLTV (.xml veya .gz) adresini ekleyin. Program saatleri Türkiye saatiyle gösterilir.</p>
+  <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label>XMLTV dosyası <input type="file" name="xmltv" accept=".xml,.gz,.xmltv" required></label>
-    {% if guide %}<p><label><input type="checkbox" name="replace" value="yes" required> Mevcut rehberi yeni dosyayla değiştir</label></p>{% endif %}
-    <button class="button button-primary">İçe aktar</button>
+    <input type="hidden" name="action" value="save">
+    <label>XMLTV URL <input type="url" name="url" value="{{ source.url if source else '' }}" placeholder="https://example.com/guide.xml.gz" maxlength="4096" required></label>
+    <label>Otomatik yenileme
+      <select name="hours">{% for h in intervals %}<option value="{{ h }}" {% if (source and source.hours == h) or (not source and h == 6) %}selected{% endif %}>{{ h }} saatte bir</option>{% endfor %}</select>
+    </label>
+    <button class="button button-primary">Kaydet ve yenile</button>
   </form>
+  {% if source %}
+  <p>Son başarılı yenileme: {{ last_success or 'Henüz yok' }}</p>
+  {% if source.error %}<p role="alert" style="color:#dc2626">{{ source.error }} Önceki rehber korunur.</p>{% endif %}
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="refresh">
+    <button class="button button-secondary">Şimdi yenile</button>
+  </form>
+  {% endif %}
+  {% if guide %}<small>Son içe aktarma: {{ guide.filename }} · {{ guide.imported_at }} UTC</small>{% endif %}
+</section>
+<section class="card">
+  <details>
+    <summary>Dosyadan içe aktar</summary>
+    <p>XML veya gzip, en fazla 32 MB. URL tanımlıysa sonraki otomatik yenileme dosyadan alınan rehberi değiştirir.</p>
+    <form method="post" enctype="multipart/form-data">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="upload">
+      <label>XMLTV dosyası <input type="file" name="xmltv" accept=".xml,.gz,.xmltv" required></label>
+      {% if guide %}<label><input type="checkbox" name="replace" value="yes" required> Mevcut rehberi değiştir</label>{% endif %}
+      <button class="button button-secondary">İçe aktar</button>
+    </form>
+  </details>
 </section>
 <section class="card">
   <h2>EPG kanal kimlikleri</h2>
@@ -22,6 +47,6 @@
   <div style="overflow:auto"><table class="table"><thead><tr><th>Kanal</th><th>EPG ID</th></tr></thead>
     <tbody>{% for c in channels %}<tr><td>{{ c.name }}</td><td><code>{{ c.epg_id }}</code></td></tr>
     {% else %}<tr><td colspan="2">Kanal bulunamadı.</td></tr>{% endfor %}</tbody></table></div>
-  <small>En fazla 100 sonuç gösterilir. Daha dar bir arama yapabilirsin.</small>
+  <small>En fazla 100 sonuç gösterilir.</small>
 </section>
 {% endblock %}

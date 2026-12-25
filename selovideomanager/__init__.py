@@ -279,6 +279,7 @@ def create_app(test_config=None):
     from .packages import bp as packages_bp, init_db as init_packages_db
     from .customers import bp as customers_bp, init_db as init_customers_db
     from .tv_runtime import bp as tv_runtime_bp, init_db as init_tv_runtime_db, ensure_worker as ensure_tv_worker
+    from .tv_epg_source import ensure_worker as ensure_tv_epg_worker
     from .tv_channels import bp as tv_channels_bp, init_db as init_tv_channels_db
     from .radio_live import bp as radio_live_bp, init_db as init_radio_live_db
     from .radio_engine import ensure_worker as ensure_radio_worker
@@ -323,5 +324,6 @@ def create_app(test_config=None):
         ensure_vod_channels_worker(app)
         ensure_radio_worker(app)
         ensure_tv_worker(app)
+        ensure_tv_epg_worker(app)
 
     return app

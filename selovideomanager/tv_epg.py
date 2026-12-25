@@ -125,14 +125,18 @@ def parse(data):
 def replace(db, data, filename):
     channels, programs = parse(data)
     with db:
-        db.execute("DELETE FROM tv_epg_programme")
-        db.execute("DELETE FROM tv_epg_channel")
-        db.executemany("INSERT INTO tv_epg_channel(epg_id,name) VALUES(?,?)", channels)
-        db.executemany("INSERT INTO tv_epg_programme(epg_id,starts,stops,title,description) VALUES(?,?,?,?,?)", programs)
-        db.execute("""INSERT INTO tv_epg_import(id,filename) VALUES(1,?)
-            ON CONFLICT(id) DO UPDATE SET filename=excluded.filename,imported_at=CURRENT_TIMESTAMP""",
-            (filename[:200],))
+        store(db, channels, programs, filename)
     return len(channels), len(programs)
+
+
+def store(db, channels, programs, filename):
+    db.execute("DELETE FROM tv_epg_programme")
+    db.execute("DELETE FROM tv_epg_channel")
+    db.executemany("INSERT INTO tv_epg_channel(epg_id,name) VALUES(?,?)", channels)
+    db.executemany("INSERT INTO tv_epg_programme(epg_id,starts,stops,title,description) VALUES(?,?,?,?,?)", programs)
+    db.execute("""INSERT INTO tv_epg_import(id,filename) VALUES(1,?)
+        ON CONFLICT(id) DO UPDATE SET filename=excluded.filename,imported_at=CURRENT_TIMESTAMP""",
+        (filename[:200],))
 
 
 def now_next(db, epg_ids, now=None):

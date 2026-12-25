@@ -14,7 +14,7 @@ bp = Blueprint("tv_channels", __name__, url_prefix="/tv-channels")
 
 def init_db(app):
     with app.app_context():
-        from . import tv_epg
+        from . import tv_epg, tv_epg_source
         db = get_db()
         db.executescript("""
         CREATE TABLE IF NOT EXISTS tv_category (
@@ -39,6 +39,7 @@ def init_db(app):
         );
         """)
         tv_epg.init_db(db)
+        tv_epg_source.init_db(db)
         db.commit()
 
 
@@ -192,28 +193,42 @@ def _table_metrics(db):
 @bp.route("/epg", methods=["GET", "POST"])
 @login_required
 def epg():
-    from . import tv_epg
+    from . import tv_epg_source
     db = get_db()
     existing = db.execute("SELECT * FROM tv_epg_import WHERE id=1").fetchone()
     if request.method == "POST":
         try:
-            if existing and request.form.get("replace") != "yes":
-                raise ValueError("Mevcut rehberi değiştirmek için onay kutusunu işaretleyin.")
-            upload = request.files.get("xmltv")
-            if not upload or not upload.filename:
-                raise ValueError("XMLTV dosyası seçin.")
-            data = upload.stream.read(tv_epg.MAX_BYTES + 1)
-            channels, programs = tv_epg.replace(db, data, upload.filename.replace("\\", "/").split("/")[-1])
-            flash(f"EPG içe aktarıldı. {channels} kanal, {programs} program.", "success")
+            action = request.form.get("action")
+            if action == "save":
+                hours = request.form.get("hours", type=int)
+                tv_epg_source.save(db, request.form.get("url", ""), hours)
+            elif action == "refresh":
+                tv_epg_source.refresh(db)
+            elif action == "upload":
+                from . import tv_epg
+                uploaded = request.files.get("xmltv")
+                if not uploaded or not uploaded.filename:
+                    raise ValueError("XMLTV dosyası seçin.")
+                if existing and request.form.get("replace") != "yes":
+                    raise ValueError("Mevcut rehberi değiştirmeyi onaylayın.")
+                tv_epg.replace(db, uploaded.read(tv_epg.MAX_BYTES + 1), uploaded.filename)
+                flash("XMLTV dosyası içe aktarıldı.", "success")
+                return redirect(url_for("tv_channels.epg"))
+            else:
+                raise ValueError("Geçersiz EPG işlemi.")
+            flash("EPG yenilemesi sıraya alındı. Sonuç bu sayfada görünecek.", "success")
         except (ValueError, sqlite3.Error) as exc:
             db.rollback()
             flash(str(exc), "error")
         return redirect(url_for("tv_channels.epg"))
+    source = db.execute("SELECT * FROM tv_epg_source WHERE id=1").fetchone()
     term = request.args.get("q", "").strip()[:100]
     rows = db.execute("""SELECT epg_id,name FROM tv_epg_channel
         WHERE instr(lower(epg_id),lower(?))>0 OR instr(lower(name),lower(?))>0
         ORDER BY name LIMIT 100""", (term, term)).fetchall()
-    return render_template("tv_epg.html", guide=existing, channels=rows, term=term)
+    return render_template("tv_epg.html", guide=existing, source=source, channels=rows, term=term,
+                           intervals=tv_epg_source.INTERVALS,
+                           last_success=tv_epg_source.format_time(source["last_success"]) if source else None)
 
 
 @bp.get("/table-status")
