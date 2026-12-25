@@ -34,6 +34,9 @@ def init_db(app):
             server_id INTEGER NOT NULL, revision INTEGER NOT NULL,
             state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY(channel_id,server_id))""")
+        state_columns = {r["name"] for r in db.execute("PRAGMA table_info(tv_stream_state)")}
+        if "live_since" not in state_columns:
+            db.execute("ALTER TABLE tv_stream_state ADD COLUMN live_since TEXT")
         db.commit()
 
 
@@ -109,10 +112,14 @@ def _report(server_id, cid, revision, state, error):
     enabled = db.execute("SELECT enabled FROM tv_channel WHERE id=?", (cid,)).fetchone()["enabled"]
     if not enabled:
         state, error = "stopped", ""
-    db.execute("""INSERT INTO tv_stream_state(channel_id,server_id,revision,state,error)
-        VALUES(?,?,?,?,?) ON CONFLICT(channel_id,server_id) DO UPDATE SET revision=excluded.revision,
-        state=excluded.state,error=excluded.error,seen_at=CURRENT_TIMESTAMP""",
-        (cid, server_id, revision, state, str(error)[:300]))
+    db.execute("""INSERT INTO tv_stream_state(channel_id,server_id,revision,state,error,live_since)
+        VALUES(?,?,?,?,?,CASE WHEN ?='live' THEN CURRENT_TIMESTAMP END)
+        ON CONFLICT(channel_id,server_id) DO UPDATE SET
+        live_since=CASE WHEN excluded.state!='live' THEN NULL
+          WHEN tv_stream_state.state='live' AND tv_stream_state.revision=excluded.revision
+          THEN COALESCE(tv_stream_state.live_since,CURRENT_TIMESTAMP) ELSE CURRENT_TIMESTAMP END,
+        revision=excluded.revision,state=excluded.state,error=excluded.error,seen_at=CURRENT_TIMESTAMP""",
+        (cid, server_id, revision, state, str(error)[:300], state))
     db.commit()
     return True
 

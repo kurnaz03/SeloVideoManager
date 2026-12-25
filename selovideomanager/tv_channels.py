@@ -4,7 +4,7 @@ import re
 import sqlite3
 from urllib.parse import urlsplit
 
-from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
+from flask import Blueprint, abort, flash, jsonify, redirect, render_template, request, url_for
 from flask_login import login_required
 
 from . import get_db
@@ -128,16 +128,58 @@ def index():
     channels = db.execute("""SELECT c.*,g.name AS category_name,p.name AS profile_name
         FROM tv_channel c JOIN tv_category g ON g.id=c.category_id
         LEFT JOIN transcode_profile p ON p.id=c.profile_id ORDER BY c.name COLLATE NOCASE""").fetchall()
-    names = {}
-    for row in db.execute("""SELECT cs.channel_id,s.name FROM tv_channel_server cs
-        JOIN balance_server s ON s.id=cs.server_id ORDER BY s.name"""):
-        names.setdefault(row["channel_id"], []).append(row["name"])
-    states = {}
-    for row in db.execute("""SELECT t.*,s.name AS server_name,
-        t.seen_at>datetime('now','-90 seconds') AS fresh FROM tv_stream_state t
-        LEFT JOIN balance_server s ON s.id=t.server_id"""):
-        states.setdefault(row["channel_id"], []).append(row)
-    return render_template("tv_channels.html", channels=channels, server_names=names, states=states)
+    metrics = _table_metrics(db)
+    servers = db.execute("SELECT id,name FROM balance_server WHERE agent_enabled=1 ORDER BY name").fetchall()
+    return render_template("tv_channels.html", channels=channels, metrics=metrics, servers=servers)
+
+
+def _table_metrics(db):
+    from .tv_runtime import TV_ID_BASE
+    result = {}
+    for row in db.execute("""SELECT c.id,c.enabled,c.revision,c.use_main,c.runtime_json,
+        (SELECT COUNT(*) FROM media_user_stream_session ss WHERE ss.media_type='live'
+          AND ss.media_id=?+c.id AND datetime(ss.last_seen_at)>=datetime('now','-2 minutes')) AS clients
+        FROM tv_channel c""", (TV_ID_BASE,)):
+        try:
+            config = json.loads(row["runtime_json"] or "{}")
+        except (ValueError, TypeError):
+            config = {}
+        info = {key: config.get(key) for key in ("encoder", "height", "fps", "bitrate")
+                if config.get(key)} if config.get("mode") == "encode" else {}
+        result[row["id"]] = {"enabled": bool(row["enabled"]), "revision": row["revision"], "info": info,
+            "clients": row["clients"], "servers": [], "state": "starting" if row["enabled"] else "off",
+            "uptime": None}
+    for row in db.execute("""SELECT c.id,0 AS server_id,'Ana sunucu' AS name,t.state,t.error,t.live_since,
+        t.revision=c.revision AND t.seen_at>datetime('now','-90 seconds') AS fresh,
+        CAST((julianday('now')-julianday(t.live_since))*86400 AS INTEGER) AS elapsed
+        FROM tv_channel c LEFT JOIN tv_stream_state t ON t.channel_id=c.id AND t.server_id=0
+        WHERE c.use_main=1
+        UNION ALL
+        SELECT c.id,s.id,s.name,t.state,t.error,t.live_since,
+        t.revision=c.revision AND t.seen_at>datetime('now','-90 seconds'),
+        CAST((julianday('now')-julianday(t.live_since))*86400 AS INTEGER)
+        FROM tv_channel c JOIN tv_channel_server cs ON cs.channel_id=c.id
+        JOIN balance_server s ON s.id=cs.server_id
+        LEFT JOIN tv_stream_state t ON t.channel_id=c.id AND t.server_id=s.id"""):
+        item = result[row["id"]]
+        state = "off" if not item["enabled"] else (row["state"] if row["fresh"] else "starting")
+        item["servers"].append({"id": row["server_id"], "name": row["name"], "state": state,
+                                "error": row["error"] or ""})
+        if state == "live":
+            item["state"] = "live"
+            if row["elapsed"] is not None:
+                item["uptime"] = max(item["uptime"] or 0, max(0, row["elapsed"]))
+        elif state == "error" and item["state"] != "live":
+            item["state"] = "error"
+    return result
+
+
+@bp.get("/table-status")
+@login_required
+def table_status():
+    response = jsonify(channels=_table_metrics(get_db()))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @bp.post("/<int:channel_id>/start")

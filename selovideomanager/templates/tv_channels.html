@@ -1,27 +1,155 @@
 {% extends "base.html" %}
 {% block title %}TV Channels · SeloVideoManager{% endblock %}
 {% block content %}
-<header class="page-intro"><div><h1>TV Channels</h1><p>TV yayınlarını ve sunucu durumlarını yönet.</p></div>
-<a class="button button-primary" href="{{ url_for('tv_channels.channel_form') }}">+ TV kanal ekle</a></header>
+{% macro icon(kind) -%}
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{% if kind == 'edit' %}<path d="M12 20H4v-8l11-9 7 7-10 10zM13 5l7 7"/>
+{% elif kind == 'start' %}<path d="M7 4l14 8-14 8z"/>
+{% elif kind == 'stop' %}<rect x="5" y="5" width="14" height="14" rx="1"/>
+{% elif kind == 'delete' %}<path d="M6 6l12 12M18 6L6 18"/>
+{% elif kind == 'info' %}<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9h.01"/>
+{% elif kind == 'refresh' %}<path d="M20 8a9 9 0 1 0 1 7M20 3v5h-5"/>
+{% elif kind == 'epg' %}<path d="M10 13a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-2 2m3 5a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l2-2"/>
+{% endif %}</svg>
+{%- endmacro %}
+<header class="page-intro"><div><h1>TV Channels</h1><p>TV kanallarını ve yayın sunucularını yönet.</p></div>
+<div class="top-actions"><a class="button button-secondary" href="{{ url_for('tv_channels.categories') }}">Kategoriler</a></div></header>
 {% include "tv_nav.html" %}
-<section class="card">
-<div style="overflow-x:auto"><table class="table"><thead><tr><th>ID</th><th>Kanal</th><th>Kategori</th><th>Sunucu durumu</th><th>Mod</th><th>İşlemler</th></tr></thead><tbody>
-{% for c in channels %}<tr>
-<td>{{ c.id }}</td><td>{{ c.name }}</td><td>{{ c.category_name }}</td>
-<td>{% if not c.enabled %}<span>Kapalı</span>{% else %}
-{% for s in states.get(c.id, []) if s.revision == c.revision %}
-<div title="{{ s.error }}">{{ s.server_name or ('Ana sunucu' if s.server_id == 0 else 'Sunucu') }} ·
-<strong>{{ 'Yanıt yok' if not s.fresh else {'live':'Yayında','starting':'Başlıyor','error':'Hata','stopped':'Durdu'}.get(s.state,s.state) }}</strong>
-{% if s.fresh and s.state == 'live' %}<a href="{{ url_for('tv_runtime.admin_stream', cid=c.id, server_id=s.server_id, filename='index.m3u8') }}">HLS</a>{% endif %}</div>
-{% else %}Başlatma bekleniyor{% endfor %}{% endif %}</td>
-<td>{{ {'copy':'Stream Copy','profile':c.profile_name or 'Profil','manual':'Manuel'}.get(c.mode) }}</td>
-<td><div style="display:flex;gap:6px;flex-wrap:wrap">
-<form method="post" action="{{ url_for('tv_channels.stop' if c.enabled else 'tv_channels.start', channel_id=c.id) }}">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-primary">{{ 'Durdur' if c.enabled else 'Başlat' }}</button></form>
-{% if not c.enabled %}<a class="button button-secondary" href="{{ url_for('tv_channels.channel_form', channel_id=c.id) }}">Düzenle</a>
-<form method="post" action="{{ url_for('tv_channels.channel_delete', channel_id=c.id) }}" onsubmit="return confirm('Kanal silinsin mi?')">
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary">Sil</button></form>{% endif %}
-</div></td></tr>
-{% else %}<tr><td colspan="6">Henüz TV kanalı yok.</td></tr>{% endfor %}
-</tbody></table></div></section>
+<section class="card tv-list">
+  <div class="tv-toolbar">
+    <button type="button" class="tv-btn" id="tv-filter-toggle" aria-expanded="true" aria-controls="tv-filters">Filtrele ▾</button>
+    <button type="button" class="tv-btn" id="tv-auto" aria-pressed="false">{{ icon('refresh') }} Auto-Refresh</button>
+    <a class="tv-add" href="{{ url_for('tv_channels.channel_form') }}">+ Kanal ekle</a>
+  </div>
+  <div class="tv-filters" id="tv-filters">
+    <input id="tv-search" type="search" placeholder="Kanal ara…" aria-label="Kanal ara">
+    <select id="tv-server" aria-label="Sunucu"><option value="">Tüm sunucular</option><option value="0">Ana sunucu</option>
+      {% for s in servers %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select>
+    <select id="tv-category" aria-label="Kategori"><option value="">Tüm kategoriler</option>
+      {% for cat in channels|map(attribute='category_name')|unique|list %}<option value="{{ cat }}">{{ cat }}</option>{% endfor %}</select>
+    <select id="tv-status" aria-label="Durum"><option value="">Tüm durumlar</option><option value="live">Yayında</option>
+      <option value="starting">Hazırlanıyor</option><option value="error">Hata</option><option value="off">Kapalı</option></select>
+    <label>Göster <select id="tv-size"><option>10</option><option>25</option><option>50</option><option>100</option></select></label>
+  </div>
+  <div class="tv-wrap"><table class="tv-table">
+    <thead><tr><th><button data-sort="id">ID ↕</button></th><th>İkon</th><th><button data-sort="name">Name ↕</button></th>
+      <th>Source</th><th><button data-sort="clients">Clients ↕</button></th><th>Uptime</th><th>Actions</th><th>Player</th><th>EPG</th><th>Stream info</th></tr></thead>
+    <tbody>
+      {% for c in channels %}{% set m = metrics[c.id] %}
+      <tr data-id="{{ c.id }}" data-name="{{ c.name }}" data-category="{{ c.category_name }}" data-state="{{ m.state }}" data-clients="{{ m.clients }}">
+        <td>{{ c.id }}</td>
+        <td>{% if c.logo_url %}<img class="tv-logo" src="{{ c.logo_url }}" alt="" loading="lazy">{% else %}<span class="tv-placeholder">TV</span>{% endif %}</td>
+        <td><strong>{{ c.name }}</strong><small>{{ c.category_name }}</small></td>
+        <td data-source>{% for s in m.servers %}{{ s.name }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+        <td><span class="tv-count" data-count>{{ m.clients }}</span></td>
+        <td><span class="tv-badge {{ m.state }}" data-badge>{{ {'live':'UP','starting':'WAIT','error':'ERROR','off':'DOWN'}.get(m.state) }}</span>
+          <small data-uptime="{{ m.uptime if m.uptime is not none else '' }}"></small></td>
+        <td><div class="tv-actions">
+          {% for action, label in [('stop','Durdur')] if c.enabled %}
+          <form method="post" action="{{ url_for('tv_channels.stop', channel_id=c.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button title="{{ label }}" aria-label="{{ label }}">{{ icon(action) }}</button></form>
+          {% else %}
+          <form method="post" action="{{ url_for('tv_channels.start', channel_id=c.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button title="Başlat" aria-label="Başlat">{{ icon('start') }}</button></form>
+          {% endfor %}
+          {% if not c.enabled %}<a href="{{ url_for('tv_channels.channel_form', channel_id=c.id) }}" title="Düzenle" aria-label="Düzenle">{{ icon('edit') }}</a>{% endif %}
+          <button type="button" data-details="{{ c.id }}" title="Sunucu ayrıntıları" aria-label="Sunucu ayrıntıları">{{ icon('info') }}</button>
+          {% if not c.enabled %}<form method="post" action="{{ url_for('tv_channels.channel_delete', channel_id=c.id) }}" onsubmit="return confirm('Kanal silinsin mi?')">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="tv-delete" title="Sil" aria-label="Sil">{{ icon('delete') }}</button></form>{% endif %}
+        </div></td>
+        <td><button class="tv-play" type="button" data-preview="{{ url_for('tv_runtime.balanced_stream', cid=c.id) }}" {% if m.state != 'live' %}disabled{% endif %} title="Önizleme" aria-label="Önizleme">▶</button></td>
+        <td>{% if c.epg_id %}<span title="{{ c.epg_id }}" class="tv-epg">{{ icon('epg') }}</span>{% else %}—{% endif %}</td>
+        <td><strong>{{ {'copy':'Stream Copy','profile':'Profil','manual':'Manuel'}.get(c.mode) }}</strong>
+          <small>{% if m.info %}{{ m.info.encoder }}{% if m.info.height %} · {{ m.info.height }}p{% endif %}
+          {% if m.info.bitrate %} · {{ m.info.bitrate }} kbps{% endif %}{% else %}{{ c.profile_name if c.mode == 'profile' else 'Codec bilgisi yok' }}{% endif %}</small></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  <div class="tv-footer"><span id="tv-count-label" role="status"></span><div><button class="tv-btn" id="tv-prev">‹</button> <button class="tv-btn" id="tv-next">›</button></div></div>
+</section>
+<dialog id="tv-player-dialog"><header><strong>Kanal önizleme</strong><button class="tv-btn" data-close>Kapat</button></header>
+  <video controls playsinline></video><p role="status" id="tv-player-message"></p></dialog>
+<dialog id="tv-detail-dialog"><header><strong>Sunucu ayrıntıları</strong><button class="tv-btn" data-close>Kapat</button></header><div id="tv-detail-content"></div></dialog>
+<style>
+.tv-list{padding:18px!important}.tv-toolbar,.tv-filters,.tv-footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tv-toolbar{justify-content:flex-end;margin-bottom:16px}.tv-filters{margin-bottom:14px}.tv-filters[hidden],.tv-table tr[hidden]{display:none!important}
+.tv-filters input,.tv-filters select{border:1px solid #cbd2da!important;border-radius:4px!important;padding:7px 10px!important;background:#fff!important;color:#344054!important;font:inherit!important;min-height:34px}
+.tv-filters input{flex:1;min-width:130px}.tv-filters>select{flex:1;min-width:115px}.tv-filters label{display:flex;gap:6px;align-items:center;margin-left:auto}
+.tv-btn,.tv-add{display:inline-flex!important;align-items:center;gap:6px;border:1px solid #cbd2da!important;border-radius:4px!important;background:#fff!important;color:#344054!important;padding:7px 11px!important;font:inherit!important;cursor:pointer;box-shadow:none!important;text-decoration:none}
+.tv-add{background:#159b88!important;color:white!important;border-color:#159b88!important}.tv-btn[aria-pressed=true]{background:#e2f4ee!important;color:#087864!important}
+.tv-wrap{overflow-x:auto}.tv-table{width:100%;border-collapse:collapse;font-size:.85rem;color:#344054}
+.tv-table th,.tv-table td{border:1px solid #dce1e6;padding:7px 9px!important;text-align:left;vertical-align:middle;white-space:nowrap}
+.tv-table th{background:#edf0f2;font-size:.75rem;text-transform:uppercase;font-weight:600}
+.tv-table th button{border:0!important;background:transparent!important;color:inherit!important;padding:0!important;box-shadow:none!important;font:inherit!important;cursor:pointer}
+.tv-table small{display:block;color:#667085;font-size:.72rem;margin-top:3px}.tv-logo,.tv-placeholder{width:32px;height:26px;object-fit:contain;display:inline-flex;align-items:center;justify-content:center}
+.tv-placeholder,.tv-count{background:#e7ecef;color:#52616d;border-radius:3px;padding:4px 7px;font-size:.75rem}
+.tv-badge{display:inline-block;padding:4px 7px;border-radius:3px;color:#fff;font-size:.72rem;font-weight:700;background:#667085}
+.tv-badge.live{background:#159b88}.tv-badge.error,.tv-badge.off{background:#df593b}.tv-badge.starting{background:#a66b12}
+.tv-actions{display:inline-flex;align-items:center;gap:2px}.tv-actions form{margin:0!important;display:flex}
+.tv-actions a,.tv-actions button,.tv-play,.tv-epg{width:28px!important;height:28px!important;display:inline-flex!important;align-items:center;justify-content:center;border:0!important;border-radius:3px!important;background:#354252!important;color:#fff!important;padding:5px!important;box-shadow:none!important;cursor:pointer;text-decoration:none}
+.tv-actions .tv-delete{background:#b54740!important}.tv-actions svg,.tv-epg svg,.tv-btn svg{width:15px;height:15px}
+.tv-play{background:#168a9d!important}.tv-play:disabled{opacity:.45;cursor:default}.tv-epg{background:#d7633e!important;cursor:default}
+.tv-footer{justify-content:space-between;margin-top:12px;font-size:.8rem}
+#tv-player-dialog,#tv-detail-dialog{border:1px solid #cbd2da;border-radius:8px;padding:16px;width:min(720px,92vw);color:#344054;background:white}
+#tv-player-dialog header,#tv-detail-dialog header{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+#tv-player-dialog video{width:100%;background:#111;max-height:60vh}dialog::backdrop{background:#18223077}
+</style>
+<script>
+(() => {
+  const $ = id => document.getElementById(id), rows = [...document.querySelectorAll('.tv-table tbody tr')];
+  const states = {{ metrics|tojson }};
+  let page=1, sort='id', asc=true, auto=false, last=Date.now();
+  const labels={live:'UP',starting:'WAIT',error:'ERROR',off:'DOWN'};
+  function render(){
+    const term=$('tv-search').value.toLocaleLowerCase('tr-TR'), server=$('tv-server').value,
+      category=$('tv-category').value, status=$('tv-status').value, size=Number($('tv-size').value);
+    const filtered=rows.filter(r=>{const m=states[r.dataset.id];return (
+      (!term || (r.dataset.name+' '+r.dataset.category).toLocaleLowerCase('tr-TR').includes(term)) &&
+      (!server || m.servers.some(s=>String(s.id)===server)) && (!category || r.dataset.category===category) &&
+      (!status || m.state===status));});
+    filtered.sort((a,b)=>{const x=sort==='clients'?states[a.dataset.id].clients:sort==='id'?Number(a.dataset.id):a.dataset.name;
+      const y=sort==='clients'?states[b.dataset.id].clients:sort==='id'?Number(b.dataset.id):b.dataset.name;
+      return (typeof x==='number'?x-y:x.localeCompare(y,'tr'))*(asc?1:-1);});
+    const pages=Math.max(1,Math.ceil(filtered.length/size));page=Math.min(page,pages);
+    rows.forEach(r=>r.hidden=true);
+    const body=document.querySelector('.tv-table tbody');
+    filtered.forEach((r,i)=>{body.appendChild(r);r.hidden=i<(page-1)*size||i>=page*size;});
+    $('tv-count-label').textContent=filtered.length ? ((page-1)*size+1)+'–'+Math.min(page*size,filtered.length)+' / '+filtered.length+' kanal' : 'Kanal bulunamadı';
+    $('tv-prev').disabled=page===1;$('tv-next').disabled=page===pages;
+  }
+  function uptime(){
+    rows.forEach(r=>{const el=r.querySelector('[data-uptime]'), base=el.dataset.uptime;
+      if(base===''){el.textContent='';return;} const n=Math.max(0,Number(base)+Math.floor((Date.now()-last)/1000));
+      const pad=x=>String(x).padStart(2,'0');el.textContent=pad(Math.floor(n/3600))+'h '+pad(Math.floor(n%3600/60))+'m '+pad(n%60)+'s';});
+  }
+  ['tv-search','tv-server','tv-category','tv-status','tv-size'].forEach(id=>$(id).addEventListener('input',()=>{page=1;render();}));
+  document.querySelectorAll('[data-sort]').forEach(b=>b.onclick=()=>{asc=sort===b.dataset.sort?!asc:true;sort=b.dataset.sort;render();});
+  $('tv-prev').onclick=()=>{page--;render();};$('tv-next').onclick=()=>{page++;render();};
+  $('tv-filter-toggle').onclick=()=>{const p=$('tv-filters');p.hidden=!p.hidden;$('tv-filter-toggle').setAttribute('aria-expanded',String(!p.hidden));};
+  $('tv-auto').onclick=()=>{auto=!auto;$('tv-auto').setAttribute('aria-pressed',String(auto));if(auto)refresh();};
+  async function refresh(){
+    try {const response=await fetch("{{ url_for('tv_channels.table_status') }}",{cache:'no-store'});if(!response.ok)return;
+      const data=(await response.json()).channels;
+      if(Object.keys(data).length!==rows.length || rows.some(r=>!data[r.dataset.id] || data[r.dataset.id].enabled!==states[r.dataset.id].enabled)){location.reload();return;}
+      Object.assign(states,data);last=Date.now();
+      rows.forEach(r=>{const m=states[r.dataset.id], badge=r.querySelector('[data-badge]');
+        r.dataset.state=m.state;r.querySelector('[data-count]').textContent=m.clients;
+        badge.className='tv-badge '+m.state;badge.textContent=labels[m.state]||'—';
+        r.querySelector('[data-uptime]').dataset.uptime=m.uptime??'';
+        r.querySelector('[data-preview]').disabled=m.state!=='live';});
+      uptime();render();
+    }catch(_){}
+  }
+  const player=$('tv-player-dialog'), video=player.querySelector('video');
+  document.querySelectorAll('[data-preview]').forEach(b=>b.onclick=()=>{player.showModal();video.src=b.dataset.preview;
+    $('tv-player-message').textContent='';video.play().catch(()=>{$('tv-player-message').textContent='Tarayıcı HLS oynatmayı desteklemeyebilir.';});});
+  player.addEventListener('close',()=>{video.pause();video.removeAttribute('src');video.load();});
+  document.querySelectorAll('[data-details]').forEach(b=>b.onclick=()=>{const box=$('tv-detail-content');box.replaceChildren();
+    states[b.dataset.details].servers.forEach(s=>{const p=document.createElement('p');p.textContent=s.name+' · '+(labels[s.state]||s.state)+(s.error?' · '+s.error:'');box.appendChild(p);});
+    $('tv-detail-dialog').showModal();});
+  document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
+  render();uptime();setInterval(uptime,1000);setInterval(()=>{if(auto)refresh();},10000);
+})();
+</script>
 {% endblock %}
