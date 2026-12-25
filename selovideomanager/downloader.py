@@ -671,12 +671,6 @@ def _run_job(app, row):
                 raise RuntimeError("YouTube videosu indirilemedi. Hata raporunu inceleyin.")
             destination = Path(result_path)
 
-        if row["source_type"] == "torrent":
-            from . import download_torrent
-            outputs = [(download_torrent.clean_for_compatibility(app, row, path), number)
-                       for path, number in outputs]
-            destination = outputs[0][0]
-
         if outputs:
             for path, number in outputs:
                 item = dict(row)
