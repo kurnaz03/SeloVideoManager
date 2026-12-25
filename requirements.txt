@@ -9,3 +9,4 @@ gunicorn==25.2.0
 pyzipper
 rarfile
 libtorrent==2.0.11
+tzdata>=2024.1
