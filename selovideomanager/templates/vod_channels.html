@@ -13,6 +13,7 @@
 <header class="page-intro">
   <div><h1>VOD Channels</h1><p>7/24 yayın kanallarını ve oynatma durumlarını yönet.</p></div>
   <div class="top-actions">
+    <a class="button button-secondary" href="{{ url_for('vod_channels.health_history') }}">Yayın geçmişi</a>
     <a class="button button-secondary" href="{{ url_for('vod_channels.categories') }}">Kategoriler</a>
     <a class="button button-primary" href="{{ url_for('vod_channels.create') }}">+ Kanal oluştur</a>
   </div>
