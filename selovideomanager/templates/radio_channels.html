@@ -70,25 +70,55 @@
   </article>
   {% else %}<p>Henüz radyo kanalı yok.</p>{% endfor %}
 </section>
-<dialog id="radio-preview-dialog"><strong>Radyo Live önizleme</strong>
+<dialog id="radio-preview-dialog"><strong id="radio-preview-title">Radyo Live önizleme</strong>
   <video id="radio-preview-video" controls playsinline></video>
-  <p id="radio-preview-message" role="status"></p><button id="radio-preview-close" class="button button-secondary" type="button">Kapat</button>
+  <p id="radio-preview-message" role="status" aria-live="polite"></p>
+  <button id="radio-preview-retry" class="button button-secondary" type="button" hidden>Tekrar dene</button>
+  <button id="radio-preview-close" class="button button-secondary" type="button">Kapat</button>
 </dialog>
+<script src="{{ url_for('static', filename='vendor/hls-1.6.13/hls.light.min.js') }}"></script>
 <script>
 (() => {
   const dialog = document.getElementById("radio-preview-dialog"), video = document.getElementById("radio-preview-video"),
-    message = document.getElementById("radio-preview-message");
+    message = document.getElementById("radio-preview-message"), retry = document.getElementById("radio-preview-retry"),
+    title = document.getElementById("radio-preview-title");
+  let player = null, currentUrl = "";
+  function clearPlayer() {
+    if (player) { player.destroy(); player = null; }
+    video.pause(); video.removeAttribute("src"); video.load(); video.onerror = null;
+  }
+  function failed(text) { message.textContent = text; retry.hidden = false; }
+  function play() {
+    video.play().then(() => { message.textContent = ""; }).catch(() => {
+      message.textContent = "Oynatmak için video üzerindeki oynat düğmesine basın.";
+    });
+  }
+  function connect() {
+    clearPlayer(); retry.hidden = true; message.textContent = "Canlı yayın bağlanıyor…";
+    if (window.Hls && Hls.isSupported()) {
+      player = new Hls({liveSyncDurationCount: 3, maxBufferLength: 12});
+      const active = player;
+      active.on(Hls.Events.MANIFEST_PARSED, () => { if (player === active) play(); });
+      active.on(Hls.Events.ERROR, (_event, data) => {
+        if (player === active && data.fatal) {
+          active.destroy(); player = null;
+          failed("Canlı yayın açılamadı. Kanal durumunu ve yayın sağlığını kontrol edin.");
+        }
+      });
+      active.loadSource(currentUrl); active.attachMedia(video);
+    } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
+      video.onerror = () => failed("Canlı yayın açılamadı.");
+      video.src = currentUrl; play();
+    } else failed("Bu tarayıcı HLS önizlemeyi desteklemiyor.");
+  }
   document.querySelectorAll("[data-preview]").forEach(button => button.onclick = () => {
-    dialog.showModal();
-    if (!video.canPlayType("application/vnd.apple.mpegurl")) {
-      message.textContent = "Bu tarayıcı yerel HLS oynatmayı desteklemiyor. HLS önizleme için Safari kullanabilirsiniz.";
-      return;
-    }
-    message.textContent = ""; video.src = button.dataset.preview;
-    video.play().catch(() => message.textContent = "Yayını başlatmak için oynat düğmesine basın.");
+    currentUrl = button.dataset.preview;
+    title.textContent = button.closest(".radio-channel-row").dataset.name + " · Canlı önizleme";
+    dialog.showModal(); connect();
   });
+  retry.onclick = connect;
   document.getElementById("radio-preview-close").onclick = () => dialog.close();
-  dialog.addEventListener("close", () => { video.pause(); video.removeAttribute("src"); video.load(); });
+  dialog.addEventListener("close", () => { clearPlayer(); currentUrl = ""; message.textContent = ""; retry.hidden = true; });
   const labels = {stopped:"Durduruldu",stopping:"Durduruluyor",starting:"Hazırlanıyor",live:"Yayında",error:"Hata"};
   const search = document.getElementById("radio-search"), category = document.getElementById("radio-category"),
     server = document.getElementById("radio-server"), status = document.getElementById("radio-status");
