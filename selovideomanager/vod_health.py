@@ -24,6 +24,8 @@ def init_db(db):
         channel_id INTEGER NOT NULL REFERENCES vod_live_channel(id) ON DELETE CASCADE,
         state TEXT NOT NULL, detail TEXT NOT NULL, log_tail TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+    db.execute("CREATE INDEX IF NOT EXISTS idx_vod_health_event_channel ON vod_health_event(channel_id,id)")
+    db.execute("CREATE INDEX IF NOT EXISTS idx_vod_health_event_date ON vod_health_event(created_at)")
 
 
 def _check(output, revision, remote, origin_request, channel_id):
