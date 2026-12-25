@@ -11,7 +11,7 @@
 <section id="dashboard-vod-alerts" class="dashboard-vod-alerts" aria-label="VOD yayın uyarıları" hidden>
   <div class="dashboard-vod-alert-head">
     <div><strong id="dashboard-vod-alert-title" role="status"></strong><p id="dashboard-vod-alert-description"></p></div>
-    <a class="dashboard-small-link" href="{{ url_for('vod_channels.index') }}">VOD kanallarına git →</a>
+    <div><a class="dashboard-small-link" href="{{ url_for('vod_channels.health_history', state='error') }}">Yayın geçmişi →</a> · <a class="dashboard-small-link" href="{{ url_for('vod_channels.index') }}">VOD kanalları →</a></div>
   </div>
   <ul id="dashboard-vod-alert-list"></ul>
 </section>
