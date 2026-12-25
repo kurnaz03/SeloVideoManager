@@ -42,6 +42,12 @@
     <progress id="vod-playback-progress" max="100" value="0" aria-label="Video ilerlemesi"></progress>
     <small id="vod-playback-time">—</small>
     <small id="vod-playback-error" role="status"></small>
+    <div class="vod-server-status">
+      <small>Kayıtlı yayın sunucusu</small>
+      <strong id="vod-server-name">—</strong>
+      <span class="vod-server-badge" id="vod-server-badge">Kontrol ediliyor…</span>
+      <small id="vod-server-detail"></small>
+    </div>
   </section>
   {% endif %}
   <div class="channel-fields">
@@ -101,6 +107,10 @@
 </form>
 {% endif %}
 <style>
+.vod-server-status{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--border,#d9e1ea)}
+.vod-server-badge{border-radius:999px;padding:3px 9px;font-size:.75rem;font-weight:650;background:#edf1f5;color:#475467}
+.vod-server-badge[data-state="online"]{background:#e2f5e9;color:#17643c}
+.vod-server-badge[data-state="offline"]{background:#fff0ee;color:#a52a20}
 .vod-unsaved{margin:12px 0 0;padding:8px 12px;border:1px solid #e8c77a;border-radius:6px;background:#fff8e6;color:#805500;font-size:.86rem}
 .vod-now-playing{border:1px solid var(--border,#d9e1ea);border-radius:8px;padding:12px;margin-bottom:16px}
 .vod-now-heading,.vod-now-grid{display:flex;align-items:center;justify-content:space-between;gap:12px}
@@ -163,6 +173,24 @@
   const currentTitle = document.getElementById("vod-current-title"), nextTitle = document.getElementById("vod-next-title");
   const playbackProgress = document.getElementById("vod-playback-progress");
   const playbackTime = document.getElementById("vod-playback-time"), playbackError = document.getElementById("vod-playback-error");
+  const serverName = document.getElementById("vod-server-name"), serverBadge = document.getElementById("vod-server-badge"),
+    serverDetail = document.getElementById("vod-server-detail");
+  function paintServer(server) {
+    if (!serverName || !serverBadge || !serverDetail) return;
+    if (!server) {
+      serverName.textContent = "—";
+      serverBadge.textContent = "Durum alınamadı";
+      serverBadge.dataset.state = "";
+      serverDetail.textContent = "";
+      return;
+    }
+    serverName.textContent = server.name;
+    serverBadge.textContent = server.kind === "main" ? "Panel bağlı" : server.online ? "Ajan çevrimiçi" : "Ajan çevrimdışı";
+    serverBadge.dataset.state = server.online ? "online" : "offline";
+    const seen = server.kind === "balance" && server.last_seen_seconds != null
+      ? "Son bildirim " + server.last_seen_seconds + " sn önce · " : "";
+    serverDetail.textContent = seen + (server.segments_ready ? "Segmentler hazır" : "Segmentler hazır değil");
+  }
   let playbackSample = null, playbackAt = 0, playbackRequest = 0;
   function paintPlayback() {
     if (!nowPanel || !playbackSample) return;
@@ -181,6 +209,7 @@
       if (requestId !== playbackRequest) return;
       playbackState.textContent = ({live:"Yayında", stopped:"Durduruldu", preparing:"Hazırlanıyor", error:"Hata"})[data.state] || "Bilinmiyor";
       playbackError.textContent = data.error || "";
+      paintServer(data.server);
       playbackSample = data.playback || null;
       playbackAt = Date.now();
       currentTitle.textContent = playbackSample?.current || "—";
@@ -191,6 +220,7 @@
       if (requestId !== playbackRequest) return;
       playbackState.textContent = "Bağlantı bekleniyor";
       playbackError.textContent = "Yayın bilgisi yenilenemedi.";
+      paintServer(null);
       playbackSample = null;
       currentTitle.textContent = nextTitle.textContent = "—";
       playbackProgress.value = 0;
