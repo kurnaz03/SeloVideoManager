@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}VOD yayın geçmişi · SeloVideoManager{% endblock %}
+{% block content %}
+<header class="page-intro">
+  <div><h1>VOD yayın geçmişi</h1><p>Kesinti, yeniden hazırlama ve yayın işlemlerini incele.</p></div>
+  <a class="button button-secondary" href="{{ url_for('vod_channels.index') }}">VOD kanallarına dön</a>
+</header>
+<section class="card history-card">
+  <form method="get" class="history-filters">
+    <label>Kanal
+      <select name="channel_id">
+        <option value="">Tüm kanallar</option>
+        {% for channel in channels %}<option value="{{ channel.id }}" {% if channel_id == channel.id %}selected{% endif %}>{{ channel.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Olay
+      <select name="state">
+        {% for key, label in [('', 'Tüm olaylar'),('error','Hata'),('healthy','Sağlıklı'),('preparing','Hazırlanıyor'),('recovery','Yeniden hazırlama'),('started','Başlatıldı'),('stopped','Durduruldu')] %}
+        <option value="{{ key }}" {% if state == key %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Dönem
+      <select name="period">
+        {% for key, label in [('7','Son 7 gün'),('30','Son 30 gün'),('all','Tümü')] %}<option value="{{ key }}" {% if period == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+    <button class="button button-primary" type="submit">Filtrele</button>
+    <a class="button button-secondary" href="{{ url_for('vod_channels.health_history') }}">Temizle</a>
+  </form>
+  <p class="history-count">{{ total }} kayıt · Saatler UTC</p>
+  <div class="history-table-wrap">
+    <table class="history-table">
+      <thead><tr><th>Tarih</th><th>Kanal</th><th>Olay</th><th>Açıklama</th><th>Günlük</th></tr></thead>
+      <tbody>
+      {% set labels = {'error':'Hata','healthy':'Sağlıklı','preparing':'Hazırlanıyor','recovery':'Yeniden hazırlama','started':'Başlatıldı','stopped':'Durduruldu'} %}
+      {% for event in events %}
+        <tr>
+          <td><time>{{ event.created_at }}</time></td>
+          <td><a href="{{ url_for('vod_channels.edit', channel_id=event.channel_id) }}#vod-health-section">{{ event.channel_name }}</a></td>
+          <td><span class="history-state" data-state="{{ event.state }}">{{ labels.get(event.state, event.state) }}</span></td>
+          <td>{{ event.detail }}</td>
+          <td>{% if event.log_tail %}<details><summary>FFmpeg kaydı</summary><pre>{{ event.log_tail }}</pre></details>{% else %}—{% endif %}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="5">Bu filtrelerle kayıt bulunamadı.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <nav class="history-pages" aria-label="Sayfalama">
+    {% if page > 1 %}<a class="button button-secondary" href="{{ url_for('vod_channels.health_history', channel_id=channel_id, state=state, period=period, page=page-1) }}">‹ Önceki</a>{% endif %}
+    <span>{{ page }} / {{ pages }}</span>
+    {% if page < pages %}<a class="button button-secondary" href="{{ url_for('vod_channels.health_history', channel_id=channel_id, state=state, period=period, page=page+1) }}">Sonraki ›</a>{% endif %}
+  </nav>
+</section>
+<style>
+.history-filters{display:flex;align-items:end;gap:10px;flex-wrap:wrap}
+.history-filters label{display:grid;gap:5px;font-weight:600;min-width:120px;flex:1}
+.history-filters select{min-height:38px;box-sizing:border-box;width:100%}
+.history-count{font-size:.85rem;color:var(--muted,#667085)}
+.history-table-wrap{overflow-x:auto}
+.history-table{width:100%;border-collapse:collapse;font-size:.86rem}
+.history-table th,.history-table td{border:1px solid var(--border,#d9e1ea);padding:8px;text-align:left;vertical-align:top}
+.history-table th{background:#eef1f4;color:#475467}
+.history-table time{white-space:nowrap}
+.history-state{display:inline-block;background:#e8edf1;color:#475467;padding:4px 7px;border-radius:4px;font-weight:600;white-space:nowrap}
+.history-state[data-state="error"]{background:#fff0ee;color:#a52a20}
+.history-state[data-state="healthy"],.history-state[data-state="started"]{background:#e2f5e9;color:#17643c}
+.history-state[data-state="recovery"],.history-state[data-state="preparing"]{background:#fff4d8;color:#805500}
+.history-table pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto;min-width:180px}
+.history-table summary{cursor:pointer}
+.history-pages{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-top:12px}
+</style>
+{% endblock %}
