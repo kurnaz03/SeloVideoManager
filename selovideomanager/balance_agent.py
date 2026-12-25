@@ -27,7 +27,7 @@ from urllib.error import HTTPError, URLError
 import urllib.request
 from urllib.request import Request, urlopen
 
-AGENT_SOFTWARE_VERSION = 18
+AGENT_SOFTWARE_VERSION = 19
 
 CONFIG_PATH = Path(os.environ.get("SELO_AGENT_CONFIG", "/etc/selovideomanager-agent.env"))
 DATA_DIR = Path(os.environ.get("SELO_AGENT_DATA", "/var/lib/selovideomanager-agent"))
@@ -1555,9 +1555,28 @@ def _radio_agent_loop():
                 pass
         log.close()
 
-    def status(cid, revision, state, error=""):
+    probe_busy = threading.Event()
+
+    def run_probe(job):
+        try:
+            worker = worker_file(job["worker_sha256"])
+            proc = subprocess.run([sys.executable, str(worker), "--probe"],
+                input=json.dumps({"audio_url": job["audio_url"]}), text=True,
+                capture_output=True, timeout=50, check=True)
+            result = json.loads(proc.stdout)
+        except Exception:
+            result = {"ok": False, "message": "Ajan ses testini tamamlayamadı."}
+        try:
+            api_request(f"/radio-live/api/agent/probes/{int(job['id'])}/complete",
+                        payload=result, timeout=15)
+        except Exception:
+            pass
+        finally:
+            probe_busy.clear()
+
+    def status(cid, revision, state, error="", log_tail=""):
         api_request(f"/radio-live/api/agent/channels/{cid}/{revision}/status",
-                    payload={"state": state, "error": error}, timeout=15)
+                    payload={"state": state, "error": error, "log_tail": log_tail}, timeout=15)
 
     def worker_file(expected):
         path = root / "worker.py"
@@ -1598,6 +1617,14 @@ def _radio_agent_loop():
 
     while True:
         try:
+            if not probe_busy.is_set():
+                try:
+                    job = api_request("/radio-live/api/agent/probes/claim", payload={}, timeout=10).get("job")
+                    if job:
+                        probe_busy.set()
+                        threading.Thread(target=run_probe, args=(job,), daemon=True).start()
+                except Exception:
+                    pass
             result = api_request("/radio-live/api/agent/channels", timeout=20)
             rows = result.get("channels", [])
             wanted = {int(r["id"]): r for r in rows if r.get("enabled")}
@@ -1625,7 +1652,15 @@ def _radio_agent_loop():
                     if process.poll() is not None or (time.monotonic() - started > 60 and (age is None or age > 30)):
                         stop(cid)
                         retries[cid] = time.monotonic() + 15
-                        status(cid, revision, "error", "Radyo encoder durdu. Ajan günlüğünü kontrol edin.")
+                        try:
+                            with (root / f"{cid}_{revision}.log").open("rb") as source:
+                                source.seek(0, 2)
+                                source.seek(max(0, source.tell() - 4000))
+                                tail = source.read().decode("utf-8", "replace")
+                            tail = re.sub(r"https?://[^\s]+", "[adres gizlendi]", tail)
+                        except OSError:
+                            tail = ""
+                        status(cid, revision, "error", "Radyo encoder durdu.", tail)
                         continue
                     status(cid, revision, "live" if age is not None and age <= 30 else "starting")
                     continue
