@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}Radyo Live kanalları · SeloVideoManager{% endblock %}
+{% block content %}
+<header class="page-intro"><div><h1>Radyo Live kanalları</h1><p>Loop video ve canlı radyo sesini HLS olarak birleştir.</p></div>
+<a class="button button-secondary" href="{{ url_for('radio_live.index') }}">Kategoriler ve şablonlar</a></header>
+{% macro fields(item=none) %}
+  <label>Kanal adı<input name="name" maxlength="100" required value="{{ item.name if item else '' }}"></label>
+  <label>Radyo kategorisi<select name="category_id" required><option value="">Kategori seçin</option>
+  {% for c in categories %}<option value="{{ c.id }}" {% if item and item.category_id == c.id %}selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></label>
+  <label>Loop şablonu<select name="template_id"><option value="">Kategori varsayılanı</option>
+  {% for t in templates %}<option value="{{ t.id }}" {% if item and item.template_id == t.id %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></label>
+  <label>Doğrudan radyo ses adresi<input type="url" name="audio_url" required placeholder="https://radio.example/stream.mp3" value="{{ item.audio_url if item else '' }}"></label>
+{% endmacro %}
+<section class="card radio-channel-card">
+  <h2>Kanal oluştur</h2>
+  <form method="post" action="{{ url_for('radio_live.create_channel') }}" class="radio-channel-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{{ fields() }}
+    <button class="button button-primary">Kanal oluştur</button>
+  </form>
+  <p>Önce kategori ve loop şablonu oluşturun. Ses adresi doğrudan HTTP(S) akışı olmalıdır.</p>
+</section>
+<section class="card radio-channel-card">
+  <h2>Yayın kanalları</h2>
+  {% for c in channels %}
+  <article class="radio-channel-row" data-channel="{{ c.id }}" data-enabled="{{ c.enabled }}">
+    <div class="radio-channel-head"><strong>{{ c.name }}</strong><span class="radio-state" data-state="{{ c.state }}">{{ c.state }}</span></div>
+    <small>{{ c.category_name }} · {{ c.template_name }}</small>
+    <p class="radio-error" data-error>{{ c.last_error }}</p>
+    <div class="radio-actions">
+      {% if c.enabled %}
+      <form method="post" action="{{ url_for('radio_live.stop_channel',channel_id=c.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary">Durdur</button></form>
+      {% else %}
+      <form method="post" action="{{ url_for('radio_live.start_channel',channel_id=c.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary" {% if c.state != 'stopped' %}disabled{% endif %}>Başlat</button></form>
+      {% endif %}
+      <button type="button" class="button button-secondary" data-preview="{{ url_for('radio_live.channel_hls',channel_id=c.id,filename='index.m3u8') }}" {% if c.state != 'live' %}disabled{% endif %}>Önizle</button>
+      {% if not c.enabled and c.state == 'stopped' %}
+      <form method="post" action="{{ url_for('radio_live.delete_channel',channel_id=c.id) }}" onsubmit="return confirm('Kanal ve üretilen HLS dosyaları silinsin mi?')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary radio-danger">Sil</button>
+      </form>
+      {% endif %}
+    </div>
+    {% if not c.enabled and c.state == 'stopped' %}
+    <details><summary>Kanalı düzenle</summary>
+      <form method="post" action="{{ url_for('radio_live.edit_channel',channel_id=c.id) }}" class="radio-channel-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{{ fields(c) }}
+        <button class="button button-primary">Kaydet</button>
+      </form>
+    </details>
+    {% endif %}
+  </article>
+  {% else %}<p>Henüz radyo kanalı yok.</p>{% endfor %}
+</section>
+<dialog id="radio-preview-dialog"><strong>Radyo Live önizleme</strong>
+  <video id="radio-preview-video" controls playsinline></video>
+  <p id="radio-preview-message" role="status"></p><button id="radio-preview-close" class="button button-secondary" type="button">Kapat</button>
+</dialog>
+<style>
+.radio-channel-card{margin-bottom:14px}.radio-channel-form{display:grid;gap:10px;max-width:620px;margin:12px 0}
+.radio-channel-form label{display:grid;gap:4px;font-weight:600}.radio-channel-form button{justify-self:start}
+.radio-channel-row{border:1px solid var(--border,#d9e1ea);padding:12px;border-radius:8px;margin:10px 0}
+.radio-channel-head,.radio-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.radio-channel-head{justify-content:space-between}.radio-state{padding:4px 8px;border-radius:5px;background:#e8edf1;color:#475467}
+.radio-state[data-state=live]{background:#e2f5e9;color:#17643c}.radio-state[data-state=error],.radio-danger{color:#a52a20!important}
+.radio-error{color:#a52a20;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem}
+#radio-preview-dialog{width:min(800px,90vw);border:1px solid #cbd2da;border-radius:8px}
+#radio-preview-video{width:100%;aspect-ratio:16/9;background:#111}
+</style>
+<script>
+(() => {
+  const dialog = document.getElementById("radio-preview-dialog"), video = document.getElementById("radio-preview-video"),
+    message = document.getElementById("radio-preview-message");
+  document.querySelectorAll("[data-preview]").forEach(button => button.onclick = () => {
+    dialog.showModal();
+    if (!video.canPlayType("application/vnd.apple.mpegurl")) {
+      message.textContent = "Bu tarayıcı yerel HLS oynatmayı desteklemiyor. HLS önizleme için Safari kullanabilirsiniz.";
+      return;
+    }
+    message.textContent = ""; video.src = button.dataset.preview;
+    video.play().catch(() => message.textContent = "Yayını başlatmak için oynat düğmesine basın.");
+  });
+  document.getElementById("radio-preview-close").onclick = () => dialog.close();
+  dialog.addEventListener("close", () => { video.pause(); video.removeAttribute("src"); video.load(); });
+  const labels = {stopped:"Durduruldu",stopping:"Durduruluyor",starting:"Hazırlanıyor",live:"Yayında",error:"Hata"};
+  let busy = false;
+  async function refresh() {
+    if (busy || document.hidden) return;
+    busy = true;
+    try {
+      const response = await fetch("{{ url_for('radio_live.channel_status') }}", {cache:"no-store"});
+      if (!response.ok) return;
+      const data = await response.json();
+      for (const c of data.channels) {
+        const row = document.querySelector('[data-channel="' + c.id + '"]');
+        if (!row) continue;
+        const state = row.querySelector(".radio-state");
+        if (state.dataset.state === "stopping" && c.state === "stopped") { location.reload(); return; }
+        state.dataset.state = c.state; state.textContent = labels[c.state] || c.state;
+        row.querySelector("[data-error]").textContent = c.last_error || "";
+        row.querySelector("[data-preview]").disabled = c.state !== "live";
+      }
+    } catch (_) {} finally { busy = false; }
+  }
+  refresh(); window.setInterval(refresh, 10000);
+})();
+</script>
+{% endblock %}
