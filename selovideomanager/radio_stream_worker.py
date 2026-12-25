@@ -1,5 +1,6 @@
 """Radio HLS encoder. Also runs standalone on balance agents."""
 import ctypes
+import fcntl
 import hashlib
 import hmac
 import http.client
@@ -228,6 +229,35 @@ def probe_main():
     return 0
 
 
+def prepared_loop(video_path):
+    """Prepare a seekable H.264 loop once, with a keyframe every two seconds."""
+    source = Path(video_path)
+    stat = source.stat()
+    cache = source.with_name(f"{source.name}.{stat.st_size:x}-{stat.st_mtime_ns:x}.radio-v1.mp4")
+    lock = cache.with_suffix(".lock")
+    with lock.open("a") as lease:
+        fcntl.flock(lease.fileno(), fcntl.LOCK_EX)
+        if cache.is_file() and cache.stat().st_size > 0:
+            return str(cache)
+        temporary = cache.with_name(cache.stem + f".{os.getpid()}.tmp.mp4")
+        try:
+            command = [sys.executable, str(Path(__file__).resolve()), "--ffmpeg", str(os.getpid()),
+                       "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+                       "-filter_threads", "1", "-threads", "2", "-protocol_whitelist", "file,pipe",
+                       "-format_whitelist", "mov,matroska,webm", "-i", str(source),
+                       "-map", "0:V:0", "-an", "-sn", "-dn", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                       "-c:v", "libx264", "-threads", "2", "-preset", "fast", "-crf", "23",
+                       "-pix_fmt", "yuv420p", "-r", "25", "-g", "50", "-keyint_min", "50",
+                       "-sc_threshold", "0", "-movflags", "+faststart", str(temporary)]
+            subprocess.run(command, stdin=subprocess.DEVNULL, check=True, timeout=1800)
+            if not temporary.is_file() or temporary.stat().st_size == 0:
+                raise ValueError("Radyo video hazırlığı boş çıktı üretti.")
+            os.replace(temporary, cache)
+        finally:
+            temporary.unlink(missing_ok=True)
+    return str(cache)
+
+
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == "--probe":
         return probe_main()
@@ -254,6 +284,7 @@ def main():
         return 1
     connection = response = process = relay = None
     try:
+        video_path = prepared_loop(video_path)
         connection, response, final_url = open_audio(audio_url)
         content_type = (response.getheader("Content-Type") or "").lower()
         first = response.read(4096)
@@ -277,9 +308,7 @@ def main():
         else:
             command += ["-thread_queue_size", "512", "-i", "pipe:0"]
         command += [
-            "-map", "0:v:0", "-map", "1:a:0", "-c:v", "libx264",
-            "-preset", "veryfast", "-tune", "zerolatency", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
-            "-pix_fmt", "yuv420p", "-r", "25", "-g", "50", "-sc_threshold", "0",
+            "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy",
             "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
             "-f", "hls", "-hls_time", "4", "-hls_list_size", "8", "-hls_start_number_source", "epoch",
             "-hls_flags", "delete_segments+omit_endlist+independent_segments+temp_file",
