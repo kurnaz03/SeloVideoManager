@@ -9,7 +9,11 @@
   {% for c in categories %}<option value="{{ c.id }}" {% if item and item.category_id == c.id %}selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></label>
   <label>Loop şablonu<select name="template_id"><option value="">Kategori varsayılanı</option>
   {% for t in templates %}<option value="{{ t.id }}" {% if item and item.template_id == t.id %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></label>
-  <label>Doğrudan radyo ses adresi<input type="url" name="audio_url" required placeholder="https://radio.example/stream.mp3" value="{{ item.audio_url if item else '' }}"></label>
+  <label>Radyo yayın adresi (M3U8 / MP3 / AAC)<input type="url" name="audio_url" required placeholder="https://radio.example/live.m3u8" value="{{ item.audio_url if item else '' }}"></label>
+  <label>Yayın sunucusu<select name="stream_server_id">
+    <option value="main" {% if not item or not item.stream_server_id %}selected{% endif %}>Ana sunucu</option>
+    {% for server in servers %}<option value="{{ server.id }}" {% if item and item.stream_server_id == server.id %}selected{% endif %}>{{ server.name }}</option>{% endfor %}
+  </select></label>
 {% endmacro %}
 <section class="card radio-channel-card">
   <h2>Kanal oluştur</h2>
@@ -17,14 +21,14 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{{ fields() }}
     <button class="button button-primary">Kanal oluştur</button>
   </form>
-  <p>Önce kategori ve loop şablonu oluşturun. Ses adresi doğrudan HTTP(S) akışı olmalıdır.</p>
+  <p>Önce kategori ve loop şablonu oluşturun. HTTP(S) M3U8 veya doğrudan MP3/AAC akış adresi kullanabilirsiniz. M3U/PLS dosyaları desteklenmez.</p>
 </section>
 <section class="card radio-channel-card">
   <h2>Yayın kanalları</h2>
   {% for c in channels %}
   <article class="radio-channel-row" data-channel="{{ c.id }}" data-enabled="{{ c.enabled }}">
     <div class="radio-channel-head"><strong>{{ c.name }}</strong><span class="radio-state" data-state="{{ c.state }}">{{ c.state }}</span></div>
-    <small>{{ c.category_name }} · {{ c.template_name }}</small>
+    <small>{{ c.category_name }} · {{ c.template_name }} · {{ c.server_name or 'Ana sunucu' }}</small>
     <p class="radio-error" data-error>{{ c.last_error }}</p>
     <div class="radio-actions">
       {% if c.enabled %}
