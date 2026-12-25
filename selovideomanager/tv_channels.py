@@ -38,6 +38,9 @@ def init_db(app):
             PRIMARY KEY(channel_id,server_id)
         );
         """)
+        columns = {r["name"] for r in db.execute("PRAGMA table_info(tv_channel)")}
+        if "backup_url" not in columns:
+            db.execute("ALTER TABLE tv_channel ADD COLUMN backup_url TEXT NOT NULL DEFAULT ''")
         tv_epg.init_db(db)
         tv_epg_source.init_db(db)
         tv_epg_library.init_db(db)
@@ -340,6 +343,9 @@ def channel_form(channel_id=None):
     if request.method == "POST":
         try:
             values, servers = _values(db)
+            backup = _url(request.form.get("backup_url", ""), optional=True)
+            if backup and backup == values[2]:
+                raise ValueError("Yedek kaynak ana kaynakla aynı olamaz.")
             feed_id = request.form.get("epg_feed_id", type=int)
             epg_id = values[4]
             if epg_id and (not feed_id or not db.execute(
@@ -354,7 +360,7 @@ def channel_form(channel_id=None):
             else:
                 channel_id = db.execute("""INSERT INTO tv_channel(name,category_id,source_url,logo_url,epg_id,
                     mode,profile_id,manual_json,use_main) VALUES(?,?,?,?,?,?,?,?,?)""", values).lastrowid
-            db.execute("UPDATE tv_channel SET epg_feed_id=? WHERE id=?", (feed_id, channel_id))
+            db.execute("UPDATE tv_channel SET epg_feed_id=?,backup_url=? WHERE id=?", (feed_id, backup, channel_id))
             _servers(db, channel_id, servers)
             db.commit()
             flash("TV kanal ayarları kaydedildi.", "success")
@@ -381,4 +387,5 @@ def channel_delete(channel_id):
     db.commit()
     flash("TV kanalı silindi." if changed else "Önce yayını durdurun.", "success" if changed else "error")
     return redirect(url_for("tv_channels.index"))
+
 

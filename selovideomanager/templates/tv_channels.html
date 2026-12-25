@@ -112,7 +112,8 @@
   const initialInfo=new Map(rows.map(row=>[row,row.querySelector('[data-stream-info]').textContent]));
   function streamInfo(info){
     if(!info || !Object.keys(info).length)return '';
-    return [info.video?.toUpperCase(),info.width && info.height ? info.width+'×'+info.height : '',
+    return [info.source_role === 'backup' ? 'Yedek kaynak' : info.source_role === 'primary' ? 'Ana kaynak' : '',
+      info.video?.toUpperCase(),info.width && info.height ? info.width+'×'+info.height : '',
       info.audio?.toUpperCase(),info.fps ? info.fps+' FPS' : '',info.kbps ? '≈ '+info.kbps+' kbps' : ''].filter(Boolean).join(' · ');
   }
   function showMeasured(row, measured){
@@ -185,3 +186,4 @@
 })();
 </script>
 {% endblock %}
+

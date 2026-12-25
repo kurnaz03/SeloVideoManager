@@ -11,6 +11,8 @@
     {% for c in categories %}<option value="{{ c.id }}" {% if channel and channel.category_id == c.id %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
   </select></label>
   <label>Kaynak URL<input type="url" name="source_url" required placeholder="https://example.com/live.m3u8" value="{{ channel.source_url if channel else '' }}"></label>
+  <label>Yedek kaynak URL (isteğe bağlı)<input type="url" name="backup_url" placeholder="https://example.com/backup.m3u8" value="{{ channel.backup_url if channel else '' }}"></label>
+  <small>Ana kaynak kesilirse yedek kaynak denenir. Her iki kaynak da kesilirse otomatik tekrar denenir.</small>
   <label>Logo URL (isteğe bağlı)<input type="url" name="logo_url" value="{{ channel.logo_url if channel else '' }}"></label>
   <fieldset class="tv-epg-picker"><legend>EPG eşleşmesi (isteğe bağlı)</legend>
     <label>EPG kaynağı<select name="epg_feed_id" id="epg-feed">
@@ -98,4 +100,5 @@
 })();
 </script>
 {% endblock %}
+
 

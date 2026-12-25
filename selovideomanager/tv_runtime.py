@@ -46,7 +46,7 @@ def init_db(app):
 
 def _config(row):
     mode = row["mode"]
-    config = {"source": row["source_url"], "mode": "copy"}
+    config = {"source": row["source_url"], "backup": row["backup_url"], "mode": "copy"}
     if mode == "copy":
         return config
     if mode == "profile":
@@ -118,6 +118,8 @@ def _report(server_id, cid, revision, state, error, info=None):
         state, error = "stopped", ""
     info = info if isinstance(info, dict) and state == "live" else {}
     clean = {}
+    if info.get("source_role") in ("primary", "backup"):
+        clean["source_role"] = info["source_role"]
     for key in ("video", "audio"):
         value = str(info.get(key, ""))[:24]
         if re.fullmatch(r"[a-zA-Z0-9_]*", value):
@@ -363,3 +365,4 @@ def xtream_stream(username, password, cid, filename):
     return customer_stream(user, cid, filename, sid, lambda server, name:
         url_for("tv_runtime.xtream_stream", username=username, password=password,
                 cid=cid, filename=name, server=server, _external=True))
+

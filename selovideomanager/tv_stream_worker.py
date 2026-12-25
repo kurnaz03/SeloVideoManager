@@ -5,9 +5,7 @@ import inspect
 import os
 import re
 import sys
-import re
 import signal
-import shutil
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -117,11 +115,28 @@ class Supervisor:
         self.worker = str(worker)
         self.processes = {}
         self.retry = {}
+        self.source_state = {}
         self.playlists = {}
         self.probes = {}
         self.last_probe = {}
         self.info = {}
         self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="tv-probe")
+
+    def failed(self, cid, revision, has_backup):
+        rev, index, failures = self.source_state.get(cid, (revision, 0, 0))
+        if rev != revision:
+            index, failures = 0, 0
+        failures += 1
+        index = (index + 1) % (2 if has_backup else 1)
+        self.source_state[cid] = (revision, index, failures)
+        self.retry[cid] = time.monotonic() + min(60, 3 * 2 ** min(failures - 1, 5))
+
+    def source_index(self, cid, revision):
+        rev, index, failures = self.source_state.get(cid, (revision, 0, 0))
+        if rev != revision:
+            index, failures = 0, 0
+        self.source_state[cid] = (revision, index, failures)
+        return index
 
     def telemetry(self, cid, revision, out):
         key = (cid, revision)
@@ -177,6 +192,10 @@ class Supervisor:
         except TypeError:
             emit = lambda cid, rev, state, error, info: report(cid, rev, state, error)
         wanted = {int(r["id"]): r for r in rows if r["enabled"]}
+        for cid in list(self.source_state):
+            if cid not in wanted or self.source_state[cid][0] != wanted[cid]["revision"]:
+                self.source_state.pop(cid, None)
+                self.retry.pop(cid, None)
         for cid in list(self.processes):
             if cid not in wanted or self.processes[cid][2] != wanted[cid]["revision"]:
                 self.stop(cid)
@@ -186,6 +205,12 @@ class Supervisor:
                 emit(cid, revision, "stopped", "", {})
                 continue
             out = self.root / f"{cid}_{revision}"
+            has_backup = bool(row["config"].get("backup"))
+            index = self.source_index(cid, revision)
+            if index and not has_backup:
+                self.source_state[cid] = (revision, 0, 0)
+                index = 0
+            role = "backup" if index else "primary"
             entry = self.processes.get(cid)
             if entry:
                 process, log, _, started = entry
@@ -197,10 +222,13 @@ class Supervisor:
                         age is not None or time.monotonic() - started < 60):
                     healthy, info = self.telemetry(cid, revision, out) if age is not None else (True, {})
                     if healthy:
+                        if age is not None and time.monotonic() - started >= 60:
+                            self.source_state[cid] = (revision, index, 0)
+                        info = dict(info, source_role=role)
                         emit(cid, revision, "live" if age is not None else "starting", "", info)
                         continue
                 self.stop(cid)
-                self.retry[cid] = time.monotonic() + 15
+                self.failed(cid, revision, has_backup)
                 emit(cid, revision, "error", "FFmpeg durdu veya HLS güncellenmiyor. Sunucudaki TV günlüğünü kontrol edin.", {})
                 continue
             if time.monotonic() < self.retry.get(cid, 0):
@@ -212,6 +240,9 @@ class Supervisor:
                         path.unlink(missing_ok=True)
                 config = self.root / f"{cid}_{revision}.json"
                 data = dict(row["config"], output=str(out))
+                if index:
+                    data["source"] = data["backup"]
+                data.pop("backup", None)
                 fd = os.open(config, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
                 with os.fdopen(fd, "w", encoding="utf-8") as handle:
                     json.dump(data, handle)
@@ -226,7 +257,7 @@ class Supervisor:
                 self.processes[cid] = (process, log, revision, time.monotonic())
                 emit(cid, revision, "starting", "", {})
             except (OSError, ValueError):
-                self.retry[cid] = time.monotonic() + 30
+                self.failed(cid, revision, has_backup)
                 emit(cid, revision, "error", "TV yayını başlatılamadı.", {})
 
 
@@ -234,3 +265,4 @@ if __name__ == "__main__":
     with open(sys.argv[1], encoding="utf-8") as handle:
         args = command(json.load(handle))
     os.execvp(args[0], args)
+
