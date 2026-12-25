@@ -1,6 +1,7 @@
 <nav class="radio-nav" aria-label="Radyo bölümleri">
   <a href="{{ url_for('radio_live.index') }}" {% if request.endpoint == 'radio_live.index' %}aria-current="page"{% endif %}>Kategoriler ve şablonlar</a>
   <a href="{{ url_for('radio_live.channels') }}" {% if request.endpoint == 'radio_live.channels' %}aria-current="page"{% endif %}>Radyo kanalları</a>
+  <a href="{{ url_for('radio_live.schedule') }}" {% if request.endpoint == 'radio_live.schedule' %}aria-current="page"{% endif %}>Yayın programı</a>
   <a href="{{ url_for('radio_live.health') }}" {% if request.endpoint == 'radio_live.health' %}aria-current="page"{% endif %}>Yayın sağlığı</a>
   <a href="{{ url_for('bouquets.index') }}">Bouquetler</a>
 </nav>
