@@ -47,17 +47,14 @@
         <td><span class="tv-badge {{ m.state }}" data-badge>{{ {'live':'UP','starting':'WAIT','error':'ERROR','off':'DOWN'}.get(m.state) }}</span>
           <small data-uptime="{{ m.uptime if m.uptime is not none else '' }}"></small></td>
         <td><div class="tv-actions">
-          {% for action, label in [('stop','Durdur')] if c.enabled %}
-          <form method="post" action="{{ url_for('tv_channels.stop', channel_id=c.id) }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button title="{{ label }}" aria-label="{{ label }}">{{ icon(action) }}</button></form>
-          {% else %}
-          <form method="post" action="{{ url_for('tv_channels.start', channel_id=c.id) }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button title="Başlat" aria-label="Başlat">{{ icon('start') }}</button></form>
-          {% endfor %}
-          {% if not c.enabled %}<a href="{{ url_for('tv_channels.channel_form', channel_id=c.id) }}" title="Düzenle" aria-label="Düzenle">{{ icon('edit') }}</a>{% endif %}
+          {% if not c.enabled %}<a href="{{ url_for('tv_channels.channel_form', channel_id=c.id) }}" title="Düzenle" aria-label="Düzenle">{{ icon('edit') }}</a>
+          {% else %}<span class="tv-action-disabled" title="Düzenlemek için yayını durdurun">{{ icon('edit') }}</span>{% endif %}
+          <form method="post" action="{{ url_for('tv_channels.stop' if c.enabled else 'tv_channels.start', channel_id=c.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button title="{{ 'Durdur' if c.enabled else 'Başlat' }}" aria-label="{{ 'Durdur' if c.enabled else 'Başlat' }}">{{ icon('stop' if c.enabled else 'start') }}</button></form>
           <button type="button" data-details="{{ c.id }}" title="Sunucu ayrıntıları" aria-label="Sunucu ayrıntıları">{{ icon('info') }}</button>
           {% if not c.enabled %}<form method="post" action="{{ url_for('tv_channels.channel_delete', channel_id=c.id) }}" onsubmit="return confirm('Kanal silinsin mi?')">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="tv-delete" title="Sil" aria-label="Sil">{{ icon('delete') }}</button></form>{% endif %}
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="tv-delete" title="Sil" aria-label="Sil">{{ icon('delete') }}</button></form>
+          {% else %}<span class="tv-action-disabled" title="Silmek için yayını durdurun">{{ icon('delete') }}</span>{% endif %}
         </div></td>
         <td><button class="tv-play" type="button" data-preview="{{ url_for('tv_runtime.balanced_stream', cid=c.id) }}" {% if m.state != 'live' %}disabled{% endif %} title="Önizleme" aria-label="Önizleme">▶</button></td>
         <td><a href="{{ url_for('tv_channels.epg', q=c.epg_id) }}" title="{{ c.epg_id or 'EPG rehberi' }}" class="tv-epg">{{ icon('epg') }}</a></td>
@@ -88,10 +85,19 @@
 .tv-placeholder,.tv-count{background:#e7ecef;color:#52616d;border-radius:3px;padding:4px 7px;font-size:.75rem}
 .tv-badge{display:inline-block;padding:4px 7px;border-radius:3px;color:#fff;font-size:.72rem;font-weight:700;background:#667085}
 .tv-badge.live{background:#159b88}.tv-badge.error,.tv-badge.off{background:#df593b}.tv-badge.starting{background:#a66b12}
-.tv-actions{display:inline-flex;align-items:center;gap:2px}.tv-actions form{margin:0!important;display:flex}
-.tv-actions a,.tv-actions button,.tv-play,.tv-epg{width:28px!important;height:28px!important;display:inline-flex!important;align-items:center;justify-content:center;border:0!important;border-radius:3px!important;background:#354252!important;color:#fff!important;padding:5px!important;box-shadow:none!important;cursor:pointer;text-decoration:none}
-.tv-actions .tv-delete{background:#b54740!important}.tv-actions svg,.tv-epg svg,.tv-btn svg{width:15px;height:15px}
-.tv-play{background:#168a9d!important}.tv-play:disabled{opacity:.45;cursor:default}.tv-epg{background:#d7633e!important;cursor:default}
+.tv-actions{display:flex;align-items:center;gap:4px}.tv-actions form{margin:0!important;padding:0!important;display:flex}
+.tv-actions a,.tv-actions button,.tv-action-disabled,.tv-table .tv-play,.tv-table .tv-epg{
+  box-sizing:border-box!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;
+  width:30px!important;height:30px!important;min-width:30px!important;min-height:30px!important;
+  max-width:30px!important;max-height:30px!important;padding:0!important;margin:0!important;line-height:1!important;
+  border:1px solid #cbd2da!important;border-radius:3px!important;background:#fff!important;color:#344054!important;
+  box-shadow:none!important;cursor:pointer;text-decoration:none;vertical-align:middle!important
+}
+.tv-actions a:hover,.tv-actions button:hover,.tv-table .tv-play:not(:disabled):hover,.tv-table .tv-epg:hover{background:#edf0f3!important}
+.tv-actions svg,.tv-epg svg,.tv-btn svg{display:block;width:15px!important;height:15px!important;flex:none}
+.tv-actions .tv-delete{color:#b42318!important;border-color:#e4b7b2!important}
+.tv-actions .tv-delete:hover{background:#fff0ee!important}
+.tv-action-disabled,.tv-table .tv-play:disabled{opacity:.45;cursor:default}
 .tv-footer{justify-content:space-between;margin-top:12px;font-size:.8rem}
 #tv-player-dialog,#tv-detail-dialog{border:1px solid #cbd2da;border-radius:8px;padding:16px;width:min(720px,92vw);color:#344054;background:white}
 #tv-player-dialog header,#tv-detail-dialog header{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
