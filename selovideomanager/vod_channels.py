@@ -610,6 +610,35 @@ def table_status():
     return response
 
 
+@bp.get("/api/<int:channel_id>/playback")
+@login_required
+def channel_playback_status(channel_id):
+    db = get_db()
+    channel = db.execute(
+        """SELECT id, is_enabled, stream_revision, stream_server_id, origin_ready_revision,
+                  origin_error, last_error FROM vod_live_channel WHERE id=?""", (channel_id,),
+    ).fetchone()
+    if not channel:
+        abort(404)
+    playback, state, error = None, "stopped", ""
+    if channel["is_enabled"]:
+        error = channel["origin_error"] or channel["last_error"] or ""
+        if error:
+            state = "error"
+        elif channel["stream_server_id"] and channel["origin_ready_revision"] != channel["stream_revision"]:
+            state = "preparing"
+        else:
+            try:
+                _root, output = _channel_output_dir(channel_id)
+                playback = _playback_info(db, channel_id, output, channel["stream_revision"])
+            except (OSError, ValueError):
+                playback = None
+            state = "live" if playback else "preparing"
+    response = jsonify(state=state, playback=playback, error=error)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @bp.get("/api/playback")
 @login_required
 def playback_status():
