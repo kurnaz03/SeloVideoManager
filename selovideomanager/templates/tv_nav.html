@@ -1,0 +1,6 @@
+<nav class="radio-nav" aria-label="TV Channels bölümleri">
+  <a href="{{ url_for('tv_channels.index') }}">TV kanalları</a>
+  <a href="{{ url_for('tv_channels.categories') }}">TV kategorileri</a>
+  <a href="{{ url_for('bouquets.index') }}">Bouquet tanımları</a>
+</nav>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/radio-ui.css', v='v1') }}">
