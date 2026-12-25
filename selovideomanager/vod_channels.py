@@ -596,6 +596,7 @@ def table_status():
            FROM vod_live_channel ch"""
     ).fetchall()
     result = {}
+    health = vod_health.summaries(db)
     for row in rows:
         playback = None
         if row["is_enabled"]:
@@ -604,7 +605,8 @@ def table_status():
                 playback = _playback_info(db, row["id"], output, row["stream_revision"])
             except (OSError, ValueError):
                 pass
-        result[row["id"]] = {"clients": row["clients"], "playback": playback}
+        result[row["id"]] = {"clients": row["clients"], "playback": playback,
+                             "health": health.get(row["id"])}
     response = jsonify(channels=result)
     response.headers["Cache-Control"] = "no-store"
     return response
@@ -704,8 +706,10 @@ def index():
            ORDER BY ch.name COLLATE NOCASE"""
     ).fetchall()
     items = []
+    health = vod_health.summaries(db)
     for row in channels:
         item = dict(row)
+        item["health"] = health.get(item["id"], {"state": "preparing", "detail": "", "checked_at": None})
         try:
             item["profile_info"] = json.loads(item.get("profile_settings") or "{}")
         except (TypeError, ValueError):
