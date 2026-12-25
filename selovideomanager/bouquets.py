@@ -105,10 +105,13 @@ def _validate_categories(db, field, table):
     return values
 
 
-def _save_categories(db, bouquet_id, movie_ids, series_ids, live_ids, radio_ids):
+def _save_categories(db, bouquet_id, movie_ids, series_ids, live_ids, radio_ids, tv_ids):
     db.execute("DELETE FROM bouquet_movie_category WHERE bouquet_id = ?", (bouquet_id,))
     db.execute("DELETE FROM bouquet_series_category WHERE bouquet_id = ?", (bouquet_id,))
     db.execute("DELETE FROM bouquet_live_category WHERE bouquet_id = ?", (bouquet_id,))
+    db.execute("DELETE FROM bouquet_tv_category WHERE bouquet_id = ?", (bouquet_id,))
+    db.executemany("INSERT INTO bouquet_tv_category(bouquet_id,category_id) VALUES(?,?)",
+                   [(bouquet_id, value) for value in tv_ids])
     db.execute("DELETE FROM bouquet_radio_category WHERE bouquet_id = ?", (bouquet_id,))
     db.executemany("INSERT INTO bouquet_radio_category(bouquet_id,category_id) VALUES(?,?)",
                    [(bouquet_id, value) for value in radio_ids])
@@ -139,6 +142,7 @@ def index():
     live_categories = db.execute(
         "SELECT id, name FROM live_channel_category ORDER BY name COLLATE NOCASE"
     ).fetchall()
+    tv_categories = db.execute("SELECT id,name FROM tv_category ORDER BY name COLLATE NOCASE").fetchall()
     radio_categories = db.execute(
         "SELECT id,name FROM radio_live_category ORDER BY name COLLATE NOCASE"
     ).fetchall()
@@ -157,6 +161,8 @@ def index():
                    JOIN movie_category c ON c.id = x.category_id WHERE x.bouquet_id = b.id) AS movie_names,
                   (SELECT GROUP_CONCAT(c.name, ', ') FROM bouquet_series_category x
                    JOIN series_category c ON c.id = x.category_id WHERE x.bouquet_id = b.id) AS series_names,
+                  (SELECT GROUP_CONCAT(c.name, ', ') FROM bouquet_tv_category x
+                   JOIN tv_category c ON c.id = x.category_id WHERE x.bouquet_id = b.id) AS tv_names,
                   (SELECT GROUP_CONCAT(c.name, ', ') FROM bouquet_radio_category x
                    JOIN radio_live_category c ON c.id = x.category_id WHERE x.bouquet_id = b.id) AS radio_names,
                   (SELECT GROUP_CONCAT(c.name, ', ') FROM bouquet_live_category x
@@ -174,6 +180,11 @@ def index():
             "series_ids": {
                 row["category_id"] for row in db.execute(
                     "SELECT category_id FROM bouquet_series_category WHERE bouquet_id = ?", (item["id"],)
+                ).fetchall()
+            },
+            "tv_ids": {
+                row["category_id"] for row in db.execute(
+                    "SELECT category_id FROM bouquet_tv_category WHERE bouquet_id = ?", (item["id"],)
                 ).fetchall()
             },
             "radio_ids": {
@@ -210,6 +221,7 @@ def index():
     return render_template(
         "bouquets.html", movie_categories=movie_categories,
         series_categories=series_categories, live_categories=live_categories, radio_categories=radio_categories,
+        tv_categories=tv_categories,
         bouquets=bouquets,
         selected=selected, users=users, user_selected=user_selected, packages=packages,
     )
@@ -230,10 +242,11 @@ def create():
         series_ids = _validate_categories(db, "series_category_ids", "series_category")
         live_ids = _validate_categories(db, "live_category_ids", "live_channel_category")
         radio_ids = _validate_categories(db, "radio_category_ids", "radio_live_category")
+        tv_ids = _validate_categories(db, "tv_category_ids", "tv_category")
         cursor = db.execute(
             "INSERT INTO bouquet (name, description) VALUES (?, ?)", (name, description)
         )
-        _save_categories(db, cursor.lastrowid, movie_ids, series_ids, live_ids, radio_ids)
+        _save_categories(db, cursor.lastrowid, movie_ids, series_ids, live_ids, radio_ids, tv_ids)
         db.commit()
         flash(f"“{name}” bouquet'i oluşturuldu.", "success")
     except ValueError as error:
@@ -260,13 +273,14 @@ def edit(bouquet_id):
         series_ids = _validate_categories(db, "series_category_ids", "series_category")
         live_ids = _validate_categories(db, "live_category_ids", "live_channel_category")
         radio_ids = _validate_categories(db, "radio_category_ids", "radio_live_category")
+        tv_ids = _validate_categories(db, "tv_category_ids", "tv_category")
         changed = db.execute(
             "UPDATE bouquet SET name = ?, description = ? WHERE id = ?",
             (name, description, bouquet_id),
         ).rowcount
         if not changed:
             raise ValueError("Bouquet bulunamadı.")
-        _save_categories(db, bouquet_id, movie_ids, series_ids, live_ids, radio_ids)
+        _save_categories(db, bouquet_id, movie_ids, series_ids, live_ids, radio_ids, tv_ids)
         db.commit()
         flash("Bouquet güncellendi.", "success")
     except ValueError as error:
