@@ -23,6 +23,17 @@
 <form class="card vod-form" method="post" id="vod-channel-form">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="profile_id" value="{{ profile.id }}">
+  {% if mode == 'edit' %}
+  <div class="vod-lifecycle" data-running="{{ 'true' if channel.is_enabled else 'false' }}">
+    <strong id="vod-channel-state" role="status">{{ 'Yayın açık' if channel.is_enabled else 'Yayın durduruldu' }}</strong>
+    <div>
+      <button type="button" class="button button-secondary" id="vod-stop" data-url="{{ url_for('vod_channels.stop', channel_id=channel.id) }}" {% if not channel.is_enabled %}disabled{% endif %}>Durdur</button>
+      <button type="button" class="button button-secondary" id="vod-start" data-url="{{ url_for('vod_channels.start', channel_id=channel.id) }}" {% if channel.is_enabled %}disabled{% endif %}>Başlat</button>
+    </div>
+    <small>Listeyi güncellemek için önce yayını durdur. Kaydettikten sonra tekrar başlat.</small>
+    <span id="vod-lifecycle-message" role="alert"></span>
+  </div>
+  {% endif %}
   <div class="channel-fields">
   <label class="channel-name">Kanal adı<input type="text" name="name" maxlength="100" required value="{{ channel.name if channel else '' }}" placeholder="Ör. CineTime 1 HD"></label>
   <label class="channel-category">VOD Channels kategorisi
@@ -71,10 +82,14 @@
       <div class="playlist-hint">Yukarı ve aşağı oklarıyla yayın sırasını belirleyebilirsin.</div>
     </section>
   </div>
-  <div class="form-actions"><a class="button button-secondary" href="{{ url_for('vod_channels.index') }}">İptal</a><button class="button button-primary" type="submit" id="save-channel" {% if not videos %}disabled{% endif %}>{{ 'Kanalı oluştur' if mode == 'new' else 'Kanalı kaydet' }}</button></div>
+  <div class="form-actions"><a class="button button-secondary" href="{{ url_for('vod_channels.index') }}">İptal</a><button class="button button-primary" type="submit" id="save-channel" {% if not videos or (mode == 'edit' and channel.is_enabled) %}disabled{% endif %}>{{ 'Kanalı oluştur' if mode == 'new' else 'Oynatma listesini güncelle' }}</button></div>
 </form>
 {% endif %}
 <style>
+.vod-lifecycle{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px;padding:10px 12px;border:1px solid var(--border,#d9e1ea);border-radius:8px}
+.vod-lifecycle>div{display:flex;gap:6px;margin-left:auto}
+.vod-lifecycle small{flex-basis:100%;color:var(--muted,#667085)}
+.vod-lifecycle button:disabled{opacity:.5;cursor:default}
 .vod-selection-tools{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px}
 .vod-selection-tools label,.vod-source-label{display:flex;align-items:center;gap:8px;cursor:pointer}
 .vod-source-label{width:100%;min-width:0}
@@ -101,6 +116,54 @@
   const save = document.getElementById("save-channel");
   const initialPlaylist = {{ playlist_ids|tojson }};
   const sourceRows = [...source.querySelectorAll(".vod-video-row")];
+  const form = document.getElementById("vod-channel-form");
+  const lifecycle = form.querySelector(".vod-lifecycle");
+  const stop = document.getElementById("vod-stop"), start = document.getElementById("vod-start");
+  const stateLabel = document.getElementById("vod-channel-state");
+  const lifecycleMessage = document.getElementById("vod-lifecycle-message");
+  let running = lifecycle?.dataset.running === "true", dirty = false, busy = false;
+
+  function updateControls() {
+    if (!lifecycle) return;
+    if (stop) stop.disabled = !running || busy;
+    if (start) start.disabled = running || dirty || busy;
+    if (stateLabel) stateLabel.textContent = running ? "Yayın açık" : "Yayın durduruldu";
+  }
+  function markDirty() {
+    if (!lifecycle) return;
+    dirty = true;
+    updateControls();
+  }
+  async function changeRunning(button) {
+    if (!button || busy) return;
+    busy = true;
+    if (lifecycleMessage) lifecycleMessage.textContent = "";
+    updateControls();
+    try {
+      const body = new FormData();
+      body.append("csrf_token", form.querySelector('[name="csrf_token"]').value);
+      const response = await fetch(button.dataset.url, {
+        method: "POST", body, headers: {"X-Requested-With": "XMLHttpRequest"}
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok) throw new Error(result.error || "Yayın durumu değiştirilemedi.");
+      running = result.enabled;
+    } catch (error) {
+      if (lifecycleMessage) lifecycleMessage.textContent = error.message || "Yayın durumu değiştirilemedi.";
+      return;
+    } finally {
+      busy = false;
+      sync();
+    }
+  }
+  if (stop) stop.addEventListener("click", () => changeRunning(stop));
+  if (start) start.addEventListener("click", () => changeRunning(start));
+  form.addEventListener("input", event => {
+    if (!event.target.matches(".vod-source-check, #vod-select-all")) markDirty();
+  });
+  form.addEventListener("change", event => {
+    if (!event.target.matches(".vod-source-check, #vod-select-all")) markDirty();
+  });
 
   function updateSelection() {
     const available = sourceRows.filter(row => !row.hidden);
@@ -125,8 +188,9 @@
       row.hidden = ids.has(row.dataset.id);
       if (row.hidden) row.querySelector(".vod-source-check").checked = false;
     });
-    if (save) save.disabled = rows.length === 0;
+    if (save) save.disabled = rows.length === 0 || running || busy;
     updateSelection();
+    updateControls();
   }
   function add(sourceRow) {
     if (playlist.querySelector('.playlist-entry[data-id="' + sourceRow.dataset.id + '"]')) return;
@@ -158,6 +222,7 @@
     const action = button.dataset.action;
     if (action === "add-selected") {
       sourceRows.filter(row => !row.hidden && row.querySelector(".vod-source-check").checked).forEach(add);
+      markDirty();
       sync();
       return;
     }
@@ -166,6 +231,7 @@
     if (action === "remove") row.remove();
     if (action === "up" && row.previousElementSibling?.classList.contains("playlist-entry")) playlist.insertBefore(row,row.previousElementSibling);
     if (action === "down" && row.nextElementSibling?.classList.contains("playlist-entry")) playlist.insertBefore(row.nextElementSibling,row);
+    markDirty();
     sync();
   });
   for (const id of initialPlaylist) {
