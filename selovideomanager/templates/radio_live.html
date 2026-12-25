@@ -1,22 +1,25 @@
 {% extends "base.html" %}
 {% block title %}Radyo Live · SeloVideoManager{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/radio-ui.css', v='v1') }}">{% endblock %}
 {% block content %}
-<header class="page-intro"><div><h1>Radyo Live</h1><p>Radyo kategorileri ve tekrar kullanılabilir loop video şablonları.</p></div>
-<div><a class="button button-secondary" href="{{ url_for('radio_live.channels') }}">Radyo kanalları</a>
-<a class="button button-secondary" href="{{ url_for('bouquets.index') }}">Bouquetler</a></div><a class="button button-secondary" href="{{ url_for('radio_live.health') }}">Yayın sağlığı</a></header>
+<header class="page-intro"><div><h1>Radyo Live</h1><p>Radyo kategorileri ve tekrar kullanılabilir loop video şablonları.</p></div></header>
+{% include "radio_nav.html" %}
+
 <section class="card radio-section">
   <h2>Loop video şablonları</h2>
   <p>10 veya 20 saniyelik videolar yükleyip kategorilerde varsayılan olarak seçebilirsin. En fazla 100 MB.</p>
+  <details class="radio-create"><summary>Yeni şablon yükle</summary>
   <form method="post" enctype="multipart/form-data" action="{{ url_for('radio_live.upload_template') }}" class="radio-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>Şablon adı<input name="name" maxlength="100" required placeholder="Ör. Gece stüdyosu"></label>
     <label>Loop video<input type="file" name="video" accept=".mp4,.mkv,.webm,.mov,video/*" required></label>
     <button class="button button-primary">Şablon yükle</button>
   </form>
+  </details>
   <div class="radio-grid">
   {% for item in templates %}
     <article class="radio-tile">
-      <video controls preload="metadata" playsinline src="{{ url_for('radio_live.preview', template_id=item.id) }}"></video>
+      <video controls preload="none" playsinline src="{{ url_for('radio_live.preview', template_id=item.id) }}"></video>
       <strong>{{ item.name }}</strong><small>{{ "%.1f"|format(item.duration) }} sn · {{ item.width }} × {{ item.height }}</small>
       <form method="post" action="{{ url_for('radio_live.delete_template', template_id=item.id) }}" onsubmit="return confirm('Şablon silinsin mi?')">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary radio-delete">Sil</button>
@@ -38,10 +41,12 @@
 {% endmacro %}
 <section class="card radio-section">
   <h2>Radyo kategorileri</h2>
+  <details class="radio-create"><summary>Yeni kategori</summary>
   <form method="post" action="{{ url_for('radio_live.create_category') }}" class="radio-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{{ category_fields() }}
     <button class="button button-primary">Kategori oluştur</button>
   </form>
+  </details>
   {% for item in categories %}
   <details class="radio-category">
     <summary>{{ item.name }} · {{ links.get(item.id, [])|length }} Bouquet</summary>
@@ -55,17 +60,4 @@
   </details>
   {% else %}<p>Henüz radyo kategorisi yok.</p>{% endfor %}
 </section>
-<style>
-.radio-section{margin-bottom:16px}
-.radio-form{display:grid;gap:12px;max-width:680px;margin:12px 0}
-.radio-form>label{display:grid;gap:5px;font-weight:600}
-.radio-form input:not([type=checkbox]),.radio-form select{min-width:0;width:100%;box-sizing:border-box}
-.radio-form button,.radio-tile button{justify-self:start}
-.radio-form fieldset{border:1px solid var(--border,#d9e1ea);border-radius:6px;display:flex;gap:10px;flex-wrap:wrap}
-.radio-check{display:inline-flex;align-items:center;gap:5px}
-.radio-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
-.radio-tile,.radio-category{border:1px solid var(--border,#d9e1ea);border-radius:8px;padding:10px;margin-top:8px}
-.radio-tile{display:grid;gap:7px}.radio-tile video{width:100%;aspect-ratio:16/9;background:#111}
-.radio-category summary{cursor:pointer;font-weight:650}.radio-delete{color:#b42318!important}
-</style>
 {% endblock %}
