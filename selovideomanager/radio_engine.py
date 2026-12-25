@@ -48,14 +48,17 @@ def _status(db, cid, state, error=""):
 def _tick(app):
     db = get_db()
     rows = db.execute("""SELECT c.id,c.revision,t.filename FROM radio_live_channel c
-        JOIN radio_loop_template t ON t.id=c.template_id WHERE c.enabled=1""").fetchall()
+        JOIN radio_loop_template t ON t.id=c.template_id WHERE c.enabled=1 AND c.stream_server_id IS NULL""").fetchall()
     active = {r["id"]: r for r in rows}
     root = stream_root(app.config["DATABASE_PATH"])
     for cid in list(_processes):
         entry = _processes[cid]
         if cid not in active or entry[3] != active[cid]["revision"]:
             _stop(cid)
-    db.execute("UPDATE radio_live_channel SET state='stopped',last_error='' WHERE enabled=0 AND state!='stopped'")
+    db.execute("UPDATE radio_live_channel SET state='stopped',last_error='' WHERE enabled=0 AND stream_server_id IS NULL AND state!='stopped'")
+    db.execute("""UPDATE radio_live_channel SET state='error',last_error='Balance ajanından yanıt alınamıyor.'
+        WHERE enabled=1 AND stream_server_id IS NOT NULL AND agent_seen_at IS NOT NULL
+        AND datetime(agent_seen_at)<datetime('now','-90 seconds')""")
     db.commit()
     for cid, row in active.items():
         out = root / str(cid)

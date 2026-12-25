@@ -27,7 +27,7 @@ from urllib.error import HTTPError, URLError
 import urllib.request
 from urllib.request import Request, urlopen
 
-AGENT_SOFTWARE_VERSION = 17
+AGENT_SOFTWARE_VERSION = 18
 
 CONFIG_PATH = Path(os.environ.get("SELO_AGENT_CONFIG", "/etc/selovideomanager-agent.env"))
 DATA_DIR = Path(os.environ.get("SELO_AGENT_DATA", "/var/lib/selovideomanager-agent"))
@@ -1358,6 +1358,7 @@ def _check_agent_update():
         raise
 
 
+RADIO_ORIGIN_NEEDED = threading.Event()
 VOD_ORIGIN_PORT = 18987
 VOD_CACHE = DATA_DIR / "vod-origin"
 
@@ -1371,6 +1372,30 @@ def _start_vod_origin():
             pass
 
         def do_GET(self):
+            radio = re.fullmatch(r"/radio/(\d+)/(\d+)/(index\.m3u8|seg_\d+\.ts)", self.path)
+            if radio:
+                stamp = self.headers.get("X-Selo-Time", "")
+                signature = self.headers.get("X-Selo-Signature", "")
+                try:
+                    valid_time = abs(int(time.time()) - int(stamp)) <= 60
+                except ValueError:
+                    valid_time = False
+                expected = hmac.new(key, (stamp + "\n" + self.path).encode(), hashlib.sha256).hexdigest()
+                if not valid_time or not hmac.compare_digest(signature, expected):
+                    self.send_error(403)
+                    return
+                cid, revision, name = radio.groups()
+                path = DATA_DIR / "radio-hls" / (cid + "_" + revision) / name
+                try:
+                    with path.open("rb") as source:
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/vnd.apple.mpegurl" if name.endswith(".m3u8") else "video/mp2t")
+                        self.send_header("Content-Length", str(os.fstat(source.fileno()).st_size))
+                        self.end_headers()
+                        shutil.copyfileobj(source, self.wfile, 188 * 1024)
+                except (OSError, BrokenPipeError):
+                    return
+                return
             match = re.fullmatch(r"/vod/(\d+)/(\d+)/(health|segment_\d+_\d+_\d+\.ts)", self.path)
             stamp = self.headers.get("X-Selo-Time", "")
             signature = self.headers.get("X-Selo-Signature", "")
@@ -1471,9 +1496,9 @@ def _vod_origin_loop():
         try:
             result = api_request("/vod-channels/api/agent/origins", timeout=20)
             channels = result.get("channels", [])
-            if channels and server is None:
+            if (channels or RADIO_ORIGIN_NEEDED.is_set()) and server is None:
                 server = _start_vod_origin()
-            if not channels and server is not None:
+            if not channels and not RADIO_ORIGIN_NEEDED.is_set() and server is not None:
                 server.shutdown()
                 server.server_close()
                 server = None
@@ -1506,10 +1531,144 @@ def _vod_origin_loop():
         time.sleep(30)
 
 
+
+def _radio_agent_loop():
+    processes = {}
+    retries = {}
+    root = DATA_DIR / "radio-work"
+    root.mkdir(parents=True, exist_ok=True)
+    root.chmod(0o700)
+
+    def stop(cid):
+        entry = processes.pop(cid, None)
+        if not entry:
+            return
+        process, log, _revision, _started = entry
+        if process.poll() is None:
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+                process.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait(timeout=3)
+            except ProcessLookupError:
+                pass
+        log.close()
+
+    def status(cid, revision, state, error=""):
+        api_request(f"/radio-live/api/agent/channels/{cid}/{revision}/status",
+                    payload={"state": state, "error": error}, timeout=15)
+
+    def worker_file(expected):
+        path = root / "worker.py"
+        if path.exists() and hashlib.sha256(path.read_bytes()).hexdigest() == expected:
+            return path
+        result = api_request("/radio-live/api/agent/worker", timeout=20)
+        source = base64.b64decode(result.get("source", ""), validate=True)
+        if len(source) > 1024 * 1024 or hashlib.sha256(source).hexdigest() != expected or result.get("sha256") != expected:
+            raise ValueError("Radyo işçisi doğrulanamadı.")
+        compile(source, "radio_stream_worker.py", "exec")
+        _atomic_agent_file(path, source)
+        return path
+
+    def video_file(cid, revision):
+        path = root / f"{cid}_{revision}.video"
+        if path.is_file():
+            return path
+        panel, token = load_config()
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *args, **kwargs):
+                return None
+        opener = urllib.request.build_opener(NoRedirect())
+        req = Request(f"{panel}/radio-live/api/agent/channels/{cid}/{revision}/video",
+                      headers={"Authorization": "Bearer " + token})
+        temporary = path.with_suffix(".part")
+        try:
+            with opener.open(req, timeout=90) as response, temporary.open("wb") as target:
+                total = 0
+                while chunk := response.read(1024 * 1024):
+                    total += len(chunk)
+                    if total > 100 * 1024 * 1024:
+                        raise ValueError("Radyo şablonu çok büyük.")
+                    target.write(chunk)
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+        return path
+
+    while True:
+        try:
+            result = api_request("/radio-live/api/agent/channels", timeout=20)
+            rows = result.get("channels", [])
+            wanted = {int(r["id"]): r for r in rows if r.get("enabled")}
+            if wanted:
+                RADIO_ORIGIN_NEEDED.set()
+            else:
+                RADIO_ORIGIN_NEEDED.clear()
+            for cid in list(processes):
+                if cid not in wanted or processes[cid][2] != int(wanted[cid]["revision"]):
+                    stop(cid)
+            for row in rows:
+                cid, revision = int(row["id"]), int(row["revision"])
+                if not row.get("enabled"):
+                    if row.get("state") != "stopped":
+                        status(cid, revision, "stopped")
+                    continue
+                out = DATA_DIR / "radio-hls" / f"{cid}_{revision}"
+                entry = processes.get(cid)
+                if entry:
+                    process, log, _rev, started = entry
+                    try:
+                        age = time.time() - (out / "index.m3u8").stat().st_mtime
+                    except OSError:
+                        age = None
+                    if process.poll() is not None or (time.monotonic() - started > 60 and (age is None or age > 30)):
+                        stop(cid)
+                        retries[cid] = time.monotonic() + 15
+                        status(cid, revision, "error", "Radyo encoder durdu. Ajan günlüğünü kontrol edin.")
+                        continue
+                    status(cid, revision, "live" if age is not None and age <= 30 else "starting")
+                    continue
+                if time.monotonic() < retries.get(cid, 0):
+                    continue
+                try:
+                    worker = worker_file(result["worker_sha256"])
+                    video = video_file(cid, revision)
+                    out.mkdir(parents=True, exist_ok=True)
+                    for path in out.iterdir():
+                        if re.fullmatch(r"seg_\d+\.ts(?:\.tmp)?|index\.m3u8(?:\.tmp)?", path.name):
+                            path.unlink(missing_ok=True)
+                    config = root / f"{cid}_{revision}.json"
+                    _atomic_agent_file(config, json.dumps({"video": str(video), "output": str(out),
+                                                          "audio_url": row["audio_url"]}).encode())
+                    log = (root / f"{cid}_{revision}.log").open("wb", buffering=0)
+                    try:
+                        process = subprocess.Popen([sys.executable, str(worker), "--config", str(os.getpid()), str(config)],
+                                                 stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                                 start_new_session=True)
+                    except Exception:
+                        log.close()
+                        raise
+                    processes[cid] = (process, log, revision, time.monotonic())
+                    status(cid, revision, "starting")
+                except Exception:
+                    retries[cid] = time.monotonic() + 30
+                    status(cid, revision, "error", "Radyo yayını hazırlanamadı. Ajan günlüğünü kontrol edin.")
+            # Remove only generated files that are no longer assigned to this agent.
+            keep = {f"{int(r['id'])}_{int(r['revision'])}" for r in rows}
+            for path in (DATA_DIR / "radio-hls").glob("*"):
+                if re.fullmatch(r"\d+_\d+", path.name) and path.name not in keep and path.is_dir() and not path.is_symlink():
+                    shutil.rmtree(path, ignore_errors=True)
+        except Exception as error:
+            print("Radyo ajan bağlantısı: " + type(error).__name__, file=sys.stderr, flush=True)
+        time.sleep(15)
+
+
 def run():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     threading.Thread(target=heartbeat_loop, name="selo-balance-heartbeat", daemon=True).start()
     threading.Thread(target=_vod_origin_loop, name="selo-vod-sync", daemon=True).start()
+    threading.Thread(target=_radio_agent_loop, name="selo-radio-sync", daemon=True).start()
     next_queue = "download"
     next_update_check = time.monotonic() + 30 + int.from_bytes(hashlib.sha256(socket.gethostname().encode()).digest()[:2], "big") % 61
     while True:

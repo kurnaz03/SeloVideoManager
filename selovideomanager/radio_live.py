@@ -1,4 +1,6 @@
 """Radio Live setup: reusable video loops, categories and bouquet assignments."""
+import base64
+import hashlib
 import json
 import math
 import re
@@ -11,7 +13,7 @@ from pathlib import Path
 from flask import Blueprint, current_app, flash, redirect, render_template, request, send_file, send_from_directory, url_for, abort, jsonify, Response
 from flask_login import login_required
 
-from . import get_db
+from . import get_db, csrf
 from .radio_engine import stream_root
 from .radio_stream_worker import parse_url
 
@@ -58,6 +60,16 @@ def init_db(app):
             PRIMARY KEY (bouquet_id, category_id)
         );
         """)
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(radio_live_channel)")}
+        if "stream_server_id" not in columns:
+            db.execute("ALTER TABLE radio_live_channel ADD COLUMN stream_server_id INTEGER REFERENCES balance_server(id)")
+        if "agent_seen_at" not in columns:
+            db.execute("ALTER TABLE radio_live_channel ADD COLUMN agent_seen_at TEXT")
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(radio_live_channel)")}
+        if "stream_server_id" not in columns:
+            db.execute("ALTER TABLE radio_live_channel ADD COLUMN stream_server_id INTEGER REFERENCES balance_server(id)")
+        if "agent_seen_at" not in columns:
+            db.execute("ALTER TABLE radio_live_channel ADD COLUMN agent_seen_at TEXT")
         db.commit()
 
 
@@ -249,19 +261,28 @@ def _channel_values(db):
         raise ValueError("Geçerli bir loop şablonu seçin.")
     audio_url = request.form.get("audio_url", "").strip()
     parse_url(audio_url)
-    return name, category_id, template_id, audio_url
+    raw_server = request.form.get("stream_server_id", "main")
+    server_id = None if raw_server == "main" else request.form.get("stream_server_id", type=int)
+    if raw_server != "main" and (server_id is None or not db.execute(
+        """SELECT 1 FROM balance_server WHERE id=? AND agent_enabled=1
+           AND agent_token_hash!='' AND ssh_host!=''""", (server_id,)).fetchone()):
+        raise ValueError("Etkin bir balance sunucusu seçin.")
+    return name, category_id, template_id, audio_url, server_id
 
 
 @bp.get("/channels")
 @login_required
 def channels():
     db = get_db()
-    items = db.execute("""SELECT c.*,g.name AS category_name,t.name AS template_name
+    items = db.execute("""SELECT c.*,g.name AS category_name,t.name AS template_name,b.name AS server_name
         FROM radio_live_channel c JOIN radio_live_category g ON g.id=c.category_id
-        JOIN radio_loop_template t ON t.id=c.template_id ORDER BY c.name COLLATE NOCASE""").fetchall()
+        JOIN radio_loop_template t ON t.id=c.template_id
+        LEFT JOIN balance_server b ON b.id=c.stream_server_id ORDER BY c.name COLLATE NOCASE""").fetchall()
     categories = db.execute("SELECT * FROM radio_live_category ORDER BY name COLLATE NOCASE").fetchall()
     templates = db.execute("SELECT id,name FROM radio_loop_template ORDER BY name COLLATE NOCASE").fetchall()
-    return render_template("radio_channels.html", channels=items, categories=categories, templates=templates)
+    servers = db.execute("""SELECT id,name FROM balance_server WHERE agent_enabled=1
+        AND agent_token_hash!='' AND ssh_host!='' ORDER BY name""").fetchall()
+    return render_template("radio_channels.html", channels=items, categories=categories, templates=templates, servers=servers)
 
 
 @bp.post("/channels")
@@ -270,7 +291,7 @@ def create_channel():
     db = get_db()
     try:
         values = _channel_values(db)
-        db.execute("INSERT INTO radio_live_channel(name,category_id,template_id,audio_url) VALUES(?,?,?,?)", values)
+        db.execute("INSERT INTO radio_live_channel(name,category_id,template_id,audio_url,stream_server_id) VALUES(?,?,?,?,?)", values)
         db.commit()
         flash("Radyo kanalı oluşturuldu.", "success")
     except (ValueError, sqlite3.IntegrityError) as exc:
@@ -285,7 +306,7 @@ def edit_channel(channel_id):
     db = get_db()
     try:
         values = _channel_values(db)
-        changed = db.execute("""UPDATE radio_live_channel SET name=?,category_id=?,template_id=?,audio_url=?
+        changed = db.execute("""UPDATE radio_live_channel SET name=?,category_id=?,template_id=?,audio_url=?,stream_server_id=?
             WHERE id=? AND enabled=0 AND state='stopped'""", (*values, channel_id)).rowcount
         if not changed:
             raise ValueError("Düzenlemek için kanalı durdurun.")
@@ -302,7 +323,7 @@ def edit_channel(channel_id):
 def start_channel(channel_id):
     db = get_db()
     changed = db.execute("""UPDATE radio_live_channel SET enabled=1,revision=revision+1,
-        state='starting',last_error='' WHERE id=? AND enabled=0 AND state='stopped'""", (channel_id,)).rowcount
+        state='starting',last_error='',agent_seen_at=CURRENT_TIMESTAMP WHERE id=? AND enabled=0 AND state='stopped'""", (channel_id,)).rowcount
     db.commit()
     flash("Radyo yayını başlatılıyor." if changed else "Kanal başlatılamadı.", "success" if changed else "error")
     return redirect(url_for("radio_live.channels"))
@@ -338,26 +359,71 @@ def delete_channel(channel_id):
     return redirect(url_for("radio_live.channels"))
 
 
+def _radio_response(channel_id, filename, segment_url=None):
+    if not re.fullmatch(r"index\.m3u8|seg_\d+\.ts", filename):
+        abort(404)
+    row = get_db().execute("""SELECT c.enabled,c.state,c.revision,c.stream_server_id,
+        b.ssh_host,b.agent_token_hash,b.agent_enabled FROM radio_live_channel c
+        LEFT JOIN balance_server b ON b.id=c.stream_server_id WHERE c.id=?""", (channel_id,)).fetchone()
+    if not row or not row["enabled"]:
+        abort(404)
+    if row["state"] != "live":
+        abort(503)
+    if row["stream_server_id"]:
+        if not row["agent_enabled"] or not row["agent_token_hash"]:
+            abort(503)
+        from .vod_channels import _origin_request
+        try:
+            upstream = _origin_request(row["ssh_host"], row["agent_token_hash"],
+                                       f"/radio/{channel_id}/{row['revision']}/{filename}", timeout=15)
+        except (OSError, ValueError):
+            abort(503)
+        if filename == "index.m3u8":
+            try:
+                raw = upstream.read(1024 * 1024 + 1)
+                if len(raw) > 1024 * 1024:
+                    abort(503)
+                playlist = raw.decode("utf-8")
+            except (OSError, UnicodeError):
+                abort(503)
+            finally:
+                upstream.close()
+            response = Response(playlist, mimetype="application/vnd.apple.mpegurl")
+        else:
+            def chunks():
+                try:
+                    while chunk := upstream.read(65536):
+                        yield chunk
+                finally:
+                    upstream.close()
+            response = Response(chunks(), mimetype="video/mp2t")
+            response.call_on_close(upstream.close)
+    else:
+        directory = stream_root(current_app.config["DATABASE_PATH"]) / str(channel_id)
+        response = send_from_directory(directory, filename, conditional=False,
+            mimetype="application/vnd.apple.mpegurl" if filename.endswith(".m3u8") else "video/mp2t")
+    if filename == "index.m3u8" and segment_url:
+        response.direct_passthrough = False
+        playlist = response.get_data(as_text=True)
+        response.close()
+        playlist = re.sub(r"(?m)^seg_\d+\.ts$", lambda match: segment_url(match.group(0)), playlist)
+        response = Response(playlist, mimetype="application/vnd.apple.mpegurl")
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
 @bp.get("/channels/<int:channel_id>/hls/<filename>")
 @login_required
 def channel_hls(channel_id, filename):
-    if not re.fullmatch(r"index\.m3u8|seg_\d+\.ts", filename):
-        abort(404)
-    row = get_db().execute("SELECT enabled,state FROM radio_live_channel WHERE id=?", (channel_id,)).fetchone()
-    if not row or not row["enabled"] or row["state"] != "live":
-        abort(404)
-    directory = stream_root(current_app.config["DATABASE_PATH"]) / str(channel_id)
-    response = send_from_directory(directory, filename, conditional=False,
-                                   mimetype="application/vnd.apple.mpegurl" if filename.endswith(".m3u8") else "video/mp2t")
-    response.headers["Cache-Control"] = "private, no-store"
-    return response
+    return _radio_response(channel_id, filename)
 
 
 @bp.get("/channels/status")
 @login_required
 def channel_status():
     rows = get_db().execute("SELECT id,state,last_error FROM radio_live_channel").fetchall()
-    response = jsonify(channels=[dict(row) for row in rows])
+    worker_sha = hashlib.sha256(Path(__file__).with_name("radio_stream_worker.py").read_bytes()).hexdigest()
+    response = jsonify(channels=[dict(row) for row in rows], worker_sha256=worker_sha)
     response.headers["Cache-Control"] = "private, no-store"
     return response
 
@@ -389,17 +455,7 @@ def _customer_hls(user, channel_id, filename, segment_url=None):
         abort(404)
     if channel["state"] != "live":
         abort(503)
-    directory = stream_root(current_app.config["DATABASE_PATH"]) / str(channel_id)
-    if filename == "index.m3u8" and segment_url:
-        try:
-            playlist = (directory / filename).read_text(encoding="utf-8")
-        except OSError:
-            abort(503)
-        playlist = re.sub(r"(?m)^seg_\d+\.ts$", lambda match: segment_url(match.group(0)), playlist)
-        response = Response(playlist, mimetype="application/vnd.apple.mpegurl")
-    else:
-        response = send_from_directory(directory, filename, conditional=False,
-            mimetype="application/vnd.apple.mpegurl" if filename.endswith(".m3u8") else "video/mp2t")
+    response = _radio_response(channel_id, filename, segment_url)
     try:
         session_id = _reserve_stream_slot(user, "radio", channel_id, channel["name"])
     except Exception:
@@ -428,3 +484,66 @@ def customer_xtream_stream(username, password, channel_id, filename):
     if not user:
         abort(404)
     return _customer_hls(user, channel_id, filename)
+
+
+def _radio_agent():
+    from .balance import _agent_from_request
+    return _agent_from_request()
+
+
+@bp.get("/api/agent/channels")
+def agent_channels():
+    server = _radio_agent()
+    if not server:
+        return jsonify(error="Ajan doğrulanamadı."), 401
+    rows = get_db().execute("""SELECT id,revision,enabled,state,audio_url,template_id FROM radio_live_channel
+        WHERE stream_server_id=?""", (server["id"],)).fetchall()
+    response = jsonify(channels=[dict(row) for row in rows])
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@bp.get("/api/agent/worker")
+def agent_worker():
+    if not _radio_agent():
+        return jsonify(error="Ajan doğrulanamadı."), 401
+    source = Path(__file__).with_name("radio_stream_worker.py").read_bytes()
+    response = jsonify(source=base64.b64encode(source).decode("ascii"),
+                       sha256=hashlib.sha256(source).hexdigest())
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@bp.get("/api/agent/channels/<int:channel_id>/<int:revision>/video")
+def agent_video(channel_id, revision):
+    server = _radio_agent()
+    if not server:
+        return jsonify(error="Ajan doğrulanamadı."), 401
+    row = get_db().execute("""SELECT t.filename FROM radio_live_channel c
+        JOIN radio_loop_template t ON t.id=c.template_id WHERE c.id=? AND c.revision=?
+        AND c.stream_server_id=? AND c.enabled=1""", (channel_id, revision, server["id"])).fetchone()
+    if not row:
+        abort(404)
+    response = send_file(_root() / row["filename"], conditional=False)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@bp.post("/api/agent/channels/<int:channel_id>/<int:revision>/status")
+@csrf.exempt
+def agent_status(channel_id, revision):
+    server = _radio_agent()
+    if not server:
+        return jsonify(error="Ajan doğrulanamadı."), 401
+    payload = request.get_json(silent=True) or {}
+    state = payload.get("state")
+    if state not in ("starting", "live", "error", "stopped"):
+        return jsonify(error="Geçersiz durum."), 400
+    db = get_db()
+    changed = db.execute("""UPDATE radio_live_channel SET
+        state=CASE WHEN enabled=0 THEN 'stopped' ELSE ? END,
+        last_error=CASE WHEN enabled=0 THEN '' ELSE ? END,agent_seen_at=CURRENT_TIMESTAMP
+        WHERE id=? AND revision=? AND stream_server_id=?""",
+        (state, str(payload.get("error") or "")[:500], channel_id, revision, server["id"])).rowcount
+    db.commit()
+    return jsonify(ok=bool(changed))

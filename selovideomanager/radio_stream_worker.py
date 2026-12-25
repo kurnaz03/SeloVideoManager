@@ -1,16 +1,22 @@
-"""Relay a public HTTP(S) audio stream into a looping-video HLS encoder."""
+"""Radio HLS encoder. Also runs standalone on balance agents."""
 import ctypes
+import hashlib
+import hmac
 import http.client
 import ipaddress
 import json
 import os
+import re
 import signal
 import socket
 import sqlite3
 import ssl
 import subprocess
 import sys
+import threading
 import urllib.parse
+from collections import OrderedDict
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 
@@ -29,13 +35,14 @@ def parse_url(value):
     return parsed, port
 
 
-def open_audio(url):
+def open_audio(url, byte_range=None):
     for _ in range(6):
         parsed, port = parse_url(url)
         host = parsed.hostname.encode("idna").decode("ascii")
         addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
         ips = list(dict.fromkeys(item[4][0] for item in addresses))
-        if not ips or any(not ipaddress.ip_address(ip).is_global or ipaddress.ip_address(ip).is_multicast or ipaddress.ip_address(ip).is_reserved for ip in ips):
+        if not ips or any(not ipaddress.ip_address(ip).is_global or ipaddress.ip_address(ip).is_multicast
+                          or ipaddress.ip_address(ip).is_reserved for ip in ips):
             raise ValueError("Yalnızca genel internet adreslerine izin verilir.")
         connection = http.client.HTTPConnection(host, port, timeout=20)
         sock = socket.create_connection((ips[0], port), timeout=20)
@@ -49,10 +56,12 @@ def open_audio(url):
         target = urllib.parse.quote(parsed.path or "/", safe="/%:@!$&'()*+,;=-._~")
         if parsed.query:
             target += "?" + urllib.parse.quote(parsed.query, safe="%=&?/:;+,$@!()*'-._~")
+        headers = {"Host": parsed.netloc, "User-Agent": "SeloRadioLive/1.0",
+                   "Icy-MetaData": "0", "Connection": "close"}
+        if byte_range and re.fullmatch(r"bytes=\d+-\d*", byte_range):
+            headers["Range"] = byte_range
         try:
-            connection.request("GET", target, headers={
-                "Host": parsed.netloc, "User-Agent": "SeloRadioLive/1.0",
-                "Icy-MetaData": "0", "Connection": "close"})
+            connection.request("GET", target, headers=headers)
             response = connection.getresponse()
             if response.status in (301, 302, 303, 307, 308):
                 location = response.getheader("Location")
@@ -62,62 +71,180 @@ def open_audio(url):
                     raise ValueError("Yönlendirme adresi yok.")
                 url = urllib.parse.urljoin(url, location)
                 continue
-            if response.status != 200:
+            if response.status not in (200, 206):
                 response.close()
                 connection.close()
                 raise ValueError("Radyo sunucusu başarılı yanıt vermedi.")
-            content_type = (response.getheader("Content-Type") or "").lower()
-            if "mpegurl" in content_type or "scpls" in content_type or "xspf" in content_type:
-                response.close()
-                connection.close()
-                raise ValueError("Oynatma listesi yerine doğrudan ses akışı adresi kullanın.")
-            return connection, response
+            return connection, response, url
         except Exception:
             connection.close()
             raise
     raise ValueError("Çok fazla yönlendirme.")
 
 
-def main():
-    parent, database, channel_id, video_path, output = sys.argv[1:]
-    if os.getppid() != int(parent):
+class Relay:
+    """Loopback-only HLS relay. Every upstream request and redirect is validated."""
+    def __init__(self):
+        self.secret = os.urandom(32)
+        self.urls = OrderedDict()
+        self.lock = threading.Lock()
+        relay = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                pass
+
+            def do_GET(self):
+                match = re.fullmatch(r"/r/([a-f0-9]{64})/(index\.m3u8|resource\.(?:ts|aac|mp3|m4s|mp4|key|bin))", self.path)
+                with relay.lock:
+                    url = relay.urls.get(match.group(1)) if match else None
+                if not url:
+                    self.send_error(404)
+                    return
+                connection = response = None
+                try:
+                    connection, response, final_url = open_audio(url, self.headers.get("Range"))
+                    content_type = (response.getheader("Content-Type") or "").lower()
+                    prefix = response.read(512)
+                    is_playlist = ("mpegurl" in content_type or
+                                   urllib.parse.urlsplit(final_url).path.lower().endswith(".m3u8") or
+                                   prefix.lstrip().startswith(b"#EXTM3U"))
+                    if is_playlist:
+                        body = prefix + response.read(1024 * 1024 + 1)
+                        if len(body) > 1024 * 1024:
+                            raise ValueError("Playlist too large")
+                        text = body.decode("utf-8-sig")
+                        lines = []
+                        for line in text.splitlines():
+                            if line.startswith("#"):
+                                line = re.sub(r'URI="([^"]+)"',
+                                    lambda m: 'URI="' + relay.address(urllib.parse.urljoin(final_url, m.group(1))) + '"', line)
+                            elif line.strip():
+                                line = relay.address(urllib.parse.urljoin(final_url, line.strip()))
+                            lines.append(line)
+                        data = ("\n".join(lines) + "\n").encode()
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/vnd.apple.mpegurl")
+                        self.send_header("Content-Length", str(len(data)))
+                        self.end_headers()
+                        self.wfile.write(data)
+                    else:
+                        self.send_response(response.status)
+                        self.send_header("Content-Type", response.getheader("Content-Type") or "application/octet-stream")
+                        for header in ("Content-Length", "Content-Range", "Accept-Ranges"):
+                            value = response.getheader(header)
+                            if value:
+                                self.send_header(header, value)
+                        self.end_headers()
+                        self.wfile.write(prefix)
+                        while chunk := response.read(65536):
+                            self.wfile.write(chunk)
+                except (OSError, ValueError, http.client.HTTPException):
+                    try:
+                        self.send_error(502)
+                    except OSError:
+                        pass
+                finally:
+                    if response:
+                        response.close()
+                    if connection:
+                        connection.close()
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def address(self, url, playlist=False):
+        parse_url(url)
+        key = hmac.new(self.secret, url.encode(), hashlib.sha256).hexdigest()
+        with self.lock:
+            self.urls[key] = url
+            self.urls.move_to_end(key)
+            while len(self.urls) > 8192:
+                self.urls.popitem(last=False)
+        path = urllib.parse.urlsplit(url).path.lower()
+        extension = Path(path).suffix.lstrip(".")
+        suffix = ("index.m3u8" if playlist or extension == "m3u8" else
+                  "resource." + (extension if extension in ("ts", "aac", "mp3", "m4s", "mp4", "key") else "ts"))
+        return f"http://127.0.0.1:{self.server.server_port}/r/{key}/{suffix}"
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def child_exec(parent, command):
+    if os.getppid() != parent:
         return 1
     libc = ctypes.CDLL(None, use_errno=True)
-    if libc.prctl(1, signal.SIGTERM, 0, 0, 0) != 0 or os.getppid() != int(parent):
+    if libc.prctl(1, signal.SIGTERM, 0, 0, 0) != 0 or os.getppid() != parent:
         return 1
-    connection = response = process = None
-    try:
+    os.execvp(command[0], command)
+
+
+def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "--ffmpeg":
+        return child_exec(int(sys.argv[2]), sys.argv[3:])
+    if len(sys.argv) > 1 and sys.argv[1] == "--config":
+        parent = int(sys.argv[2])
+        config_path = Path(sys.argv[3])
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        video_path, output, audio_url = config["video"], config["output"], config["audio_url"]
+    else:
+        parent, database, channel_id, video_path, output = sys.argv[1:]
+        parent = int(parent)
         with sqlite3.connect(database) as db:
             row = db.execute("SELECT audio_url FROM radio_live_channel WHERE id=? AND enabled=1",
                              (int(channel_id),)).fetchone()
         if not row:
             return 1
-        connection, response = open_audio(row[0])
+        audio_url = row[0]
+    if os.getppid() != parent:
+        return 1
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(1, signal.SIGTERM, 0, 0, 0) != 0 or os.getppid() != parent:
+        return 1
+    connection = response = process = relay = None
+    try:
+        connection, response, final_url = open_audio(audio_url)
+        content_type = (response.getheader("Content-Type") or "").lower()
         first = response.read(4096)
-        if not first or first.lstrip().startswith((b"#EXTM3U", b"[playlist]", b"<?xml")):
-            raise ValueError("Doğrudan ses akışı gerekli.")
+        is_hls = ("mpegurl" in content_type or first.lstrip().startswith(b"#EXTM3U") or
+                  urllib.parse.urlsplit(final_url).path.lower().endswith(".m3u8"))
+        if not first or first.lstrip().lower().startswith((b"[playlist]", b"<?xml")):
+            raise ValueError("Geçersiz radyo akışı.")
         out = Path(output)
         command = [
-            sys.executable, "-m", "selovideomanager.vod_ffmpeg_runner", str(os.getpid()),
+            sys.executable, str(Path(__file__).resolve()), "--ffmpeg", str(os.getpid()),
             "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
             "-stream_loop", "-1", "-re", "-i", video_path,
-            "-thread_queue_size", "512", "-i", "pipe:0",
+        ]
+        if is_hls:
+            response.close()
+            connection.close()
+            response = connection = None
+            relay = Relay()
+            command += ["-thread_queue_size", "512", "-protocol_whitelist", "http,tcp,crypto",
+                        "-allowed_extensions", "ALL", "-i", relay.address(final_url, playlist=True)]
+        else:
+            command += ["-thread_queue_size", "512", "-i", "pipe:0"]
+        command += [
             "-map", "0:v:0", "-map", "1:a:0", "-c:v", "libx264",
-            "-preset", "veryfast", "-tune", "zerolatency", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-pix_fmt", "yuv420p",
-            "-r", "25", "-g", "50", "-sc_threshold", "0",
+            "-preset", "veryfast", "-tune", "zerolatency", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+            "-pix_fmt", "yuv420p", "-r", "25", "-g", "50", "-sc_threshold", "0",
             "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
             "-f", "hls", "-hls_time", "4", "-hls_list_size", "8", "-hls_start_number_source", "epoch",
             "-hls_flags", "delete_segments+omit_endlist+independent_segments+temp_file",
-            "-hls_segment_filename", str(out / "seg_%09d.ts"), str(out / "index.m3u8")
-        ]
-        process = subprocess.Popen(command, stdin=subprocess.PIPE)
+            "-hls_segment_filename", str(out / "seg_%09d.ts"), str(out / "index.m3u8")]
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL if is_hls else subprocess.PIPE)
+        if is_hls:
+            return process.wait()
         process.stdin.write(first)
         while chunk := response.read(16384):
             process.stdin.write(chunk)
         print("Radyo ses akışı kapandı.", file=sys.stderr, flush=True)
         return 1
     except Exception as exc:
-        # Never log the URL or its query credentials.
         message = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
         print("Radyo yayını kesildi: " + message, file=sys.stderr, flush=True)
         return 1
@@ -126,16 +253,15 @@ def main():
             response.close()
         if connection:
             connection.close()
-        if process:
-            if process.stdin:
-                process.stdin.close()
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
+        if process and process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+        if relay:
+            relay.close()
 
 
 if __name__ == "__main__":
