@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}TV kategorileri · SeloVideoManager{% endblock %}
+{% block content %}
+<header class="page-intro"><div><h1>TV kategorileri</h1><p>Kanal gruplarını oluştur ve Bouquet sayfasından eşleştir.</p></div></header>
+{% include "tv_nav.html" %}
+<section class="card">
+  <h2>Yeni kategori</h2>
+  <form method="post" action="{{ url_for('tv_channels.category_create') }}" class="settings-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Kategori adı<input name="name" maxlength="100" required placeholder="Ör. Haber"></label>
+    <button class="button button-primary">Kategori oluştur</button>
+  </form>
+</section>
+<section class="card"><h2>Kategoriler</h2>
+<div style="overflow-x:auto"><table class="table"><thead><tr><th>Ad</th><th>Kanal</th><th>Bouquetler</th><th>İşlem</th></tr></thead><tbody>
+{% for c in categories %}<tr><td>{{ c.name }}</td><td>{{ c.channel_count }}</td><td>{{ links.get(c.id, [])|join(', ') or '—' }}</td>
+<td><details><summary>Düzenle</summary>
+  <form method="post" action="{{ url_for('tv_channels.category_edit', category_id=c.id) }}" class="settings-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="name" value="{{ c.name }}" maxlength="100" required>
+    <button class="button button-secondary">Kaydet</button>
+  </form>
+  <form method="post" action="{{ url_for('tv_channels.category_delete', category_id=c.id) }}" onsubmit="return confirm('Kategori silinsin mi?')">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary">Sil</button>
+  </form>
+</details></td></tr>{% else %}<tr><td colspan="4">Henüz kategori yok.</td></tr>{% endfor %}
+</tbody></table></div></section>
+{% endblock %}
