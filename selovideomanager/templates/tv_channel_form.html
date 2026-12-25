@@ -12,7 +12,18 @@
   </select></label>
   <label>Kaynak URL<input type="url" name="source_url" required placeholder="https://example.com/live.m3u8" value="{{ channel.source_url if channel else '' }}"></label>
   <label>Logo URL (isteğe bağlı)<input type="url" name="logo_url" value="{{ channel.logo_url if channel else '' }}"></label>
-  <label>EPG ID (isteğe bağlı)<input name="epg_id" maxlength="200" value="{{ channel.epg_id if channel else '' }}"></label>
+  <fieldset class="tv-epg-picker"><legend>EPG eşleşmesi (isteğe bağlı)</legend>
+    <label>EPG kaynağı<select name="epg_feed_id" id="epg-feed">
+      <option value="">Kaynak seçin</option>
+      {% for f in epg_feeds %}<option value="{{ f.id }}" {% if channel and channel.epg_feed_id == f.id %}selected{% endif %}>{{ f.name }}</option>{% endfor %}
+    </select></label>
+    <label>Kanal ara<input type="search" id="epg-search" placeholder="EPG kanal adı veya ID"></label>
+    <label>EPG kanalı<select name="epg_id" id="epg-channel">
+      <option value="">Eşleşme yok</option>
+      {% if channel and channel.epg_id %}<option value="{{ channel.epg_id }}" selected>{{ channel.epg_id }}</option>{% endif %}
+    </select></label>
+    <small>Kaynakları <a href="{{ url_for('main.settings', _anchor='epg') }}">Ayarlar → EPG Rehberi</a> bölümünden yönetebilirsiniz.</small>
+  </fieldset>
   <fieldset><legend>Yayın sunucuları</legend>
     <label><input type="checkbox" name="use_main" value="1" {% if not channel or channel.use_main %}checked{% endif %}> Ana sunucu</label>
     {% for s in servers %}<label><input type="checkbox" name="server_ids" value="{{ s.id }}" {% if s.id in selected %}checked{% endif %}> {{ s.name }}</label>
@@ -55,4 +66,36 @@
   mode.addEventListener("change",update); update();
 })();
 </script>
+<script>
+(() => {
+  const feed=document.getElementById("epg-feed"), query=document.getElementById("epg-search"),
+        channels=document.getElementById("epg-channel");
+  const endpoint={{ url_for('tv_channels.epg_feed_channels',feed_id=0)|tojson }};
+  let timer, pending;
+  async function load(keep) {
+    if(pending) pending.abort();
+    const id=feed.value, selected=keep ? channels.value : "";
+    const label=keep && channels.selectedOptions[0] ? channels.selectedOptions[0].textContent : "";
+    channels.replaceChildren(new Option("Eşleşme yok",""));
+    if(selected) channels.add(new Option(label,selected,true,true));
+    if(!id) { channels.selectedIndex=0; return; }
+    pending=new AbortController();
+    try {
+      const url=new URL(endpoint.replace("/0/","/"+id+"/"),location.origin);
+      url.searchParams.set("q",query.value);
+      const response=await fetch(url,{signal:pending.signal});
+      if(!response.ok) return;
+      const data=await response.json();
+      for(const row of data.channels) {
+        if(row.epg_id===selected) continue;
+        channels.add(new Option(row.name+" ("+row.epg_id+")",row.epg_id));
+      }
+    } catch(error) { if(error.name!=="AbortError") console.warn("EPG listesi alınamadı."); }
+  }
+  feed.addEventListener("change",()=>{clearTimeout(timer);query.value="";load(false);});
+  query.addEventListener("input",()=>{clearTimeout(timer);timer=setTimeout(()=>load(true),250);});
+  load(true);
+})();
+</script>
 {% endblock %}
+

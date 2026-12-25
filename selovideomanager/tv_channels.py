@@ -14,7 +14,7 @@ bp = Blueprint("tv_channels", __name__, url_prefix="/tv-channels")
 
 def init_db(app):
     with app.app_context():
-        from . import tv_epg, tv_epg_source
+        from . import tv_epg, tv_epg_source, tv_epg_library
         db = get_db()
         db.executescript("""
         CREATE TABLE IF NOT EXISTS tv_category (
@@ -40,6 +40,7 @@ def init_db(app):
         """)
         tv_epg.init_db(db)
         tv_epg_source.init_db(db)
+        tv_epg_library.init_db(db)
         db.commit()
 
 
@@ -139,7 +140,7 @@ def index():
 def _table_metrics(db):
     from .tv_runtime import TV_ID_BASE
     result = {}
-    for row in db.execute("""SELECT c.id,c.enabled,c.revision,c.use_main,c.runtime_json,c.epg_id,
+    for row in db.execute("""SELECT c.id,c.enabled,c.revision,c.use_main,c.runtime_json,c.epg_id,c.epg_feed_id,
         (SELECT COUNT(*) FROM media_user_stream_session ss WHERE ss.media_type='live'
           AND ss.media_id=?+c.id AND datetime(ss.last_seen_at)>=datetime('now','-2 minutes')) AS clients
         FROM tv_channel c""", (TV_ID_BASE,)):
@@ -150,7 +151,7 @@ def _table_metrics(db):
         info = {key: config.get(key) for key in ("encoder", "height", "fps", "bitrate")
                 if config.get(key)} if config.get("mode") == "encode" else {}
         result[row["id"]] = {"enabled": bool(row["enabled"]), "revision": row["revision"], "info": info,
-            "epg_id": row["epg_id"],
+            "epg_mapping": (row["epg_feed_id"], row["epg_id"]),
             "clients": row["clients"], "servers": [], "state": "starting" if row["enabled"] else "off",
             "uptime": None, "measured": {}}
     for row in db.execute("""SELECT c.id,0 AS server_id,'Ana sunucu' AS name,t.state,t.error,t.live_since,
@@ -183,52 +184,53 @@ def _table_metrics(db):
                 item["uptime"] = max(item["uptime"] or 0, max(0, row["elapsed"]))
         elif state == "error" and item["state"] != "live":
             item["state"] = "error"
-    from .tv_epg import now_next
-    guide = now_next(db, [item["epg_id"] for item in result.values()])
+    from .tv_epg_library import now_next
+    guide = now_next(db, [item["epg_mapping"] for item in result.values()])
     for item in result.values():
-        item["guide"] = guide.get(item.pop("epg_id"), {"current": None, "next": None})
+        item["guide"] = guide.get(item.pop("epg_mapping"), {"current": None, "next": None})
     return result
 
 
-@bp.route("/epg", methods=["GET", "POST"])
+@bp.get("/epg")
 @login_required
 def epg():
-    from . import tv_epg_source
+    return redirect(url_for("main.settings", _anchor="epg"))
+
+
+@bp.post("/epg/feeds")
+@bp.post("/epg/feeds/<int:feed_id>/<action>")
+@login_required
+def epg_feed_action(feed_id=None, action="save"):
+    from . import tv_epg_library as library
     db = get_db()
-    existing = db.execute("SELECT * FROM tv_epg_import WHERE id=1").fetchone()
-    if request.method == "POST":
-        try:
-            action = request.form.get("action")
-            if action == "save":
-                hours = request.form.get("hours", type=int)
-                tv_epg_source.save(db, request.form.get("url", ""), hours)
-            elif action == "refresh":
-                tv_epg_source.refresh(db)
-            elif action == "upload":
-                from . import tv_epg
-                uploaded = request.files.get("xmltv")
-                if not uploaded or not uploaded.filename:
-                    raise ValueError("XMLTV dosyası seçin.")
-                if existing and request.form.get("replace") != "yes":
-                    raise ValueError("Mevcut rehberi değiştirmeyi onaylayın.")
-                tv_epg.replace(db, uploaded.read(tv_epg.MAX_BYTES + 1), uploaded.filename)
-                flash("XMLTV dosyası içe aktarıldı.", "success")
-                return redirect(url_for("tv_channels.epg"))
-            else:
-                raise ValueError("Geçersiz EPG işlemi.")
-            flash("EPG yenilemesi sıraya alındı. Sonuç bu sayfada görünecek.", "success")
-        except (ValueError, sqlite3.Error) as exc:
-            db.rollback()
-            flash(str(exc), "error")
-        return redirect(url_for("tv_channels.epg"))
-    source = db.execute("SELECT * FROM tv_epg_source WHERE id=1").fetchone()
-    term = request.args.get("q", "").strip()[:100]
-    rows = db.execute("""SELECT epg_id,name FROM tv_epg_channel
-        WHERE instr(lower(epg_id),lower(?))>0 OR instr(lower(name),lower(?))>0
-        ORDER BY name LIMIT 100""", (term, term)).fetchall()
-    return render_template("tv_epg.html", guide=existing, source=source, channels=rows, term=term,
-                           intervals=tv_epg_source.INTERVALS,
-                           last_success=tv_epg_source.format_time(source["last_success"]) if source else None)
+    try:
+        if action == "save":
+            library.save(db, request.form.get("name"), request.form.get("url"),
+                         request.form.get("hours", type=int), feed_id)
+            message = "EPG kaynağı kaydedildi. Yenileme sıraya alındı."
+        elif action == "refresh" and feed_id:
+            library.refresh(db, feed_id)
+            message = "EPG yenilemesi sıraya alındı."
+        elif action == "delete" and feed_id:
+            library.delete(db, feed_id)
+            message = "EPG kaynağı silindi."
+        else:
+            raise ValueError("Geçersiz EPG işlemi.")
+        flash(message, "success")
+    except (ValueError, sqlite3.Error) as exc:
+        db.rollback()
+        flash(str(exc) if isinstance(exc, ValueError) else "EPG işlemi tamamlanamadı.", "error")
+    return redirect(url_for("main.settings", _anchor="epg"))
+
+
+@bp.get("/epg/feeds/<int:feed_id>/channels")
+@login_required
+def epg_feed_channels(feed_id):
+    from . import tv_epg_library as library
+    rows = library.search(get_db(), feed_id, request.args.get("q", ""))
+    response = jsonify(channels=[dict(row) for row in rows])
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @bp.get("/table-status")
@@ -338,12 +340,21 @@ def channel_form(channel_id=None):
     if request.method == "POST":
         try:
             values, servers = _values(db)
+            feed_id = request.form.get("epg_feed_id", type=int)
+            epg_id = values[4]
+            if epg_id and (not feed_id or not db.execute(
+                "SELECT 1 FROM tv_epg_feed_channel WHERE feed_id=? AND epg_id=?",
+                (feed_id, epg_id)).fetchone()):
+                raise ValueError("Seçilen EPG kanalı bu kaynakta bulunamadı.")
+            if not epg_id:
+                feed_id = None
             if channel_id:
                 db.execute("""UPDATE tv_channel SET name=?,category_id=?,source_url=?,logo_url=?,epg_id=?,
                     mode=?,profile_id=?,manual_json=?,use_main=? WHERE id=?""", (*values, channel_id))
             else:
                 channel_id = db.execute("""INSERT INTO tv_channel(name,category_id,source_url,logo_url,epg_id,
                     mode,profile_id,manual_json,use_main) VALUES(?,?,?,?,?,?,?,?,?)""", values).lastrowid
+            db.execute("UPDATE tv_channel SET epg_feed_id=? WHERE id=?", (feed_id, channel_id))
             _servers(db, channel_id, servers)
             db.commit()
             flash("TV kanal ayarları kaydedildi.", "success")
@@ -356,8 +367,10 @@ def channel_form(channel_id=None):
         AND agent_token_hash!='' ORDER BY name""").fetchall()
     profiles = db.execute("SELECT id,name FROM transcode_profile ORDER BY name").fetchall()
     selected = {r["server_id"] for r in db.execute("SELECT server_id FROM tv_channel_server WHERE channel_id=?", (channel_id,))}
+    from .tv_epg_library import feeds
     return render_template("tv_channel_form.html", channel=channel, categories=categories, servers=servers,
-                           profiles=profiles, selected=selected, manual=json.loads(channel["manual_json"]) if channel else {})
+                           profiles=profiles, selected=selected, epg_feeds=feeds(db),
+                           manual=json.loads(channel["manual_json"]) if channel else {})
 
 
 @bp.post("/<int:channel_id>/delete")
@@ -368,3 +381,4 @@ def channel_delete(channel_id):
     db.commit()
     flash("TV kanalı silindi." if changed else "Önce yayını durdurun.", "success" if changed else "error")
     return redirect(url_for("tv_channels.index"))
+

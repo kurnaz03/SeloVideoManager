@@ -9,6 +9,7 @@
     <button class="settings-tab" id="settings-tab-tmdb" type="button" role="tab" aria-selected="true" aria-controls="settings-panel-tmdb" data-settings-tab="tmdb">TMDB API</button>
     <button class="settings-tab" id="settings-tab-youtube" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-youtube" data-settings-tab="youtube" tabindex="-1">YouTube Çerezleri</button>
     <button class="settings-tab" id="settings-tab-ddownload" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-ddownload" data-settings-tab="ddownload" tabindex="-1">Ddownload Premium</button>
+    <button class="settings-tab" id="settings-tab-epg" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-epg" data-settings-tab="epg" tabindex="-1">EPG Rehberi</button>
   </div>
   <div class="settings-tab-panels" data-settings-panels>
     <section class="settings-tab-panel" id="settings-panel-tmdb" role="tabpanel" aria-labelledby="settings-tab-tmdb" data-settings-panel="tmdb">
@@ -90,6 +91,41 @@
       {% endif %}
       <p class="muted">Ddownload API anahtarını <a href="https://ddownload.com/api" target="_blank" rel="noopener noreferrer">hesap sayfandan</a> alabilirsin.</p>
     </section>
+    <section class="settings-tab-panel" id="settings-panel-epg" role="tabpanel" aria-labelledby="settings-tab-epg" data-settings-panel="epg" hidden>
+      <div class="section-heading"><div><h2>EPG kaynak deposu</h2><p class="muted">XMLTV adreslerini ekleyin. TV kanallarına buradaki rehberlerden eşleşme yapabilirsiniz.</p></div></div>
+      <form method="post" action="{{ url_for('tv_channels.epg_feed_action') }}" class="settings-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Kaynak adı<input name="name" maxlength="100" required placeholder="Örn. Türkiye EPG"></label>
+        <label>XMLTV URL<input name="url" type="url" maxlength="4096" required placeholder="https://example.com/guide.xml.gz"></label>
+        <label>Otomatik yenileme<select name="hours">{% for h in [1,6,12,24] %}<option value="{{ h }}" {% if h==6 %}selected{% endif %}>{{ h }} saatte bir</option>{% endfor %}</select></label>
+        <button type="submit">Kaynak ekle</button>
+      </form>
+      {% for f in epg_feeds %}
+      <div class="tmdb-language-block">
+        <h3>{{ f.name }}</h3>
+        <p>{{ f.channel_count }} kanal · Son başarılı yenileme: {{ f.last_success_text or 'Henüz yok' }}</p>
+        {% if f.error %}<p role="alert" style="color:#dc2626">{{ f.error }} Önceki rehber korunur.</p>{% endif %}
+        {% if not f.url %}<p>Eski içe aktarma. Otomatik yenileme için URL ekleyin.</p>{% endif %}
+        <details><summary>Kaynağı düzenle</summary>
+          <form method="post" action="{{ url_for('tv_channels.epg_feed_action',feed_id=f.id,action='save') }}" class="settings-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label>Kaynak adı<input name="name" maxlength="100" required value="{{ f.name }}"></label>
+            <label>XMLTV URL<input name="url" type="url" maxlength="4096" required value="{{ f.url }}"></label>
+            <label>Yenileme<select name="hours">{% for h in [1,6,12,24] %}<option value="{{ h }}" {% if h==f.hours %}selected{% endif %}>{{ h }} saatte bir</option>{% endfor %}</select></label>
+            <button type="submit">Kaydet</button>
+          </form>
+        </details>
+        {% for action,label in [('refresh','Şimdi yenile'),('delete','Kaynağı sil')] %}
+        {% if action!='refresh' or f.url %}
+        <form method="post" action="{{ url_for('tv_channels.epg_feed_action',feed_id=f.id,action=action) }}" {% if action=='delete' %}onsubmit="return confirm('EPG kaynağı silinsin mi?')"{% endif %}>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit">{{ label }}</button>
+        </form>
+        {% endif %}{% endfor %}
+      </div>
+      {% else %}<p class="muted">Henüz EPG kaynağı yok.</p>{% endfor %}
+    </section>
   </div>
 </section>
 {% endblock %}
+

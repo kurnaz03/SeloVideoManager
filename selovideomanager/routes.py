@@ -240,8 +240,10 @@ def settings():
         except TMDBError as error:
             language_error = str(error)
 
+    from .tv_epg_library import feeds as epg_feeds
     return render_template(
         "settings.html",
+        epg_feeds=epg_feeds(db),
         dd_connected=dd_connected,
         tmdb_configured=bool(api_key),
         tmdb_language=get_tmdb_language(),
@@ -850,4 +852,5 @@ def servers():
 @login_required
 def servers_https_status():
     return jsonify(status=_read_https_status(), helper_ready=_https_helper_ready())
+
 
