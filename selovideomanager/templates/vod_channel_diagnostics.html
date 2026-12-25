@@ -23,6 +23,19 @@
   <pre style="white-space:pre-wrap;overflow-wrap:anywhere">{{ validation.message }}</pre>
   {% endif %}
 </section>
+{% if origin_status %}
+<section class="card">
+  <h2>Balance yayın sunucusu</h2>
+  <p>{{ origin_status.name }} · {{ 'Segmentler hazır' if origin_status.ready else 'Hazır değil' }}</p>
+  {% if origin_status.error %}<p role="alert">{{ origin_status.error }}</p>{% endif %}
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="origin">
+    <button class="button button-primary" type="submit">Balance bağlantısını test et</button>
+  </form>
+  <p>Panelden balance sunucusuna TCP 18987 erişimi gerekir. Güvenlik duvarında yalnızca panel IP adresine izin verin.</p>
+</section>
+{% endif %}
 <section class="card">
   <h2>HTTP oynatma testi</h2>
   <form method="post">
