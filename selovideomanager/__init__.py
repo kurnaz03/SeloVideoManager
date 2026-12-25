@@ -278,6 +278,7 @@ def create_app(test_config=None):
     from .bouquets import bp as bouquets_bp, init_db as init_bouquets_db
     from .packages import bp as packages_bp, init_db as init_packages_db
     from .customers import bp as customers_bp, init_db as init_customers_db
+    from .radio_live import bp as radio_live_bp, init_db as init_radio_live_db
     from .viewer_monitor import bp as viewer_monitor_bp
     from .transcodes import bp as transcodes_bp, ensure_worker as ensure_transcode_worker, init_db as init_transcodes_db
     from .vod_channels import bp as vod_channels_bp, ensure_worker as ensure_vod_channels_worker, init_db as init_vod_channels_db
@@ -291,6 +292,7 @@ def create_app(test_config=None):
     app.register_blueprint(bouquets_bp)
     app.register_blueprint(packages_bp)
     app.register_blueprint(customers_bp)
+    app.register_blueprint(radio_live_bp)
     app.register_blueprint(viewer_monitor_bp)
     app.register_blueprint(transcodes_bp)
     app.register_blueprint(vod_channels_bp)
@@ -303,6 +305,7 @@ def create_app(test_config=None):
 
     init_downloads_db(app)
     init_bouquets_db(app)
+    init_radio_live_db(app)
     init_packages_db(app)
     init_customers_db(app)
     init_transcodes_db(app)
