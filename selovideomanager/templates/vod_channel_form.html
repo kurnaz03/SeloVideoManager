@@ -96,10 +96,12 @@
       <div class="playlist-hint">Sürükleyerek veya yukarı ve aşağı oklarıyla yayın sırasını belirleyebilirsin.</div>
     </section>
   </div>
+  <p class="vod-unsaved" id="vod-unsaved" role="status" hidden>Kaydedilmemiş değişiklikler var.</p>
   <div class="form-actions"><a class="button button-secondary" href="{{ url_for('vod_channels.index') }}">İptal</a><button class="button button-primary" type="submit" id="save-channel" {% if not videos or (mode == 'edit' and channel.is_enabled) %}disabled{% endif %}>{{ 'Kanalı oluştur' if mode == 'new' else 'Oynatma listesini güncelle' }}</button></div>
 </form>
 {% endif %}
 <style>
+.vod-unsaved{margin:12px 0 0;padding:8px 12px;border:1px solid #e8c77a;border-radius:6px;background:#fff8e6;color:#805500;font-size:.86rem}
 .vod-now-playing{border:1px solid var(--border,#d9e1ea);border-radius:8px;padding:12px;margin-bottom:16px}
 .vod-now-heading,.vod-now-grid{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .vod-now-heading{margin-bottom:10px}.vod-now-heading span,.vod-now-playing small{color:var(--muted,#667085);font-size:.8rem}
@@ -154,7 +156,8 @@
   const stop = document.getElementById("vod-stop"), start = document.getElementById("vod-start");
   const stateLabel = document.getElementById("vod-channel-state");
   const lifecycleMessage = document.getElementById("vod-lifecycle-message");
-  let running = lifecycle?.dataset.running === "true", dirty = false, busy = false;
+  let running = lifecycle?.dataset.running === "true", dirty = false, busy = false, submitting = false;
+  const unsaved = document.getElementById("vod-unsaved");
   const nowPanel = document.getElementById("vod-now-playing");
   const playbackState = document.getElementById("vod-playback-state");
   const currentTitle = document.getElementById("vod-current-title"), nextTitle = document.getElementById("vod-next-title");
@@ -196,13 +199,13 @@
   }
 
   function updateControls() {
+    if (unsaved) unsaved.hidden = !dirty || submitting;
     if (!lifecycle) return;
     if (stop) stop.disabled = !running || busy;
     if (start) start.disabled = running || dirty || busy;
     if (stateLabel) stateLabel.textContent = running ? "Yayın açık" : "Yayın durduruldu";
   }
   function markDirty() {
-    if (!lifecycle) return;
     dirty = true;
     updateControls();
   }
@@ -230,6 +233,19 @@
       refreshPlayback();
     }
   }
+  form.addEventListener("submit", () => {
+    submitting = true;
+    updateControls();
+  });
+  window.addEventListener("beforeunload", event => {
+    if (!dirty || submitting) return;
+    event.preventDefault();
+    event.returnValue = "";
+  });
+  window.addEventListener("pageshow", () => {
+    submitting = false;
+    updateControls();
+  });
   if (stop) stop.addEventListener("click", () => changeRunning(stop));
   if (start) start.addEventListener("click", () => changeRunning(start));
   form.addEventListener("input", event => {
