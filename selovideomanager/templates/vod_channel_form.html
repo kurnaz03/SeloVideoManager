@@ -23,6 +23,7 @@
 <form class="card vod-form" method="post" id="vod-channel-form">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="profile_id" value="{{ profile.id }}">
+  <div class="channel-fields">
   <label class="channel-name">Kanal adı<input type="text" name="name" maxlength="100" required value="{{ channel.name if channel else '' }}" placeholder="Ör. CineTime 1 HD"></label>
   <label class="channel-category">VOD Channels kategorisi
     <select name="live_category_id" required>
@@ -31,7 +32,6 @@
       <option value="{{ category.id }}" {% if channel and channel.live_category_id == category.id %}selected{% endif %}>{{ category.name }}</option>
       {% endfor %}
     </select>
-    <small>Bu kategori Bouquet içinden kullanıcılara açılır.</small>
   </label>
   <label class="channel-category">Yayın sunucusu
     <select name="stream_server_id">
@@ -40,8 +40,9 @@
       <option value="{{ server.id }}" {% if channel and channel.stream_server_id == server.id %}selected{% endif %}>{{ server.name }}</option>
       {% endfor %}
     </select>
-    <small>İzleyici adresi panel hostname’i üzerinden kalır. Balance sunucusu için panelden TCP 18987 erişimi gerekir.</small>
   </label>
+  </div>
+  <p class="channel-fields-help">Kategori Bouquet üzerinden açılır. İzleyici adresi panel hostname’inde kalır; balance için TCP 18987 erişimi gerekir.</p>
   <p>H.264 veya H.265 video ve AAC ses kullanın. Liste boyunca video ve ses biçimleri aynı olmalıdır.</p>
   <div class="vod-builder" id="vod-video-builder">
     <section class="vod-panel">
@@ -67,6 +68,12 @@
 </form>
 {% endif %}
 <style>
+.channel-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:start}
+.channel-fields .channel-name,.channel-fields .channel-category{display:grid;gap:6px;min-width:0;max-width:none;margin:0;font-weight:650}
+.channel-fields input,.channel-fields select{box-sizing:border-box;width:100%;min-width:0}
+.channel-fields-help{margin:8px 0 16px;color:var(--muted,#667085);font-size:.8rem}
+@media(max-width:850px){.channel-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.channel-fields{grid-template-columns:1fr}}
 [hidden]{display:none!important}.profile-picker,.vod-form{margin-bottom:16px}.profile-picker label,.channel-name{display:grid;gap:7px;font-weight:650}.profile-picker-row{display:flex;gap:9px;margin-top:8px;max-width:680px}.profile-picker-row select{flex:1}.channel-name,.channel-category{max-width:680px;margin-bottom:18px}.channel-category{display:grid;gap:7px;font-weight:650}.channel-category small{font-weight:400;color:var(--muted,#667085)}.vod-builder{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}.vod-panel{min-width:0;border:1px solid var(--border,#d9e1ea);border-radius:14px;padding:14px;background:var(--surface,#fff)}.vod-panel-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}.vod-panel-heading h2{margin:0;font-size:1.04rem}.vod-panel-heading p{margin:4px 0 0;color:var(--muted,#667085);font-size:.84rem}.vod-count{min-width:28px;height:28px;padding:0 7px;display:grid;place-items:center;border-radius:999px;background:#e8f7f0;color:#15804a;font-weight:750}.vod-video-list{display:grid;gap:8px;max-height:520px;overflow:auto;align-content:start}.vod-video-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:11px;border:1px solid var(--border,#d9e1ea);border-radius:11px;background:var(--surface,#fff)}.vod-video-title{display:grid;gap:4px;min-width:0}.vod-video-title strong{overflow-wrap:anywhere}.vod-video-title small{color:var(--muted,#667085);font-size:.79rem}.vod-video-actions,.playlist-controls{display:flex;align-items:center;gap:5px;flex:none}.playlist-controls[hidden]{display:none}.playlist-hint{margin-top:11px;color:var(--muted,#667085);font-size:.8rem}.empty-state{text-align:center;padding:25px 10px;color:var(--muted,#667085)}.empty-state strong{color:var(--text,#101828)}.empty-state p{margin:.4rem 0 0}.form-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}.form-actions .button:disabled,.vod-video-actions .button:disabled{opacity:.55}@media(max-width:850px){.vod-builder{grid-template-columns:1fr}}@media(max-width:540px){.profile-picker-row{flex-direction:column}.vod-video-row{align-items:flex-start;flex-direction:column}.vod-video-actions{width:100%;justify-content:flex-end}}
 </style>
 <script>
