@@ -585,6 +585,43 @@ def _playback_info(db, channel_id, output, revision):
         return None
 
 
+@bp.get("/health-history")
+@login_required
+def health_history():
+    db = get_db()
+    channel_id = request.args.get("channel_id", type=int)
+    state = request.args.get("state", "")
+    period = request.args.get("period", "7")
+    if state not in ("", "healthy", "error", "preparing", "recovery", "started", "stopped"):
+        state = ""
+    if period not in ("7", "30", "all"):
+        period = "7"
+    clauses, params = [], []
+    if channel_id is not None:
+        clauses.append("e.channel_id=?")
+        params.append(channel_id)
+    if state:
+        clauses.append("e.state=?")
+        params.append(state)
+    if period != "all":
+        clauses.append("e.created_at >= datetime('now', ?)")
+        params.append("-" + period + " days")
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+    total = db.execute("SELECT COUNT(*) FROM vod_health_event e JOIN vod_live_channel ch ON ch.id=e.channel_id" + where, params).fetchone()[0]
+    page_size = 50
+    pages = max(1, (total + page_size - 1) // page_size)
+    page = min(pages, max(1, request.args.get("page", 1, type=int) or 1))
+    events = db.execute(
+        "SELECT e.*, ch.name AS channel_name FROM vod_health_event e "
+        "JOIN vod_live_channel ch ON ch.id=e.channel_id" + where +
+        " ORDER BY e.id DESC LIMIT ? OFFSET ?", params + [page_size, (page - 1) * page_size]
+    ).fetchall()
+    channels = db.execute("SELECT id,name FROM vod_live_channel ORDER BY name COLLATE NOCASE").fetchall()
+    return render_template("vod_health_history.html", events=events, channels=channels,
+                           channel_id=channel_id, state=state, period=period,
+                           page=page, pages=pages, total=total)
+
+
 @bp.get("/api/health-alerts")
 @login_required
 def health_alerts():
