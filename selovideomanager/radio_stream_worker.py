@@ -21,7 +21,7 @@ def parse_url(value):
     if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
         raise ValueError("HTTP veya HTTPS yayın adresi girin.")
     try:
-        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        port = parsed.port if parsed.port is not None else (443 if parsed.scheme == "https" else 80)
     except ValueError as exc:
         raise ValueError("Geçersiz port.") from exc
     if not 1 <= port <= 65535:
@@ -106,7 +106,7 @@ def main():
             "-preset", "veryfast", "-tune", "zerolatency", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-pix_fmt", "yuv420p",
             "-r", "25", "-g", "50", "-sc_threshold", "0",
             "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
-            "-f", "hls", "-hls_time", "4", "-hls_list_size", "8",
+            "-f", "hls", "-hls_time", "4", "-hls_list_size", "8", "-hls_start_number_source", "epoch",
             "-hls_flags", "delete_segments+omit_endlist+independent_segments+temp_file",
             "-hls_segment_filename", str(out / "seg_%09d.ts"), str(out / "index.m3u8")
         ]
