@@ -243,7 +243,11 @@ def prepared_loop(video_path):
     """Prepare a seekable H.264 loop once, with a keyframe every two seconds."""
     source = Path(video_path)
     stat = source.stat()
-    cache = source.with_name(f"{source.name}.{stat.st_size:x}-{stat.st_mtime_ns:x}.radio-v1.mp4")
+    with source.open("rb") as stream:
+        codec = image_codec(stream.read(12))
+    fps = 5 if codec else 25
+    profile = "radio-image-v2" if codec else "radio-v1"
+    cache = source.with_name(f"{source.name}.{stat.st_size:x}-{stat.st_mtime_ns:x}.{profile}.mp4")
     lock = cache.with_suffix(".lock")
     with lock.open("a") as lease:
         fcntl.flock(lease.fileno(), fcntl.LOCK_EX)
@@ -251,10 +255,8 @@ def prepared_loop(video_path):
             return str(cache)
         temporary = cache.with_name(cache.stem + f".{os.getpid()}.tmp.mp4")
         try:
-            with source.open("rb") as stream:
-                codec = image_codec(stream.read(12))
             input_options = (["-f", "image2", "-pattern_type", "none", "-loop", "1",
-                              "-framerate", "25", "-c:v", codec, "-t", "10"]
+                              "-framerate", str(fps), "-c:v", codec, "-t", "10"]
                              if codec else ["-format_whitelist", "mov,matroska,webm"])
             command = [sys.executable, str(Path(__file__).resolve()), "--ffmpeg", str(os.getpid()),
                        "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
@@ -262,7 +264,7 @@ def prepared_loop(video_path):
                        *input_options, "-i", str(source),
                        "-map", "0:v:0" if codec else "0:V:0", "-an", "-sn", "-dn", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
                        "-c:v", "libx264", "-threads", "2", "-preset", "fast", "-crf", "23",
-                       "-pix_fmt", "yuv420p", "-r", "25", "-g", "50", "-keyint_min", "50",
+                       "-pix_fmt", "yuv420p", "-r", str(fps), "-g", str(fps * 2), "-keyint_min", str(fps * 2),
                        "-sc_threshold", "0", "-movflags", "+faststart", str(temporary)]
             subprocess.run(command, stdin=subprocess.DEVNULL, check=True, timeout=1800)
             if not temporary.is_file() or temporary.stat().st_size == 0:
