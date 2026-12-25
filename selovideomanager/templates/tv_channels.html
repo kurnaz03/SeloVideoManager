@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}TV Channels · SeloVideoManager{% endblock %}
+{% block content %}
+<header class="page-intro"><div><h1>TV Channels</h1><p>TV kanallarını, kategorilerini ve yayın sunucusu ayarlarını yönet.</p></div>
+<a class="button button-primary" href="{{ url_for('tv_channels.channel_form') }}">+ TV kanalı ekle</a></header>
+{% include "tv_nav.html" %}
+<section class="card">
+  <h2>TV kanalları</h2>
+  <p>Bu aşamada kanal ayarları kaydedilir. Canlı yayın ve otomatik yük dağıtımı henüz etkin değildir.</p>
+  <div style="overflow-x:auto"><table class="table"><thead><tr><th>ID</th><th>Kanal</th><th>Kategori</th><th>Sunucular</th><th>Yayın modu</th><th>İşlem</th></tr></thead><tbody>
+  {% for c in channels %}<tr>
+    <td>{{ c.id }}</td><td>{{ c.name }}</td><td>{{ c.category_name }}</td>
+    <td>{% if c.use_main %}Ana sunucu{% if server_names.get(c.id) %}, {% endif %}{% endif %}{{ server_names.get(c.id, [])|join(', ') }}</td>
+    <td>{% if c.mode == 'copy' %}Stream Copy{% elif c.mode == 'profile' %}{{ c.profile_name or 'Profil seçilmeli' }}{% else %}Manuel{% endif %}</td>
+    <td><div style="display:flex;gap:6px;flex-wrap:wrap">
+      <a class="button button-secondary" href="{{ url_for('tv_channels.channel_form', channel_id=c.id) }}">Düzenle</a>
+      <form method="post" action="{{ url_for('tv_channels.channel_delete', channel_id=c.id) }}" onsubmit="return confirm('TV kanalı silinsin mi?')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary">Sil</button>
+      </form>
+    </div></td>
+  </tr>{% else %}<tr><td colspan="6">Henüz TV kanalı yok.</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% endblock %}
