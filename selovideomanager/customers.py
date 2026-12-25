@@ -527,6 +527,19 @@ def _playlist_response(user, auth_mode, token=None, password=None):
                 ids,
             ).fetchall()
         )
+    from .radio_live import allowed_radio_categories
+    radio_categories = allowed_radio_categories(user)
+    if radio_categories:
+        ids = sorted(radio_categories)
+        marks = ",".join("?" for _ in ids)
+        entries.extend(
+            ("radio", row) for row in db.execute(
+                f"""SELECT ch.id,ch.name,c.name AS category_name FROM radio_live_channel ch
+                    JOIN radio_live_category c ON c.id=ch.category_id
+                    WHERE ch.enabled=1 AND ch.category_id IN ({marks})
+                    ORDER BY c.name COLLATE NOCASE,ch.name COLLATE NOCASE""", ids
+            ).fetchall()
+        )
     lines = ["#EXTM3U"]
     for kind, item in entries:
         if kind == "movie":
@@ -561,6 +574,15 @@ def _playlist_response(user, auth_mode, token=None, password=None):
                     "customers.episode_stream", token=token, episode_id=item["id"],
                     extension=extension, _external=True
                 )
+        elif kind == "radio":
+            title = item["name"]
+            if auth_mode == "xtream":
+                from .radio_live import RADIO_ID_BASE
+                media_url = url_for("customers.xtream_live_channel", username=user["username"],
+                                    password=password, channel_id=RADIO_ID_BASE + item["id"], _external=True)
+            else:
+                media_url = url_for("radio_live.customer_token_stream", token=token,
+                                    channel_id=item["id"], filename="index.m3u8", _external=True)
         else:
             title = item["name"]
             if auth_mode == "xtream":
@@ -737,6 +759,11 @@ def xtream_live_channel(username, password, channel_id):
     user = _active_xtream_user(username, password)
     if not user:
         abort(404)
+    from .radio_live import RADIO_ID_BASE, _customer_hls
+    if channel_id >= RADIO_ID_BASE:
+        return _customer_hls(user, channel_id - RADIO_ID_BASE, "index.m3u8", lambda filename: url_for(
+            "customers.xtream_live_segment", username=username, password=password,
+            channel_id=channel_id, filename=filename, _external=True))
     return _authorized_live_channel(user, channel_id, "index.m3u8", lambda filename: url_for(
         "customers.xtream_live_segment", username=username, password=password,
         channel_id=channel_id, filename=filename, _external=True,
@@ -750,6 +777,9 @@ def xtream_live_segment(username, password, channel_id, filename):
     user = _active_xtream_user(username, password)
     if not user:
         abort(404)
+    from .radio_live import RADIO_ID_BASE, _customer_hls
+    if channel_id >= RADIO_ID_BASE:
+        return _customer_hls(user, channel_id - RADIO_ID_BASE, filename)
     return _authorized_live_channel(user, channel_id, filename, None)
 
 
@@ -854,3 +884,99 @@ def xtream_episode_stream(username, password, episode_id, extension):
     if not user:
         abort(404)
     return _stream_file_for_authorized_user(user, "episode", episode_id, extension)
+
+
+@bp.get("/player_api.php")
+def player_api():
+    """Xtream authentication and live category/stream discovery."""
+    from .radio_live import RADIO_ID_BASE, allowed_radio_categories
+    username = request.args.get("username", "")
+    password = request.args.get("password", "")
+    user = _active_xtream_user(username, password)
+    if not user:
+        response = jsonify(user_info={"auth": 0, "status": "Disabled"})
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+    action = request.args.get("action", "")
+    db = get_db()
+    if action in ("get_live_categories", "get_live_streams"):
+        _movies, _series, live_ids = _allowed_categories(user)
+        radio_ids = allowed_radio_categories(user)
+        categories, streams = [], []
+        if live_ids:
+            ids = sorted(live_ids)
+            marks = ",".join("?" for _ in ids)
+            for row in db.execute(f"SELECT id,name FROM live_channel_category WHERE id IN ({marks}) ORDER BY name", ids):
+                categories.append({"category_id": str(row["id"]), "category_name": row["name"], "parent_id": 0})
+            for row in db.execute(f"""SELECT id,name,live_category_id AS category_id FROM vod_live_channel
+                    WHERE is_enabled=1 AND live_category_id IN ({marks}) ORDER BY name""", ids):
+                streams.append((row["id"], row["name"], row["category_id"]))
+        if radio_ids:
+            ids = sorted(radio_ids)
+            marks = ",".join("?" for _ in ids)
+            for row in db.execute(f"SELECT id,name FROM radio_live_category WHERE id IN ({marks}) ORDER BY name", ids):
+                categories.append({"category_id": str(RADIO_ID_BASE + row["id"]), "category_name": row["name"], "parent_id": 0})
+            for row in db.execute(f"""SELECT id,name,category_id FROM radio_live_channel
+                    WHERE enabled=1 AND category_id IN ({marks}) ORDER BY name""", ids):
+                streams.append((RADIO_ID_BASE + row["id"], row["name"], RADIO_ID_BASE + row["category_id"]))
+        if action == "get_live_categories":
+            payload = categories
+        else:
+            category = request.args.get("category_id", "")
+            payload = [{"num": n, "name": name, "stream_type": "live", "stream_id": sid,
+                        "stream_icon": "", "category_id": str(cid), "tv_archive": 0,
+                        "tv_archive_duration": 0, "direct_source": ""}
+                       for n, (sid, name, cid) in enumerate(streams, 1)
+                       if not category or category == "0" or category == str(cid)]
+        response = jsonify(payload)
+    elif action in ("get_vod_categories", "get_vod_streams", "get_series_categories", "get_series"):
+        movies, series, _live = _allowed_categories(user)
+        is_movie = action.startswith("get_vod")
+        ids = sorted(movies if is_movie else series)
+        payload = []
+        if ids:
+            marks = ",".join("?" for _ in ids)
+            table = "movie_category" if is_movie else "series_category"
+            if action.endswith("_categories"):
+                payload = [{"category_id": str(row["id"]), "category_name": row["name"], "parent_id": 0}
+                           for row in db.execute(f"SELECT id,name FROM {table} WHERE id IN ({marks}) ORDER BY name", ids)]
+            else:
+                category = request.args.get("category_id", "")
+                if is_movie:
+                    rows = db.execute(f"SELECT id,title,category_id FROM movie WHERE present=1 AND category_id IN ({marks}) ORDER BY title", ids)
+                    payload = [{"num": n, "name": row["title"], "stream_type": "movie", "stream_id": row["id"],
+                                "category_id": str(row["category_id"]), "container_extension": "mp4",
+                                "stream_icon": "", "direct_source": ""}
+                               for n, row in enumerate(rows, 1) if not category or category == "0" or category == str(row["category_id"])]
+                else:
+                    rows = db.execute(f"SELECT id,name,category_id FROM tv_series WHERE category_id IN ({marks}) ORDER BY name", ids)
+                    payload = [{"num": n, "name": row["name"], "series_id": row["id"],
+                                "category_id": str(row["category_id"]), "cover": ""}
+                               for n, row in enumerate(rows, 1) if not category or category == "0" or category == str(row["category_id"])]
+        response = jsonify(payload)
+    elif not action:
+        root = urllib.parse.urlsplit(request.url_root)
+        cutoff = (datetime.now(timezone.utc) - timedelta(minutes=2)).replace(microsecond=0).isoformat()
+        active = db.execute("SELECT COUNT(*) FROM media_user_stream_session WHERE user_id=? AND last_seen_at>=?",
+                            (user["id"], cutoff)).fetchone()[0]
+        expiry = None
+        if user["expires_at"]:
+            try:
+                dt = datetime.fromisoformat(user["expires_at"])
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                expiry = str(int(dt.timestamp()))
+            except ValueError:
+                pass
+        response = jsonify(
+            user_info={"username": username, "password": password, "auth": 1, "status": "Active",
+                       "exp_date": expiry, "is_trial": "0", "active_cons": str(active),
+                       "max_connections": str(user["max_connections"] or 1),
+                       "allowed_output_formats": ["m3u8"]},
+            server_info={"url": root.hostname, "port": str(root.port or (443 if root.scheme == "https" else 80)),
+                         "server_protocol": root.scheme})
+    else:
+        response = jsonify(error="Bu Xtream işlemi desteklenmiyor.")
+        response.status_code = 400
+    response.headers["Cache-Control"] = "private, no-store"
+    return response

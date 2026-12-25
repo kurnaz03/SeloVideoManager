@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Radyo Live · SeloVideoManager{% endblock %}
+{% block content %}
+<header class="page-intro"><div><h1>Radyo Live</h1><p>Radyo kategorileri ve tekrar kullanılabilir loop video şablonları.</p></div>
+<div><a class="button button-secondary" href="{{ url_for('radio_live.channels') }}">Radyo kanalları</a>
+<a class="button button-secondary" href="{{ url_for('bouquets.index') }}">Bouquetler</a></div></header>
+<section class="card radio-section">
+  <h2>Loop video şablonları</h2>
+  <p>10 veya 20 saniyelik videolar yükleyip kategorilerde varsayılan olarak seçebilirsin. En fazla 100 MB.</p>
+  <form method="post" enctype="multipart/form-data" action="{{ url_for('radio_live.upload_template') }}" class="radio-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Şablon adı<input name="name" maxlength="100" required placeholder="Ör. Gece stüdyosu"></label>
+    <label>Loop video<input type="file" name="video" accept=".mp4,.mkv,.webm,.mov,video/*" required></label>
+    <button class="button button-primary">Şablon yükle</button>
+  </form>
+  <div class="radio-grid">
+  {% for item in templates %}
+    <article class="radio-tile">
+      <video controls preload="metadata" playsinline src="{{ url_for('radio_live.preview', template_id=item.id) }}"></video>
+      <strong>{{ item.name }}</strong><small>{{ "%.1f"|format(item.duration) }} sn · {{ item.width }} × {{ item.height }}</small>
+      <form method="post" action="{{ url_for('radio_live.delete_template', template_id=item.id) }}" onsubmit="return confirm('Şablon silinsin mi?')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary radio-delete">Sil</button>
+      </form>
+    </article>
+  {% else %}<p>Henüz loop şablonu yok.</p>{% endfor %}
+  </div>
+</section>
+{% macro category_fields(item=none) %}
+  <label>Kategori adı<input name="name" maxlength="100" required value="{{ item.name if item else '' }}" placeholder="Ör. Türkçe radyo"></label>
+  <label>Varsayılan loop şablonu<select name="template_id">
+    <option value="">Şablon seçilmedi</option>
+    {% for t in templates %}<option value="{{ t.id }}" {% if item and item.default_template_id == t.id %}selected{% endif %}>{{ t.name }}</option>{% endfor %}
+  </select></label>
+  <fieldset><legend>Bouquet seçimi</legend>
+    {% for b in bouquets %}<label class="radio-check"><input type="checkbox" name="bouquet_ids" value="{{ b.id }}" {% if item and b.id in links.get(item.id, []) %}checked{% endif %}> {{ b.name }}</label>
+    {% else %}<small>Henüz Bouquet yok.</small>{% endfor %}
+  </fieldset>
+{% endmacro %}
+<section class="card radio-section">
+  <h2>Radyo kategorileri</h2>
+  <form method="post" action="{{ url_for('radio_live.create_category') }}" class="radio-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{{ category_fields() }}
+    <button class="button button-primary">Kategori oluştur</button>
+  </form>
+  {% for item in categories %}
+  <details class="radio-category">
+    <summary>{{ item.name }} · {{ links.get(item.id, [])|length }} Bouquet</summary>
+    <form method="post" action="{{ url_for('radio_live.edit_category', category_id=item.id) }}" class="radio-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{{ category_fields(item) }}
+      <button class="button button-primary">Kaydet</button>
+    </form>
+    <form method="post" action="{{ url_for('radio_live.delete_category', category_id=item.id) }}" onsubmit="return confirm('Kategori ve Bouquet eşleştirmeleri silinsin mi?')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary radio-delete">Kategoriyi sil</button>
+    </form>
+  </details>
+  {% else %}<p>Henüz radyo kategorisi yok.</p>{% endfor %}
+</section>
+<style>
+.radio-section{margin-bottom:16px}
+.radio-form{display:grid;gap:12px;max-width:680px;margin:12px 0}
+.radio-form>label{display:grid;gap:5px;font-weight:600}
+.radio-form input:not([type=checkbox]),.radio-form select{min-width:0;width:100%;box-sizing:border-box}
+.radio-form button,.radio-tile button{justify-self:start}
+.radio-form fieldset{border:1px solid var(--border,#d9e1ea);border-radius:6px;display:flex;gap:10px;flex-wrap:wrap}
+.radio-check{display:inline-flex;align-items:center;gap:5px}
+.radio-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
+.radio-tile,.radio-category{border:1px solid var(--border,#d9e1ea);border-radius:8px;padding:10px;margin-top:8px}
+.radio-tile{display:grid;gap:7px}.radio-tile video{width:100%;aspect-ratio:16/9;background:#111}
+.radio-category summary{cursor:pointer;font-weight:650}.radio-delete{color:#b42318!important}
+</style>
+{% endblock %}
