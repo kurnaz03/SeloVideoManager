@@ -7,19 +7,23 @@
 
 <section class="card radio-section">
   <h2>Loop video şablonları</h2>
-  <p>10 veya 20 saniyelik videolar yükleyip kategorilerde varsayılan olarak seçebilirsin. En fazla 100 MB.</p>
-  <details class="radio-create"><summary>Yeni şablon yükle</summary>
+  <p>Video için 100 MB, JPG / PNG / WebP resim için 20 MB sınırı vardır. Resimler sabit görüntülü yayında kullanılır.</p>
+  <details class="radio-create"><summary>Yeni video veya resim yükle</summary>
   <form method="post" enctype="multipart/form-data" action="{{ url_for('radio_live.upload_template') }}" class="radio-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>Şablon adı<input name="name" maxlength="100" required placeholder="Ör. Gece stüdyosu"></label>
-    <label>Loop video<input type="file" name="video" accept=".mp4,.mkv,.webm,.mov,video/*" required></label>
+    <label>Video veya resim<input type="file" name="video" accept=".mp4,.mkv,.webm,.mov,.jpg,.jpeg,.png,.webp" required></label>
     <button class="button button-primary">Şablon yükle</button>
   </form>
   </details>
   <div class="radio-grid">
   {% for item in templates %}
     <article class="radio-tile">
+      {% if item.filename.lower().endswith(('.jpg', '.jpeg', '.png', '.webp')) %}
+      <img class="radio-template-image" style="width:100%;aspect-ratio:16/9;object-fit:contain;background:#071426;border-radius:8px" src="{{ url_for('radio_live.preview', template_id=item.id) }}" alt="{{ item.name }}" loading="lazy">
+      {% else %}
       <video controls preload="none" playsinline src="{{ url_for('radio_live.preview', template_id=item.id) }}"></video>
+      {% endif %}
       <strong>{{ item.name }}</strong><small>{{ "%.1f"|format(item.duration) }} sn · {{ item.width }} × {{ item.height }}</small>
       <form method="post" action="{{ url_for('radio_live.delete_template', template_id=item.id) }}" onsubmit="return confirm('Şablon silinsin mi?')">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary radio-delete">Sil</button>
