@@ -8,7 +8,7 @@ import subprocess
 import uuid
 from pathlib import Path
 
-from flask import Blueprint, current_app, flash, redirect, render_template, request, send_file, send_from_directory, url_for, abort, jsonify
+from flask import Blueprint, current_app, flash, redirect, render_template, request, send_file, send_from_directory, url_for, abort, jsonify, Response
 from flask_login import login_required
 
 from . import get_db
@@ -17,6 +17,7 @@ from .radio_stream_worker import parse_url
 
 bp = Blueprint("radio_live", __name__, url_prefix="/radio-live")
 MAX_BYTES = 100 * 1024 * 1024
+RADIO_ID_BASE = 1_000_000_000
 EXTENSIONS = {".mp4", ".mkv", ".webm", ".mov"}
 
 
@@ -359,3 +360,71 @@ def channel_status():
     response = jsonify(channels=[dict(row) for row in rows])
     response.headers["Cache-Control"] = "private, no-store"
     return response
+
+
+def allowed_radio_categories(user):
+    db = get_db()
+    rows = db.execute("""SELECT rc.category_id FROM media_user_bouquet ub
+        JOIN bouquet_radio_category rc ON rc.bouquet_id=ub.bouquet_id
+        WHERE ub.user_id=?
+        UNION
+        SELECT rc.category_id FROM service_package_bouquet pb
+        JOIN bouquet_radio_category rc ON rc.bouquet_id=pb.bouquet_id
+        WHERE pb.package_id=?""", (user["id"], user["package_id"])).fetchall()
+    return {row["category_id"] for row in rows}
+
+
+def _customer_hls(user, channel_id, filename, segment_url=None):
+    from .customers import _reserve_stream_slot, _finish_live_request
+    if not re.fullmatch(r"index\.m3u8|seg_\d+\.ts", filename):
+        abort(404)
+    categories = sorted(allowed_radio_categories(user))
+    if not categories:
+        abort(404)
+    marks = ",".join("?" for _ in categories)
+    channel = get_db().execute(
+        f"""SELECT id,name,state FROM radio_live_channel WHERE id=? AND enabled=1
+            AND category_id IN ({marks})""", (channel_id, *categories)).fetchone()
+    if not channel:
+        abort(404)
+    if channel["state"] != "live":
+        abort(503)
+    directory = stream_root(current_app.config["DATABASE_PATH"]) / str(channel_id)
+    if filename == "index.m3u8" and segment_url:
+        try:
+            playlist = (directory / filename).read_text(encoding="utf-8")
+        except OSError:
+            abort(503)
+        playlist = re.sub(r"(?m)^seg_\d+\.ts$", lambda match: segment_url(match.group(0)), playlist)
+        response = Response(playlist, mimetype="application/vnd.apple.mpegurl")
+    else:
+        response = send_from_directory(directory, filename, conditional=False,
+            mimetype="application/vnd.apple.mpegurl" if filename.endswith(".m3u8") else "video/mp2t")
+    try:
+        session_id = _reserve_stream_slot(user, "radio", channel_id, channel["name"])
+    except Exception:
+        response.close()
+        raise
+    app = current_app._get_current_object()
+    response.direct_passthrough = False
+    response.call_on_close(lambda: _finish_live_request(app, session_id))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@bp.get("/playlist/<token>/<int:channel_id>/<filename>")
+def customer_token_stream(token, channel_id, filename):
+    from .customers import _active_user
+    user = _active_user(token)
+    if not user:
+        abort(404)
+    return _customer_hls(user, channel_id, filename)
+
+
+@bp.get("/xtream/<username>/<password>/<int:channel_id>/<filename>")
+def customer_xtream_stream(username, password, channel_id, filename):
+    from .customers import _active_xtream_user
+    user = _active_xtream_user(username, password)
+    if not user:
+        abort(404)
+    return _customer_hls(user, channel_id, filename)
