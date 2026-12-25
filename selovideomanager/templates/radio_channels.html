@@ -1,8 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Radyo Live kanalları · SeloVideoManager{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/radio-ui.css', v='v1') }}">{% endblock %}
 {% block content %}
-<header class="page-intro"><div><h1>Radyo Live kanalları</h1><p>Loop video ve canlı radyo sesini HLS olarak birleştir.</p></div>
-<a class="button button-secondary" href="{{ url_for('radio_live.index') }}">Kategoriler ve şablonlar</a><a class="button button-secondary" href="{{ url_for('radio_live.health') }}">Yayın sağlığı</a></header>
+<header class="page-intro"><div><h1>Radyo Live kanalları</h1><p>Loop video ve canlı radyo sesini HLS olarak birleştir.</p></div></header>
+{% include "radio_nav.html" %}
+
 {% macro fields(item=none) %}
   <label>Kanal adı<input name="name" maxlength="100" required value="{{ item.name if item else '' }}"></label>
   <label>Radyo kategorisi<select name="category_id" required><option value="">Kategori seçin</option>
@@ -16,18 +18,32 @@
   </select></label>
 {% endmacro %}
 <section class="card radio-channel-card">
-  <h2>Kanal oluştur</h2>
+  <details class="radio-create" {% if not channels %}open{% endif %}>
+  <summary>Yeni radyo kanalı</summary>
   <form method="post" action="{{ url_for('radio_live.create_channel') }}" class="radio-channel-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{{ fields() }}
-    <button class="button button-primary">Kanal oluştur</button>
+    <button class="button button-primary" {% if not categories or not templates %}disabled{% endif %}>Kanal oluştur</button>
   </form>
   <p>Önce kategori ve loop şablonu oluşturun. HTTP(S) M3U8 veya doğrudan MP3/AAC akış adresi kullanabilirsiniz. M3U/PLS dosyaları desteklenmez.</p>
+  </details>
 </section>
 <section class="card radio-channel-card">
-  <h2>Yayın kanalları</h2>
+  <div class="radio-section-head"><h2>Yayın kanalları</h2><span id="radio-count" class="radio-count"></span></div>
+  <div class="radio-filters">
+    <label>Kanal ara<input id="radio-search" type="search" placeholder="Kanal adı…"></label>
+    <label>Kategori<select id="radio-category"><option value="">Tüm kategoriler</option>
+      {% for cat in categories %}<option value="{{ cat.id }}">{{ cat.name }}</option>{% endfor %}</select></label>
+    <label>Sunucu<select id="radio-server"><option value="">Tüm sunucular</option><option value="main">Ana sunucu</option>
+      {% for server in servers %}<option value="{{ server.id }}">{{ server.name }}</option>{% endfor %}</select></label>
+    <label>Durum<select id="radio-status"><option value="">Tüm durumlar</option><option value="live">Yayında</option>
+      <option value="starting">Hazırlanıyor</option><option value="stopped">Durduruldu</option>
+      <option value="stopping">Durduruluyor</option><option value="error">Hata</option></select></label>
+  </div>
+  <button type="button" class="button button-secondary" id="radio-reset">Filtreleri temizle</button>
+  <p id="radio-empty" hidden>Filtreye uyan kanal yok.</p>
   {% for c in channels %}
-  <article class="radio-channel-row" data-channel="{{ c.id }}" data-enabled="{{ c.enabled }}">
-    <div class="radio-channel-head"><strong>{{ c.name }}</strong><span class="radio-state" data-state="{{ c.state }}">{{ c.state }}</span></div>
+  <article class="radio-channel-row" data-channel="{{ c.id }}" data-enabled="{{ c.enabled }}" data-name="{{ c.name }}" data-category="{{ c.category_id }}" data-server="{{ c.stream_server_id or 'main' }}">
+    <div class="radio-channel-head"><strong>{{ c.name }}</strong><span class="radio-state" data-state="{{ c.state }}">{{ {'live':'Yayında','starting':'Hazırlanıyor','stopping':'Durduruluyor','stopped':'Durduruldu','error':'Hata'}.get(c.state, c.state) }}</span></div>
     <small>{{ c.category_name }} · {{ c.template_name }} · {{ c.server_name or 'Ana sunucu' }}</small>
     <p class="radio-error" data-error>{{ c.last_error }}</p>
     <div class="radio-actions">
@@ -58,17 +74,6 @@
   <video id="radio-preview-video" controls playsinline></video>
   <p id="radio-preview-message" role="status"></p><button id="radio-preview-close" class="button button-secondary" type="button">Kapat</button>
 </dialog>
-<style>
-.radio-channel-card{margin-bottom:14px}.radio-channel-form{display:grid;gap:10px;max-width:620px;margin:12px 0}
-.radio-channel-form label{display:grid;gap:4px;font-weight:600}.radio-channel-form button{justify-self:start}
-.radio-channel-row{border:1px solid var(--border,#d9e1ea);padding:12px;border-radius:8px;margin:10px 0}
-.radio-channel-head,.radio-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.radio-channel-head{justify-content:space-between}.radio-state{padding:4px 8px;border-radius:5px;background:#e8edf1;color:#475467}
-.radio-state[data-state=live]{background:#e2f5e9;color:#17643c}.radio-state[data-state=error],.radio-danger{color:#a52a20!important}
-.radio-error{color:#a52a20;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem}
-#radio-preview-dialog{width:min(800px,90vw);border:1px solid #cbd2da;border-radius:8px}
-#radio-preview-video{width:100%;aspect-ratio:16/9;background:#111}
-</style>
 <script>
 (() => {
   const dialog = document.getElementById("radio-preview-dialog"), video = document.getElementById("radio-preview-video"),
@@ -85,6 +90,26 @@
   document.getElementById("radio-preview-close").onclick = () => dialog.close();
   dialog.addEventListener("close", () => { video.pause(); video.removeAttribute("src"); video.load(); });
   const labels = {stopped:"Durduruldu",stopping:"Durduruluyor",starting:"Hazırlanıyor",live:"Yayında",error:"Hata"};
+  const search = document.getElementById("radio-search"), category = document.getElementById("radio-category"),
+    server = document.getElementById("radio-server"), status = document.getElementById("radio-status");
+  function filterRows() {
+    const rows = [...document.querySelectorAll(".radio-channel-row")];
+    let visible = 0;
+    for (const row of rows) {
+      const match = row.dataset.name.toLocaleLowerCase("tr").includes(search.value.trim().toLocaleLowerCase("tr"))
+        && (!category.value || row.dataset.category === category.value)
+        && (!server.value || row.dataset.server === server.value)
+        && (!status.value || row.querySelector(".radio-state").dataset.state === status.value);
+      row.hidden = !match; if (match) visible++;
+    }
+    document.getElementById("radio-count").textContent = visible + " / " + rows.length + " kanal";
+    document.getElementById("radio-empty").hidden = !rows.length || visible > 0;
+  }
+  [search, category, server, status].forEach(el => el.addEventListener("input", filterRows));
+  document.getElementById("radio-reset").onclick = () => {
+    [search, category, server, status].forEach(el => { el.value = ""; }); filterRows();
+  };
+  filterRows();
   let busy = false;
   async function refresh() {
     if (busy || document.hidden) return;
@@ -102,6 +127,7 @@
         row.querySelector("[data-error]").textContent = c.last_error || "";
         row.querySelector("[data-preview]").disabled = c.state !== "live";
       }
+      filterRows();
     } catch (_) {} finally { busy = false; }
   }
   refresh(); window.setInterval(refresh, 10000);
