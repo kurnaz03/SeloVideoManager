@@ -768,6 +768,9 @@ def edit(channel_id):
         (channel_id,),
     )]
     if request.method == "POST":
+        if channel["is_enabled"]:
+            flash("Listeyi güncellemeden önce kanal yayınını durdurun.", "error")
+            return redirect(url_for("vod_channels.edit", channel_id=channel_id))
         name = request.form.get("name", "").strip()[:100]
         try:
             live_category_id = int(request.form.get("live_category_id", ""))
@@ -811,8 +814,8 @@ def edit(channel_id):
                     [(channel_id, movie_id, pos) for pos, movie_id in enumerate(playlist_ids)],
                 )
                 db.commit()
-                flash("Kanal ve oynatma sırası kaydedildi.", "success")
-                return redirect(url_for("vod_channels.index"))
+                flash("Oynatma listesi güncellendi. Hazır olduğunda yayını başlatabilirsin.", "success")
+                return redirect(url_for("vod_channels.edit", channel_id=channel_id))
             except Exception as exc:
                 db.rollback()
                 flash(f"Kanal kaydedilemedi: {exc}", "error")
@@ -832,6 +835,8 @@ def start(channel_id):
         abort(404)
     count = db.execute("SELECT COUNT(*) FROM vod_live_channel_item WHERE channel_id=?", (channel_id,)).fetchone()[0]
     if not count:
+        if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+            return jsonify(ok=False, error="Yayın için kanala en az bir video ekleyin."), 400
         flash("Yayın için kanala en az bir video ekleyin.", "error")
     else:
         db.execute(
@@ -839,6 +844,8 @@ def start(channel_id):
             (channel_id,),
         )
         db.commit()
+        if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+            return jsonify(ok=True, enabled=True)
         flash("Kanal yayını başlatılıyor.", "success")
     return redirect(url_for("vod_channels.index"))
 
@@ -852,6 +859,8 @@ def stop(channel_id):
         (channel_id,),
     )
     db.commit()
+    if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        return jsonify(ok=True, enabled=False)
     flash("Kanal yayını durduruluyor.", "success")
     return redirect(url_for("vod_channels.index"))
 
