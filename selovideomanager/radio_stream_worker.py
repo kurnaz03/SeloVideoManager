@@ -229,6 +229,16 @@ def probe_main():
     return 0
 
 
+def image_codec(header):
+    if header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if header.startswith(b"\xff\xd8\xff"):
+        return "mjpeg"
+    if header.startswith(b"RIFF") and header[8:12] == b"WEBP":
+        return "webp"
+    return None
+
+
 def prepared_loop(video_path):
     """Prepare a seekable H.264 loop once, with a keyframe every two seconds."""
     source = Path(video_path)
@@ -241,11 +251,16 @@ def prepared_loop(video_path):
             return str(cache)
         temporary = cache.with_name(cache.stem + f".{os.getpid()}.tmp.mp4")
         try:
+            with source.open("rb") as stream:
+                codec = image_codec(stream.read(12))
+            input_options = (["-f", "image2", "-pattern_type", "none", "-loop", "1",
+                              "-framerate", "25", "-c:v", codec, "-t", "10"]
+                             if codec else ["-format_whitelist", "mov,matroska,webm"])
             command = [sys.executable, str(Path(__file__).resolve()), "--ffmpeg", str(os.getpid()),
                        "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
                        "-filter_threads", "1", "-threads", "2", "-protocol_whitelist", "file,pipe",
-                       "-format_whitelist", "mov,matroska,webm", "-i", str(source),
-                       "-map", "0:V:0", "-an", "-sn", "-dn", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                       *input_options, "-i", str(source),
+                       "-map", "0:v:0" if codec else "0:V:0", "-an", "-sn", "-dn", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
                        "-c:v", "libx264", "-threads", "2", "-preset", "fast", "-crf", "23",
                        "-pix_fmt", "yuv420p", "-r", "25", "-g", "50", "-keyint_min", "50",
                        "-sc_threshold", "0", "-movflags", "+faststart", str(temporary)]
