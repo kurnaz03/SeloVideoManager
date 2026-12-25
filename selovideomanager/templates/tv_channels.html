@@ -39,7 +39,9 @@
       <tr data-id="{{ c.id }}" data-name="{{ c.name }}" data-category="{{ c.category_name }}" data-state="{{ m.state }}" data-clients="{{ m.clients }}">
         <td>{{ c.id }}</td>
         <td>{% if c.logo_url %}<img class="tv-logo" src="{{ c.logo_url }}" alt="" loading="lazy">{% else %}<span class="tv-placeholder">TV</span>{% endif %}</td>
-        <td><strong>{{ c.name }}</strong><small>{{ c.category_name }}</small></td>
+        <td><strong>{{ c.name }}</strong><small>{{ c.category_name }}</small>
+          <small data-guide>{% if m.guide.current %}Şimdi {{ m.guide.current.time }} · {{ m.guide.current.title }}{% endif %}
+          {% if m.guide.next %} · Sonraki {{ m.guide.next.time }} · {{ m.guide.next.title }}{% endif %}</small></td>
         <td data-source>{% for s in m.servers %}{{ s.name }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
         <td><span class="tv-count" data-count>{{ m.clients }}</span></td>
         <td><span class="tv-badge {{ m.state }}" data-badge>{{ {'live':'UP','starting':'WAIT','error':'ERROR','off':'DOWN'}.get(m.state) }}</span>
@@ -58,7 +60,7 @@
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="tv-delete" title="Sil" aria-label="Sil">{{ icon('delete') }}</button></form>{% endif %}
         </div></td>
         <td><button class="tv-play" type="button" data-preview="{{ url_for('tv_runtime.balanced_stream', cid=c.id) }}" {% if m.state != 'live' %}disabled{% endif %} title="Önizleme" aria-label="Önizleme">▶</button></td>
-        <td>{% if c.epg_id %}<span title="{{ c.epg_id }}" class="tv-epg">{{ icon('epg') }}</span>{% else %}—{% endif %}</td>
+        <td><a href="{{ url_for('tv_channels.epg', q=c.epg_id) }}" title="{{ c.epg_id or 'EPG rehberi' }}" class="tv-epg">{{ icon('epg') }}</a></td>
         <td><strong>{{ {'copy':'Stream Copy','profile':'Profil','manual':'Manuel'}.get(c.mode) }}</strong>
           <small data-stream-info>{% if m.info %}{{ m.info.encoder }}{% if m.info.height %} · {{ m.info.height }}p{% endif %}
           {% if m.info.bitrate %} · {{ m.info.bitrate }} kbps{% endif %}{% else %}{{ c.profile_name if c.mode == 'profile' else 'Codec bilgisi yok' }}{% endif %}</small></td>
@@ -111,6 +113,12 @@
     const text=streamInfo(measured);
     row.querySelector('[data-stream-info]').textContent=text||initialInfo.get(row);
   }
+  function showGuide(row, guide){
+    const el=row.querySelector('[data-guide]'), parts=[];
+    if(guide?.current)parts.push('Şimdi '+guide.current.time+' · '+guide.current.title);
+    if(guide?.next)parts.push('Sonraki '+guide.next.time+' · '+guide.next.title);
+    el.textContent=parts.join(' | ');
+  }
   function render(){
     const term=$('tv-search').value.toLocaleLowerCase('tr-TR'), server=$('tv-server').value,
       category=$('tv-category').value, status=$('tv-status').value, size=Number($('tv-size').value);
@@ -148,6 +156,7 @@
         badge.className='tv-badge '+m.state;badge.textContent=labels[m.state]||'—';
         r.querySelector('[data-uptime]').dataset.uptime=m.uptime??'';
         showMeasured(r,m.measured);
+        showGuide(r,m.guide);
         r.querySelector('[data-preview]').disabled=m.state!=='live';});
       uptime();render();
     }catch(_){}
@@ -161,7 +170,12 @@
     $('tv-detail-dialog').showModal();});
   document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
   rows.forEach(row=>showMeasured(row,states[row.dataset.id].measured));
-  render();uptime();setInterval(uptime,1000);setInterval(()=>{if(auto)refresh();},10000);
+  render();uptime();setInterval(uptime,1000);setInterval(()=>{
+    const now=Date.now()/1000;
+    const boundary=Object.values(states).some(s=>s.guide?.next && s.guide.next.start<=now ||
+      s.guide?.current && s.guide.current.stop<=now);
+    if(auto || boundary)refresh();
+  },10000);
 })();
 </script>
 {% endblock %}

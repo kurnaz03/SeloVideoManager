@@ -14,6 +14,7 @@ bp = Blueprint("tv_channels", __name__, url_prefix="/tv-channels")
 
 def init_db(app):
     with app.app_context():
+        from . import tv_epg
         db = get_db()
         db.executescript("""
         CREATE TABLE IF NOT EXISTS tv_category (
@@ -37,6 +38,7 @@ def init_db(app):
             PRIMARY KEY(channel_id,server_id)
         );
         """)
+        tv_epg.init_db(db)
         db.commit()
 
 
@@ -136,7 +138,7 @@ def index():
 def _table_metrics(db):
     from .tv_runtime import TV_ID_BASE
     result = {}
-    for row in db.execute("""SELECT c.id,c.enabled,c.revision,c.use_main,c.runtime_json,
+    for row in db.execute("""SELECT c.id,c.enabled,c.revision,c.use_main,c.runtime_json,c.epg_id,
         (SELECT COUNT(*) FROM media_user_stream_session ss WHERE ss.media_type='live'
           AND ss.media_id=?+c.id AND datetime(ss.last_seen_at)>=datetime('now','-2 minutes')) AS clients
         FROM tv_channel c""", (TV_ID_BASE,)):
@@ -147,6 +149,7 @@ def _table_metrics(db):
         info = {key: config.get(key) for key in ("encoder", "height", "fps", "bitrate")
                 if config.get(key)} if config.get("mode") == "encode" else {}
         result[row["id"]] = {"enabled": bool(row["enabled"]), "revision": row["revision"], "info": info,
+            "epg_id": row["epg_id"],
             "clients": row["clients"], "servers": [], "state": "starting" if row["enabled"] else "off",
             "uptime": None, "measured": {}}
     for row in db.execute("""SELECT c.id,0 AS server_id,'Ana sunucu' AS name,t.state,t.error,t.live_since,
@@ -179,7 +182,38 @@ def _table_metrics(db):
                 item["uptime"] = max(item["uptime"] or 0, max(0, row["elapsed"]))
         elif state == "error" and item["state"] != "live":
             item["state"] = "error"
+    from .tv_epg import now_next
+    guide = now_next(db, [item["epg_id"] for item in result.values()])
+    for item in result.values():
+        item["guide"] = guide.get(item.pop("epg_id"), {"current": None, "next": None})
     return result
+
+
+@bp.route("/epg", methods=["GET", "POST"])
+@login_required
+def epg():
+    from . import tv_epg
+    db = get_db()
+    existing = db.execute("SELECT * FROM tv_epg_import WHERE id=1").fetchone()
+    if request.method == "POST":
+        try:
+            if existing and request.form.get("replace") != "yes":
+                raise ValueError("Mevcut rehberi değiştirmek için onay kutusunu işaretleyin.")
+            upload = request.files.get("xmltv")
+            if not upload or not upload.filename:
+                raise ValueError("XMLTV dosyası seçin.")
+            data = upload.stream.read(tv_epg.MAX_BYTES + 1)
+            channels, programs = tv_epg.replace(db, data, upload.filename.replace("\\", "/").split("/")[-1])
+            flash(f"EPG içe aktarıldı. {channels} kanal, {programs} program.", "success")
+        except (ValueError, sqlite3.Error) as exc:
+            db.rollback()
+            flash(str(exc), "error")
+        return redirect(url_for("tv_channels.epg"))
+    term = request.args.get("q", "").strip()[:100]
+    rows = db.execute("""SELECT epg_id,name FROM tv_epg_channel
+        WHERE instr(lower(epg_id),lower(?))>0 OR instr(lower(name),lower(?))>0
+        ORDER BY name LIMIT 100""", (term, term)).fetchall()
+    return render_template("tv_epg.html", guide=existing, channels=rows, term=term)
 
 
 @bp.get("/table-status")
