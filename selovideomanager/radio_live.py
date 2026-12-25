@@ -16,12 +16,14 @@ from flask_login import login_required
 from . import get_db, csrf
 from . import radio_health
 from .radio_engine import stream_root
-from .radio_stream_worker import parse_url
+from .radio_stream_worker import parse_url, image_codec
 
 bp = Blueprint("radio_live", __name__, url_prefix="/radio-live")
 MAX_BYTES = 100 * 1024 * 1024
 RADIO_ID_BASE = 1_000_000_000
 EXTENSIONS = {".mp4", ".mkv", ".webm", ".mov"}
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
+MAX_IMAGE_BYTES = 20 * 1024 * 1024
 
 
 def init_db(app):
@@ -179,33 +181,48 @@ def upload_template():
         name = _name()
         upload = request.files.get("video")
         ext = Path(upload.filename or "").suffix.lower() if upload else ""
-        if ext not in EXTENSIONS:
-            raise ValueError("MP4, MKV, WebM veya MOV video seçin.")
+        is_image = ext in IMAGE_EXTENSIONS
+        if ext not in EXTENSIONS and not is_image:
+            raise ValueError("MP4, MKV, WebM, MOV veya JPG, PNG, WebP seçin.")
         filename = uuid.uuid4().hex + ext
         path = _root() / filename
         size = 0
         with path.open("xb") as target:
             while chunk := upload.stream.read(1024 * 1024):
                 size += len(chunk)
-                if size > MAX_BYTES:
-                    raise ValueError("Şablon video en fazla 100 MB olabilir.")
+                if size > (MAX_IMAGE_BYTES if is_image else MAX_BYTES):
+                    raise ValueError("Resim en fazla 20 MB olabilir." if is_image else "Şablon video en fazla 100 MB olabilir.")
                 target.write(chunk)
+        if is_image:
+            with path.open("rb") as stream:
+                codec = image_codec(stream.read(12))
+            expected = {".jpg": "mjpeg", ".jpeg": "mjpeg", ".png": "png", ".webp": "webp"}[ext]
+            if codec != expected:
+                raise ValueError("Resim biçimi dosya uzantısıyla eşleşmiyor.")
+            input_options = ["-f", "image2", "-pattern_type", "none"]
+        else:
+            input_options = ["-format_whitelist", "mov,matroska,webm"]
         result = subprocess.run(
-            ["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe", "-format_whitelist", "mov,matroska,webm", "-show_streams", "-show_format", "-of", "json", str(path)],
+            ["ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe", *input_options,
+             "-show_streams", "-show_format", "-of", "json", str(path)],
             capture_output=True, text=True, timeout=30, check=True)
         info = json.loads(result.stdout)
         video = next((s for s in info.get("streams", []) if s.get("codec_type") == "video"
-                      and not s.get("disposition", {}).get("attached_pic")), None)
+                      and (is_image or not s.get("disposition", {}).get("attached_pic"))), None)
         if not video:
-            raise ValueError("Dosyada video akışı bulunamadı.")
-        duration = float(info.get("format", {}).get("duration") or video.get("duration") or 0)
-        if not math.isfinite(duration) or duration <= 0 or not video.get("width") or not video.get("height"):
-            raise ValueError("Video süresi veya çözünürlüğü okunamadı.")
+            raise ValueError("Dosyada görüntü bulunamadı.")
+        width, height = int(video.get("width") or 0), int(video.get("height") or 0)
+        if is_image and (video.get("codec_name") != codec or min(width, height) < 2
+                         or max(width, height) > 8192):
+            raise ValueError("Resim geçersiz veya 8192 piksel sınırını aşıyor.")
+        duration = 10.0 if is_image else float(info.get("format", {}).get("duration") or video.get("duration") or 0)
+        if not math.isfinite(duration) or duration <= 0 or not width or not height:
+            raise ValueError("Görüntü süresi veya çözünürlüğü okunamadı.")
         db.execute("INSERT INTO radio_loop_template(name,filename,duration,width,height) VALUES(?,?,?,?,?)",
                    (name, filename, duration, int(video["width"]), int(video["height"])))
         db.commit()
         path = None
-        flash("Loop şablonu yüklendi.", "success")
+        flash("Resim şablonu yüklendi." if is_image else "Loop şablonu yüklendi.", "success")
     except (ValueError, OSError, subprocess.SubprocessError, sqlite3.IntegrityError) as exc:
         db.rollback()
         if path is not None:
