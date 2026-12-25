@@ -1,15 +1,19 @@
 """Radio Live setup: reusable video loops, categories and bouquet assignments."""
 import json
 import math
+import re
+import shutil
 import sqlite3
 import subprocess
 import uuid
 from pathlib import Path
 
-from flask import Blueprint, current_app, flash, redirect, render_template, request, send_file, url_for, abort
+from flask import Blueprint, current_app, flash, redirect, render_template, request, send_file, send_from_directory, url_for, abort, jsonify
 from flask_login import login_required
 
 from . import get_db
+from .radio_engine import stream_root
+from .radio_stream_worker import parse_url
 
 bp = Blueprint("radio_live", __name__, url_prefix="/radio-live")
 MAX_BYTES = 100 * 1024 * 1024
@@ -33,6 +37,18 @@ def init_db(app):
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL COLLATE NOCASE UNIQUE,
             default_template_id INTEGER REFERENCES radio_loop_template(id) ON DELETE SET NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE IF NOT EXISTS radio_live_channel (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+            category_id INTEGER NOT NULL REFERENCES radio_live_category(id) ON DELETE RESTRICT,
+            template_id INTEGER NOT NULL REFERENCES radio_loop_template(id) ON DELETE RESTRICT,
+            audio_url TEXT NOT NULL,
+            enabled INTEGER NOT NULL DEFAULT 0,
+            revision INTEGER NOT NULL DEFAULT 0,
+            state TEXT NOT NULL DEFAULT 'stopped',
+            last_error TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
         CREATE TABLE IF NOT EXISTS bouquet_radio_category (
@@ -129,6 +145,9 @@ def edit_category(category_id):
 @login_required
 def delete_category(category_id):
     db = get_db()
+    if db.execute("SELECT 1 FROM radio_live_channel WHERE category_id=?", (category_id,)).fetchone():
+        flash("Bu kategoriyi kullanan radyo kanalları var.", "error")
+        return redirect(url_for("radio_live.index"))
     db.execute("DELETE FROM bouquet_radio_category WHERE category_id=?", (category_id,))
     db.execute("DELETE FROM radio_live_category WHERE id=?", (category_id,))
     db.commit()
@@ -203,7 +222,9 @@ def delete_template(template_id):
     row = db.execute("SELECT filename FROM radio_loop_template WHERE id=?", (template_id,)).fetchone()
     if not row:
         abort(404)
-    if db.execute("SELECT 1 FROM radio_live_category WHERE default_template_id=?", (template_id,)).fetchone():
+    if db.execute("SELECT 1 FROM radio_live_channel WHERE template_id=?", (template_id,)).fetchone():
+        flash("Bu şablonu kullanan radyo kanalları var.", "error")
+    elif db.execute("SELECT 1 FROM radio_live_category WHERE default_template_id=?", (template_id,)).fetchone():
         flash("Önce bu şablonu kullanan kategorilerin varsayılanını değiştirin.", "error")
     else:
         db.execute("DELETE FROM radio_loop_template WHERE id=?", (template_id,))
@@ -214,3 +235,127 @@ def delete_template(template_id):
             current_app.logger.exception("Radyo şablon dosyası silinemedi")
         flash("Şablon silindi.", "success")
     return redirect(url_for("radio_live.index"))
+
+
+def _channel_values(db):
+    name = _name()
+    category_id = request.form.get("category_id", type=int)
+    category = db.execute("SELECT default_template_id FROM radio_live_category WHERE id=?", (category_id,)).fetchone()
+    if not category:
+        raise ValueError("Radyo kategorisi seçin.")
+    template_id = request.form.get("template_id", type=int) or category["default_template_id"]
+    if not db.execute("SELECT 1 FROM radio_loop_template WHERE id=?", (template_id,)).fetchone():
+        raise ValueError("Geçerli bir loop şablonu seçin.")
+    audio_url = request.form.get("audio_url", "").strip()
+    parse_url(audio_url)
+    return name, category_id, template_id, audio_url
+
+
+@bp.get("/channels")
+@login_required
+def channels():
+    db = get_db()
+    items = db.execute("""SELECT c.*,g.name AS category_name,t.name AS template_name
+        FROM radio_live_channel c JOIN radio_live_category g ON g.id=c.category_id
+        JOIN radio_loop_template t ON t.id=c.template_id ORDER BY c.name COLLATE NOCASE""").fetchall()
+    categories = db.execute("SELECT * FROM radio_live_category ORDER BY name COLLATE NOCASE").fetchall()
+    templates = db.execute("SELECT id,name FROM radio_loop_template ORDER BY name COLLATE NOCASE").fetchall()
+    return render_template("radio_channels.html", channels=items, categories=categories, templates=templates)
+
+
+@bp.post("/channels")
+@login_required
+def create_channel():
+    db = get_db()
+    try:
+        values = _channel_values(db)
+        db.execute("INSERT INTO radio_live_channel(name,category_id,template_id,audio_url) VALUES(?,?,?,?)", values)
+        db.commit()
+        flash("Radyo kanalı oluşturuldu.", "success")
+    except (ValueError, sqlite3.IntegrityError) as exc:
+        db.rollback()
+        flash(str(exc) if isinstance(exc, ValueError) else "Bu kanal adı zaten var.", "error")
+    return redirect(url_for("radio_live.channels"))
+
+
+@bp.post("/channels/<int:channel_id>/edit")
+@login_required
+def edit_channel(channel_id):
+    db = get_db()
+    try:
+        values = _channel_values(db)
+        changed = db.execute("""UPDATE radio_live_channel SET name=?,category_id=?,template_id=?,audio_url=?
+            WHERE id=? AND enabled=0 AND state='stopped'""", (*values, channel_id)).rowcount
+        if not changed:
+            raise ValueError("Düzenlemek için kanalı durdurun.")
+        db.commit()
+        flash("Radyo kanalı güncellendi.", "success")
+    except (ValueError, sqlite3.IntegrityError) as exc:
+        db.rollback()
+        flash(str(exc) if isinstance(exc, ValueError) else "Bu kanal adı zaten var.", "error")
+    return redirect(url_for("radio_live.channels"))
+
+
+@bp.post("/channels/<int:channel_id>/start")
+@login_required
+def start_channel(channel_id):
+    db = get_db()
+    changed = db.execute("""UPDATE radio_live_channel SET enabled=1,revision=revision+1,
+        state='starting',last_error='' WHERE id=? AND enabled=0 AND state='stopped'""", (channel_id,)).rowcount
+    db.commit()
+    flash("Radyo yayını başlatılıyor." if changed else "Kanal başlatılamadı.", "success" if changed else "error")
+    return redirect(url_for("radio_live.channels"))
+
+
+@bp.post("/channels/<int:channel_id>/stop")
+@login_required
+def stop_channel(channel_id):
+    db = get_db()
+    db.execute("UPDATE radio_live_channel SET enabled=0,state='stopping' WHERE id=? AND enabled=1", (channel_id,))
+    db.commit()
+    flash("Radyo yayını durduruluyor.", "success")
+    return redirect(url_for("radio_live.channels"))
+
+
+@bp.post("/channels/<int:channel_id>/delete")
+@login_required
+def delete_channel(channel_id):
+    db = get_db()
+    changed = db.execute("DELETE FROM radio_live_channel WHERE id=? AND enabled=0 AND state='stopped'",
+                         (channel_id,)).rowcount
+    db.commit()
+    if changed:
+        directory = stream_root(current_app.config["DATABASE_PATH"]) / str(channel_id)
+        try:
+            if directory.is_dir() and not directory.is_symlink():
+                shutil.rmtree(directory)
+        except OSError:
+            current_app.logger.exception("Radyo HLS dosyaları temizlenemedi")
+        flash("Radyo kanalı silindi.", "success")
+    else:
+        flash("Önce kanalı durdurun.", "error")
+    return redirect(url_for("radio_live.channels"))
+
+
+@bp.get("/channels/<int:channel_id>/hls/<filename>")
+@login_required
+def channel_hls(channel_id, filename):
+    if not re.fullmatch(r"index\.m3u8|seg_\d+\.ts", filename):
+        abort(404)
+    row = get_db().execute("SELECT enabled,state FROM radio_live_channel WHERE id=?", (channel_id,)).fetchone()
+    if not row or not row["enabled"] or row["state"] != "live":
+        abort(404)
+    directory = stream_root(current_app.config["DATABASE_PATH"]) / str(channel_id)
+    response = send_from_directory(directory, filename, conditional=False,
+                                   mimetype="application/vnd.apple.mpegurl" if filename.endswith(".m3u8") else "video/mp2t")
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@bp.get("/channels/status")
+@login_required
+def channel_status():
+    rows = get_db().execute("SELECT id,state,last_error FROM radio_live_channel").fetchall()
+    response = jsonify(channels=[dict(row) for row in rows])
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
