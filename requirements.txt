@@ -4,9 +4,11 @@ Flask-WTF==1.2.2
 cryptography
 paramiko
 websocket-client
-yt-dlp[default]
+yt-dlp[default]==2026.12.12
+bgutil-ytdlp-pot-provider==2.0.2
 gunicorn==25.2.0
 pyzipper
 rarfile
 libtorrent==2.0.11
 tzdata>=2024.1
+

@@ -275,6 +275,7 @@ def create_app(test_config=None):
     from .series import bp as series_bp
     from .downloader import bp as downloader_bp, ensure_worker as ensure_downloader_worker, init_db as init_downloads_db
     from .youtube_session import bp as youtube_session_bp
+    from .youtube_pot import ensure_worker as ensure_youtube_pot_worker
     from .bouquets import bp as bouquets_bp, init_db as init_bouquets_db
     from .packages import bp as packages_bp, init_db as init_packages_db
     from .customers import bp as customers_bp, init_db as init_customers_db
@@ -325,6 +326,8 @@ def create_app(test_config=None):
         ensure_radio_worker(app)
         ensure_tv_worker(app)
         ensure_tv_epg_worker(app)
+        ensure_youtube_pot_worker(app)
 
     return app
+
 

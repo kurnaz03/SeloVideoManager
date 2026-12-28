@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet, InvalidToken
-from flask import Blueprint, abort, current_app, jsonify, render_template, request
+from flask import Blueprint, abort, current_app, jsonify, render_template, request, redirect, url_for, flash
 from flask_login import login_required
 import websocket
 
@@ -137,6 +137,7 @@ def require_login():
 
 @bp.get("/")
 def page():
+    from . import youtube_pot
     project = Path(__file__).resolve().parent.parent
     try:
         import pwd
@@ -148,9 +149,29 @@ def page():
     log_command = f"sudo tail -n 40 -- {shlex.quote(str(_data_dir() / 'youtube-browser-start.log'))}"
     response = current_app.make_response(render_template(
         "youtube_session.html", has_cookies=bool(get_saved_cookie_text()),
-        setup_command=setup_command, log_command=log_command))
+        setup_command=setup_command, log_command=log_command,
+        pot=youtube_pot.status(youtube_pot.directory(current_app))))
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Frame-Options"] = "DENY"
+    return response
+
+
+@bp.post("/pot/install")
+def pot_install():
+    from . import youtube_pot
+    try:
+        youtube_pot.launch_install(current_app)
+        flash("PO Token sağlayıcısı kurulumu başlatıldı. Durum aşağıda gösterilir.", "success")
+    except OSError:
+        flash("PO Token kurulumu başlatılamadı. Sunucu izinlerini kontrol edin.", "error")
+    return redirect(url_for("youtube_session.page") + "#pot")
+
+
+@bp.get("/pot/status")
+def pot_status():
+    from . import youtube_pot
+    response = jsonify(youtube_pot.status(youtube_pot.directory(current_app)))
+    response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -270,4 +291,5 @@ def clear():
     response = jsonify(ok=True)
     response.headers["Cache-Control"] = "no-store"
     return response
+
 

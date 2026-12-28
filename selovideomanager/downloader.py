@@ -776,6 +776,10 @@ def _choose_worker_server(db, source_type):
         return None
     if source_type == "youtube":
         try:
+            from . import youtube_pot
+            if youtube_pot.installed(youtube_pot.directory(current_app)):
+                # The local provider and saved cookies must stay on the panel host.
+                return None
             from .youtube_session import get_saved_cookie_text
             if get_saved_cookie_text():
                 return None
@@ -1445,4 +1449,5 @@ def jobs():
 from .m3u_playlist import bp as m3u_catalog_bp
 
 bp.register_blueprint(m3u_catalog_bp)
+
 

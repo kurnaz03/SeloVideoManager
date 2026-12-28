@@ -5,6 +5,17 @@
   <div><h1>YouTube oturumu</h1><p>YouTube hesabını sunucudaki özel tarayıcıda aç. Giriş parolan panele kaydedilmez. Oturum çerezleri şifrelenerek sunucuya aktarılır.</p></div>
   <a class="button button-light" href="{{ url_for('main.settings') }}">Ayarlar’a dön</a>
 </header>
+<section class="card" id="pot" data-pot-status-url="{{ url_for('youtube_session.pot_status') }}">
+  <div class="section-heading"><div><h2>PO Token sağlayıcısı</h2>
+    <p class="muted">yt-dlp 2026.12.12 ve yerel bgutil 2.0.2 sağlayıcısı.</p></div></div>
+  <p data-pot-message role="status">{% if pot.running %}Sağlayıcı çalışıyor.{% elif pot.state == 'installing' %}Kurulum sürüyor.{% elif pot.state == 'error' %}{{ pot.message }}{% elif pot.installed %}Kurulu, servis başlatılmayı bekliyor.{% else %}Sağlayıcı kurulu değil.{% endif %}</p>
+  <p class="muted">yt-dlp: <span data-pot-ytdlp>{{ pot.packages.yt_dlp or 'Yok' }}</span> · Eklenti: <span data-pot-plugin>{{ pot.packages.plugin or 'Yok' }}</span></p>
+  <form method="post" action="{{ url_for('youtube_session.pot_install') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit">PO Token sağlayıcısını kur</button>
+  </form>
+  <p class="muted">Kurulum Deno ile sunucuya yapılır. Sağlayıcı etkinleştiğinde YouTube indirmeleri ana sunucuda çalışır. YouTube erişim kısıtlamalarının kalkması garanti değildir.</p>
+</section>
 <section class="card youtube-session-card" data-youtube-session data-base="{{ url_for('youtube_session.page') }}" data-csrf="{{ csrf_token() }}">
   <div class="section-heading"><div><h2>Sunucu tarayıcısı</h2><p class="muted">Google girişini bu ekranda tamamla. YouTube hesabına giriş yaptıktan sonra “Çerezleri şimdi aktar” düğmesine bir kez bas. Aktarım sekmeyi boş sayfaya alır ve çerezleri indiriciye kaydeder. YouTube çerezleri geçersizleşirse yeniden giriş yapıp bu adımı tekrarla.</p></div><span class="tag {{ 'success' if has_cookies else '' }}" data-session-tag>{{ 'Oturum kayıtlı' if has_cookies else 'Giriş bekleniyor' }}</span></div>
   <div class="session-toolbar">
@@ -39,5 +50,26 @@
   </div>
 </section>
 <script src="{{ url_for('static', filename='js/youtube_session.js', v='1.9.76') }}" defer></script>
+<script>
+(() => {
+  const card = document.querySelector("[data-pot-status-url]");
+  if (!card) return;
+  async function refresh() {
+    try {
+      const response = await fetch(card.dataset.potStatusUrl, {cache:"no-store"});
+      if (!response.ok) return;
+      const p = await response.json();
+      card.querySelector("[data-pot-message]").textContent = p.running ? "Sağlayıcı çalışıyor." :
+        p.state === "installing" ? "Kurulum sürüyor." : p.state === "error" ? p.message :
+        p.installed ? "Kurulu, servis başlatılmayı bekliyor." : "Sağlayıcı kurulu değil.";
+      card.querySelector("[data-pot-ytdlp]").textContent = p.packages.yt_dlp || "Yok";
+      card.querySelector("[data-pot-plugin]").textContent = p.packages.plugin || "Yok";
+    } catch (_) {}
+  }
+  refresh();
+  setInterval(refresh, 5000);
+})();
+</script>
 {% endblock %}
+
 
