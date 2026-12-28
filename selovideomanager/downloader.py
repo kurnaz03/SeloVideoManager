@@ -29,6 +29,32 @@ from .tmdb import TMDBError, tmdb_request
 bp = Blueprint("downloader", __name__, url_prefix="/downloader")
 ALLOWED_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}
 QUALITIES = {"best", "1080", "720", "480"}
+
+
+def youtube_format(quality):
+    if quality == "best":
+        return "bv+ba/b"
+    if quality not in {"1080", "720", "480"}:
+        raise ValueError("Video kalite seçimini kontrol edin.")
+    return (f"bv[height={quality}][ext=mp4]+ba[ext=m4a]/"
+            f"bv[height={quality}]+ba/b[height={quality}]")
+
+
+def verify_youtube_quality(path, quality):
+    try:
+        result = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+             "stream=width,height", "-of", "json", str(path)],
+            capture_output=True, text=True, timeout=30, check=True,
+        )
+        streams = json.loads(result.stdout).get("streams", [])
+        height = int(streams[0]["height"]) if streams else 0
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        raise ValueError("İndirilen videonun çözünürlüğü doğrulanamadı. FFprobe kurulumunu kontrol edin.") from None
+    if height <= 0 or (quality != "best" and height != int(quality)):
+        raise ValueError(f"Seçilen {quality}p kalite elde edilemedi (indirilen: {height}p). "
+                         "Videonun bu kalitede mevcut olduğunu kontrol edin.")
+
 SOURCE_TYPES = {"youtube", "direct", "hls", "ddownload", "archive", "torrent"}
 TARGET_TYPES = {"movie", "series"}
 _worker_thread = None
@@ -574,6 +600,15 @@ def _run_job(app, row):
             and ".part" not in candidate.name
             and not candidate.name.endswith(".ytdl")
         ]
+        if row["source_type"] == "youtube":
+            valid_files = []
+            for candidate in existing_files:
+                try:
+                    verify_youtube_quality(candidate, quality)
+                    valid_files.append(candidate)
+                except ValueError:
+                    pass
+            existing_files = valid_files
         outputs = None
         if row["source_type"] in {"ddownload", "archive"}:
             from . import download_archive
@@ -592,17 +627,13 @@ def _run_job(app, row):
         elif row["source_type"] == "direct":
             destination = _download_direct(app, row, target_dir)
         else:
-            output_template = str(target_dir / f"%(title).180B [%(id)s] [job{job_id}].%(ext)s")
-            # Prefer resolution first. YouTube often offers HD only as VP9 or AV1.
-            # Keep H.264/AAC as a preference at the selected resolution.
-            format_value = (
-                "bv*+ba/b" if quality == "best"
-                else f"bv*[height<={int(quality)}]+ba/b[height<={int(quality)}]"
-            )
+            quality_tag = "best" if quality == "best" else f"{quality}p"
+            output_template = str(target_dir / f"%(title).180B [%(id)s] [{quality_tag}] [job{job_id}].%(ext)s")
+            format_value = youtube_format(quality)
             command = [
                 sys.executable, "-m", "yt_dlp", "--no-playlist", "--newline",
-                "--progress", "--format", format_value, "--format-sort-force",
-                "--format-sort", "res,codec:avc:m4a", "--merge-output-format", "mp4",
+                "--progress", "--format", format_value,
+                "--format-sort", "res,fps,codec:avc:m4a", "--merge-output-format", "mp4",
                 "--output", output_template, "--print", "after_move:filepath",
                 row["url"],
             ]
@@ -670,6 +701,9 @@ def _run_job(app, row):
                     raise ValueError("Deno çalışma zamanı bulunamadı. Paneli güncelleyip tekrar deneyin.")
                 raise RuntimeError("YouTube videosu indirilemedi. Hata raporunu inceleyin.")
             destination = Path(result_path)
+
+        if row["source_type"] == "youtube":
+            verify_youtube_quality(destination, quality)
 
         if outputs:
             for path, number in outputs:
@@ -1411,3 +1445,4 @@ def jobs():
 from .m3u_playlist import bp as m3u_catalog_bp
 
 bp.register_blueprint(m3u_catalog_bp)
+

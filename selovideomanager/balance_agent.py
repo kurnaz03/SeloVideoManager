@@ -27,7 +27,7 @@ from urllib.error import HTTPError, URLError
 import urllib.request
 from urllib.request import Request, urlopen
 
-AGENT_SOFTWARE_VERSION = 22
+AGENT_SOFTWARE_VERSION = 23
 
 CONFIG_PATH = Path(os.environ.get("SELO_AGENT_CONFIG", "/etc/selovideomanager-agent.env"))
 DATA_DIR = Path(os.environ.get("SELO_AGENT_DATA", "/var/lib/selovideomanager-agent"))
@@ -36,12 +36,29 @@ INPUT_CHUNK_SIZE = 32 * 1024 * 1024
 MAX_REMOTE_FILE_BYTES = 100 * 1024 * 1024 * 1024
 PROGRESS_RE = re.compile(r"\[download\]\s+([0-9.]+)%")
 SPEED_RE = re.compile(r"\bat\s+([0-9.]+\s*[KMGTP]?i?B/s)\s+ETA\s+([0-9:]+)", re.I)
-QUALITY_FORMATS = {
-    "best": "bv*[vcodec^=avc1]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a]",
-    "1080": "bv*[vcodec^=avc1][width=1920][height=1080]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][width=1920][height=1080]/bv*[vcodec^=avc1][width<=1920][height<=1080]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][width<=1920][height<=1080]",
-    "720": "bv*[vcodec^=avc1][width=1280][height=720]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][width=1280][height=720]/bv*[vcodec^=avc1][width<=1280][height<=720]+ba[acodec^=mp4a]",
-    "480": "bv*[vcodec^=avc1][width<=854][height<=480]+ba[acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a][width<=854][height<=480]",
-}
+def youtube_format(quality):
+    if quality == "best":
+        return "bv+ba/b"
+    if quality not in {"1080", "720", "480"}:
+        raise ValueError("Video kalite seçimini kontrol edin.")
+    return (f"bv[height={quality}][ext=mp4]+ba[ext=m4a]/"
+            f"bv[height={quality}]+ba/b[height={quality}]")
+
+
+def verify_youtube_quality(path, quality):
+    try:
+        result = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+             "stream=width,height", "-of", "json", str(path)],
+            capture_output=True, text=True, timeout=30, check=True,
+        )
+        streams = json.loads(result.stdout).get("streams", [])
+        height = int(streams[0]["height"]) if streams else 0
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        raise ValueError("İndirilen videonun çözünürlüğü doğrulanamadı. FFprobe kurulumunu kontrol edin.") from None
+    if height <= 0 or (quality != "best" and height != int(quality)):
+        raise ValueError(f"Seçilen {quality}p kalite elde edilemedi (indirilen: {height}p). "
+                         "Videonun bu kalitede mevcut olduğunu kontrol edin.")
 ACTIVE = {"job_id": None, "lock": threading.Lock()}
 GPU_CHECK = {"lock": threading.Lock(), "key": None, "checked_at": 0, "running": False, "result": None}
 
@@ -563,14 +580,13 @@ def _download(job, job_dir):
     if job.get("source_type") == "direct":
         return _download_direct(job, job_dir)
     quality = job.get("quality", "best")
-    format_value = QUALITY_FORMATS.get(quality)
-    if not format_value:
-        raise ValueError("İndirme kalitesi geçersiz.")
+    format_value = youtube_format(quality)
     job_id = int(job["id"])
-    output = str(job_dir / f"%(title).180B [%(id)s] [job{job_id}].%(ext)s")
+    quality_tag = "best" if quality == "best" else f"{quality}p"
+    output = str(job_dir / f"%(title).180B [%(id)s] [{quality_tag}] [job{job_id}].%(ext)s")
     command = [
         sys.executable, "-m", "yt_dlp", "--no-playlist", "--newline", "--progress",
-        "--format", format_value, "--format-sort", "res,codec:avc:m4a",
+        "--format", format_value, "--format-sort", "res,fps,codec:avc:m4a",
         "--merge-output-format", "mp4", "--output", output, "--print", "after_move:filepath",
         "--remote-components", "ejs:github",
     ]
@@ -624,6 +640,7 @@ def _download(job, job_dir):
     if code != 0 or not result_path or not Path(result_path).is_file():
         safe_lines = [re.sub(r"https?://\S+", "[URL gizlendi]", item) for item in report_lines[-8:]]
         raise RuntimeError("İndirme başarısız oldu. " + " | ".join(safe_lines)[:1200])
+    verify_youtube_quality(result_path, quality)
     return Path(result_path)
 
 
@@ -1829,5 +1846,6 @@ if __name__ == "__main__":
         run()
     else:
         raise SystemExit("Usage: balance_agent.py enroll PANEL_URL TOKEN NAME")
+
 
 
