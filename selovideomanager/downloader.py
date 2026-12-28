@@ -574,6 +574,53 @@ def _update(app, job_id, **values):
         )
         db.commit()
 
+def youtube_runtime_args(app):
+    args = ["--remote-components", "ejs:github"]
+    deno = Path(app.root_path).resolve().parent / ".local" / "bin" / "deno"
+    if deno.is_file() and os.access(deno, os.X_OK):
+        args += ["--js-runtimes", f"deno:{deno}"]
+    from . import youtube_pot
+    if youtube_pot.installed(youtube_pot.directory(app)) and youtube_pot.ping():
+        # Ask yt-dlp to use the provider-supported mweb client as well.
+        args += ["--extractor-args", "youtube:player_client=default,mweb",
+                 "--extractor-args", "youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416"]
+    return args
+
+
+def youtube_format_diagnostic(app, url, cookie_file, log_text):
+    """Read format metadata only. Never persist signed media URLs or tokens."""
+    from . import youtube_pot
+    args = [sys.executable, "-m", "yt_dlp", "--no-playlist", "--skip-download",
+            "--dump-single-json", "--ignore-no-formats-error", "--no-warnings"]
+    args += youtube_runtime_args(app)
+    if cookie_file:
+        args += ["--cookies", str(cookie_file)]
+    args.append(url)
+    heights = []
+    try:
+        result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                text=True, encoding="utf-8", errors="replace", timeout=45)
+        if result.returncode == 0:
+            data = json.loads(result.stdout)
+            heights = sorted({int(f["height"]) for f in data.get("formats", [])
+                              if isinstance(f.get("height"), (int, float))
+                              and f["height"] > 0 and f.get("vcodec") not in (None, "none")},
+                             reverse=True)[:12]
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.SubprocessError):
+        pass
+    parts = ["Seçilen YouTube formatı mevcut değil."]
+    if heights:
+        parts.append("Görünen video kaliteleri: " + ", ".join(f"{h}p" for h in heights) + ".")
+    else:
+        parts.append("YouTube kullanılabilir video formatı döndürmedi.")
+    if "403" in log_text:
+        parts.append("YouTube API isteği 403 döndürdü.")
+    if not youtube_pot.ping():
+        parts.append("Ayarlar > YouTube Oturumu bölümünde PO Token sağlayıcısının çalıştığını kontrol edin.")
+    parts.append("Daha düşük kaliteyi seçebilir veya oturum çerezlerini kontrol edebilirsiniz.")
+    return " ".join(parts)
+
+
 def _run_job(app, row):
     job_id = int(row["id"])
     quality = row["quality"]
@@ -637,10 +684,7 @@ def _run_job(app, row):
                 "--output", output_template, "--print", "after_move:filepath",
                 row["url"],
             ]
-            command[-1:-1] = ["--remote-components", "ejs:github"]
-            deno_runtime = Path(app.root_path).resolve().parent / ".local" / "bin" / "deno"
-            if deno_runtime.is_file() and os.access(deno_runtime, os.X_OK):
-                command[-1:-1] = ["--js-runtimes", f"deno:{deno_runtime}"]
+            command[-1:-1] = youtube_runtime_args(app)
             from .youtube_session import get_saved_cookie_text
 
             with app.app_context():
@@ -699,6 +743,8 @@ def _run_job(app, row):
                     )
                 if "no supported javascript runtime" in log_text:
                     raise ValueError("Deno çalışma zamanı bulunamadı. Paneli güncelleyip tekrar deneyin.")
+                if "requested format is not available" in log_text:
+                    raise ValueError(youtube_format_diagnostic(app, row["url"], cookie_file, log_text))
                 raise RuntimeError("YouTube videosu indirilemedi. Hata raporunu inceleyin.")
             destination = Path(result_path)
 
@@ -1449,5 +1495,6 @@ def jobs():
 from .m3u_playlist import bp as m3u_catalog_bp
 
 bp.register_blueprint(m3u_catalog_bp)
+
 
 
