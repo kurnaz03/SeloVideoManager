@@ -1,0 +1,31 @@
+.country-map {
+  display:grid; grid-template-columns:minmax(0, 2.4fr) minmax(210px, 1fr);
+  margin:18px 0; border:1px solid #dce5eb; border-radius:14px;
+  overflow:hidden; background:#fff; color:#203247; color-scheme:light;
+}
+.cm-map-panel {padding:18px 18px 12px; min-width:0}
+.cm-heading {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.cm-heading h2 {margin:3px 0 0;color:#203247;font-size:1.25rem}
+.cm-eyebrow {color:#58717f;font-size:.68rem;letter-spacing:.1em;font-weight:700}
+.cm-live {display:inline-flex;align-items:center;gap:6px;color:#087f68;background:#e4f6ef;border-radius:20px;padding:4px 10px;font-size:.75rem}
+.cm-live i {width:7px;height:7px;background:#0e9f7d;border-radius:50%}
+.cm-map-wrap {position:relative;margin-top:14px;background:#d9eff8;border-radius:10px;overflow:hidden}
+.cm-map {display:block;width:100%;height:auto;aspect-ratio:2/1}
+.cm-land {fill:#c5d3db;stroke:#f6fafc;stroke-width:.7;vector-effect:non-scaling-stroke}
+.cm-land.is-active {fill:#13a589;cursor:pointer}
+.cm-land.is-active:hover,.cm-land.is-selected {fill:#087c67;stroke:#fff;stroke-width:1.2}
+.cm-tooltip {position:absolute;z-index:2;pointer-events:none;background:#fff;color:#203247;border:1px solid #dce5eb;border-radius:7px;padding:6px 9px;box-shadow:0 2px 8px #18394b26;font-size:.78rem;white-space:nowrap}
+.cm-tooltip[hidden] {display:none}
+.cm-caption,.cm-status,.cm-side small {color:#617482;font-size:.76rem}
+.cm-caption {margin:8px 0 0}
+.cm-side {border-left:1px solid #e0e8ed;padding:20px;min-width:0}
+.cm-total {font-size:2rem;font-weight:750;line-height:1.2;margin:5px 0 14px}
+.cm-side h3 {color:#203247;font-size:1rem;margin:0 0 10px}
+.cm-list {display:grid;gap:4px;max-height:300px;overflow:auto}
+.cm-country {display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:6px 9px;align-items:center;text-align:left;width:100%;padding:8px 4px;border:0;border-bottom:1px solid #e7edf1;border-radius:4px;background:transparent;color:#203247;cursor:pointer;font:inherit;font-size:.85rem}
+.cm-country:hover,.cm-country:focus-visible,.cm-country[aria-pressed=true] {background:#e8f7f2;outline-color:#0e9f7d}
+.cm-flag {font-size:1.15rem;line-height:1}
+.cm-bar {grid-column:2 / 4;height:6px;background:#e1e9ed;border-radius:8px;overflow:hidden}
+.cm-bar i {display:block;height:100%;background:#13a589;border-radius:8px}
+.cm-status:empty {display:none}
+@media(max-width:850px) {.country-map{grid-template-columns:1fr}.cm-side{border-left:0;border-top:1px solid #e0e8ed}}
