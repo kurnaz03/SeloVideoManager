@@ -140,6 +140,7 @@
           <option value="" selected disabled>Önce kendi transcode profilinizi oluşturun</option>
         {% endif %}
       </select>
+      <div class="transcode-hint" id="size-estimate" role="status" aria-live="polite">Tahmini çıktı boyutu için video ve profil seçin.</div>
       {% if not profiles %}<p class="form-help">Hazır profiller kaldırıldı. Dönüştürmeye başlamadan önce <a href="{{ url_for('transcodes.profile_new') }}">transcode profili oluşturun</a>.</p>{% endif %}
       <label for="server-choice">Dönüştürme sunucusu</label>
       <select id="server-choice" name="server_choice" required>
@@ -581,6 +582,41 @@
   };
   const labels = {top_left:"Sol üst",top_center:"Üst orta",top_right:"Sağ üst",middle_left:"Orta sol",center:"Tam orta",middle_right:"Orta sağ",bottom_left:"Sol alt",bottom_center:"Alt orta",bottom_right:"Sağ alt"};
   const mediaUrl = "{{ url_for('transcodes.media_options') }}";
+  const sizeProfiles = {{ profiles|tojson }};
+  const sizeEstimate = document.getElementById("size-estimate");
+  function formatEstimate(bytes) {
+    if (!Number.isFinite(bytes) || bytes <= 0) return "Bilinmiyor";
+    return bytes >= 1e9 ? (bytes / 1e9).toLocaleString("tr-TR", {maximumFractionDigits:2}) + " GB"
+      : (bytes / 1e6).toLocaleString("tr-TR", {maximumFractionDigits:1}) + " MB";
+  }
+  function updateSizeEstimate() {
+    const media = mediaSelect.selectedOptions[0];
+    const profile = sizeProfiles[profileSelect.value];
+    if (!mediaSelect.value || !profile) {
+      sizeEstimate.textContent = "Tahmini çıktı boyutu için video ve profil seçin.";
+      return;
+    }
+    const source = Number(media?.dataset.size || 0);
+    const duration = Number(media?.dataset.duration || 0);
+    const percent = Number(profile.target_size_percent || 0);
+    const gb = Number(profile.target_size_gb || 0);
+    const bitrate = Number(profile.video_kbps || 0);
+    let output = 0;
+    if (percent && source > 0) output = source * percent / 100;
+    else if (gb > 0) output = gb * 1e9;
+    else if (!percent && bitrate > 0 && duration > 0 && streamsReady) {
+      const audioCount = selectedTrackIndices(audioStreamOptions).length;
+      output = (bitrate + audioCount * Number(profile.audio_kbps || 160)) * 1000 * duration / 8 * 1.02;
+    }
+    if (!output) {
+      sizeEstimate.textContent = "Kaynak: " + formatEstimate(source) + " · Bu profil için çıktı boyutu hesaplanamıyor. Değişken kalite veya eksik medya bilgisi olabilir.";
+      return;
+    }
+    const saving = source > 0 ? (1 - output / source) * 100 : null;
+    sizeEstimate.textContent = "Kaynak: " + formatEstimate(source) + " → Tahmini çıktı: " + formatEstimate(output) +
+      (saving !== null ? " · " + Math.abs(saving).toLocaleString("tr-TR", {maximumFractionDigits:1}) + (saving >= 0 ? "% küçülme" : "% büyüme") : "") +
+      " · Gerçek boyut kodlamaya göre değişebilir.";
+  }
 
   function getOutputContainer() {
     if (replaceOriginal.checked) return mediaSelect.selectedOptions[0]?.dataset.container || "";
@@ -602,6 +638,7 @@
     refreshBuilderState();
   }
   function refreshBuilderState() {
+    updateSizeEstimate();
     const subtitlesSelected = selectedTrackIndices(subtitleStreamOptions).length > 0;
     const invalidSubtitles = subtitlesSelected && getOutputContainer() !== "mkv";
     addButton.disabled = !mediaSelect.value || !serverSelect.value || !streamsReady || invalidSubtitles;
@@ -922,6 +959,8 @@
         if (item.width && item.height) label += " · " + item.width + "×" + item.height;
         const option = new Option(label, item.id);
         option.dataset.container = item.container || "";
+        option.dataset.size = Number(item.file_size) || 0;
+        option.dataset.duration = Number(item.duration_seconds) || 0;
         mediaSelect.add(option);
       }
       const stillAvailable = data.items.some(item => String(item.id) === String(preferredMedia));
