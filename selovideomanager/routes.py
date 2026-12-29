@@ -252,6 +252,15 @@ def settings():
     )
 
 
+@bp.get("/dashboard/countries")
+@login_required
+def dashboard_countries():
+    from .dashboard_geo import country_summary
+    response = jsonify(country_summary(current_app._get_current_object()))
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
 @bp.get("/dashboard")
 @login_required
 def dashboard():
