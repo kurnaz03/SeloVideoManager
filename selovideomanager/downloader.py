@@ -728,7 +728,7 @@ def _run_job(app, row):
                         del command[cookie_index:cookie_index + 2]
                 if attempt_index:
                     report_lines.append(f"YouTube alternatif istemci denemesi {attempt_index + 1}.")
-                attempt_start = len(report_lines)
+                attempt_lines = deque(maxlen=30)
                 result_path = ""
                 last_progress_save = 0.0
                 process = subprocess.Popen(
@@ -741,6 +741,7 @@ def _run_job(app, row):
                 for line in process.stdout:
                     _wait_job_control(app, job_id, process.pid)
                     report_lines.append(line.rstrip())
+                    attempt_lines.append(line.rstrip())
                     match = _PROGRESS.search(line)
                     now = time.monotonic()
                     if match:
@@ -759,7 +760,7 @@ def _run_job(app, row):
                             result_path = candidate
                 code = process.wait()
                 _wait_job_control(app, job_id, process.pid)
-                attempt_log = "\n".join(report_lines[attempt_start:]).lower()
+                attempt_log = "\n".join(attempt_lines).lower()
                 if code == 0 and result_path and Path(result_path).is_file():
                     break
                 if not ("requested format is not available" in attempt_log or
