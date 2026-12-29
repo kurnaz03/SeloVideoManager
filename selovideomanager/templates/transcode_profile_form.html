@@ -34,6 +34,10 @@
     <input name="target_size_gb" type="number" min="0" max="1000" step="0.1" value="{{ cfg.get('target_size_gb',0) or 0 }}">
     <small>0: sabit boyut hedefi yok. Boyut hedeflenirse video bitrate süreye ve seçilen ses sayısına göre hesaplanır.</small>
   </label>
+  <label>Kaynak boyutunun yüzdesi (%)
+    <input name="target_size_percent" type="number" min="0" max="99" step="1" value="{{ cfg.get('target_size_percent',0) or 0 }}">
+    <small>Örn. 50, kaynak dosyanın yaklaşık yarısını hedefler. Sabit GB hedefini 0 yapın.</small>
+  </label>
   <label>Hedef video bitrate (kbps)
     <input name="video_kbps" type="number" min="0" max="100000" step="1" value="{{ cfg.get('video_kbps',0) }}">
     <small>0: kalite değerine göre değişken bitrate</small>
