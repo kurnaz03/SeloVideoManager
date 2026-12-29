@@ -704,38 +704,69 @@ def _run_job(app, row):
                     handle.write(cookies)
                 command[4:4] = ["--cookies", str(cookie_file)]
 
-            result_path = ""
-            last_progress_save = 0.0
-            process = subprocess.Popen(
-                command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                text=True, encoding="utf-8", errors="replace", bufsize=1,
-                cwd=target_dir, start_new_session=True,
-            )
-            _update(app, job_id, process_pid=process.pid)
-            assert process.stdout is not None
-            for line in process.stdout:
+            original_command = list(command)
+            # Retry only extraction/format failures, never downgrade the selected resolution.
+            # A fresh cookie file prevents yt-dlp from carrying changes between attempts.
+            attempts = [("default,mweb", bool(cookie_file)),
+                        ("web_creator,mweb,default", bool(cookie_file))]
+            if cookie_file:
+                attempts.append(("mweb,default", False))
+            for attempt_index, (clients, use_cookies) in enumerate(attempts):
+                command = list(original_command)
+                client_arg_found = False
+                for idx in range(len(command) - 1):
+                    if command[idx] == "--extractor-args" and command[idx + 1].startswith("youtube:player_client="):
+                        command[idx + 1] = "youtube:player_client=" + clients
+                        client_arg_found = True
+                if not client_arg_found:
+                    command[-1:-1] = ["--extractor-args", "youtube:player_client=" + clients]
+                if cookie_file:
+                    cookie_index = command.index("--cookies")
+                    if use_cookies:
+                        cookie_file.write_text(cookies, encoding="utf-8")
+                    else:
+                        del command[cookie_index:cookie_index + 2]
+                if attempt_index:
+                    report_lines.append(f"YouTube alternatif istemci denemesi {attempt_index + 1}.")
+                attempt_start = len(report_lines)
+                result_path = ""
+                last_progress_save = 0.0
+                process = subprocess.Popen(
+                    command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    text=True, encoding="utf-8", errors="replace", bufsize=1,
+                    cwd=target_dir, start_new_session=True,
+                )
+                _update(app, job_id, process_pid=process.pid)
+                assert process.stdout is not None
+                for line in process.stdout:
+                    _wait_job_control(app, job_id, process.pid)
+                    report_lines.append(line.rstrip())
+                    match = _PROGRESS.search(line)
+                    now = time.monotonic()
+                    if match:
+                        progress = min(99.9, max(0, float(match.group(1))))
+                        values = {"progress": progress}
+                        speed_eta = _SPEED_ETA.search(line)
+                        if speed_eta:
+                            values["speed"] = speed_eta.group(1).strip()
+                            values["eta_seconds"] = _eta_seconds(speed_eta.group(2))
+                        if now - last_progress_save >= 1 or speed_eta:
+                            _update(app, job_id, **values)
+                            last_progress_save = now
+                    elif line.strip():
+                        candidate = line.strip()
+                        if candidate.startswith(str(target_dir) + os.sep):
+                            result_path = candidate
+                code = process.wait()
                 _wait_job_control(app, job_id, process.pid)
-                report_lines.append(line.rstrip())
-                match = _PROGRESS.search(line)
-                now = time.monotonic()
-                if match:
-                    progress = min(99.9, max(0, float(match.group(1))))
-                    values = {"progress": progress}
-                    speed_eta = _SPEED_ETA.search(line)
-                    if speed_eta:
-                        values["speed"] = speed_eta.group(1).strip()
-                        values["eta_seconds"] = _eta_seconds(speed_eta.group(2))
-                    if now - last_progress_save >= 1 or speed_eta:
-                        _update(app, job_id, **values)
-                        last_progress_save = now
-                elif line.strip():
-                    candidate = line.strip()
-                    if candidate.startswith(str(target_dir) + os.sep):
-                        result_path = candidate
-            code = process.wait()
-            _wait_job_control(app, job_id, process.pid)
+                attempt_log = "\n".join(report_lines[attempt_start:]).lower()
+                if code == 0 and result_path and Path(result_path).is_file():
+                    break
+                if not ("requested format is not available" in attempt_log or
+                        ("403" in attempt_log and "api page" in attempt_log)):
+                    break
             if code != 0 or not result_path or not Path(result_path).is_file():
-                log_text = "\n".join(report_lines).lower()
+                log_text = attempt_log
                 if "provided youtube account cookies are no longer valid" in log_text or "sign in to confirm" in log_text:
                     raise ValueError(
                         "YouTube oturumu reddedildi. Ayarlar > YouTube Oturumu bölümünde yeniden giriş yapıp "
