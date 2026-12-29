@@ -184,6 +184,48 @@
   </div>
 </section>
 
+<section id="country-globe" class="cg-panel" aria-labelledby="cg-title"
+  data-countries="{{ url_for('main.dashboard_countries') }}"
+  data-geometry="{{ url_for('static', filename='country-globe.json') }}">
+  <div class="cg-visual">
+    <div class="cg-heading"><div><span class="cg-eyebrow">CANLI BAĞLANTILAR</span>
+      <h2 id="cg-title">Dünya bağlantı haritası</h2></div>
+      <button type="button" class="cg-reset">Sıfırla</button></div>
+    <canvas tabindex="0" role="img" aria-label="Döndürülebilir dünya küresi. Ok tuşlarıyla döndürebilirsiniz."></canvas>
+    <p class="cg-caption">Küreyi sürükleyerek döndürün · Ülkeye odaklanmak için listeden seçin</p>
+  </div>
+  <div class="cg-side">
+    <span class="cg-eyebrow">AKTİF BAĞLANTILAR</span>
+    <div class="cg-total">—</div>
+    <h3>Bağlanan ülkeler</h3>
+    <div class="cg-list"></div>
+    <p class="cg-status" role="status">Ülke bilgileri yükleniyor…</p>
+    <small>Son 2 dakikadaki bağlantılar · Harita: Natural Earth</small>
+  </div>
+</section>
+<style>
+.cg-panel{display:grid;grid-template-columns:minmax(0,2fr) minmax(210px,1fr);margin:18px 0;overflow:hidden;border:1px solid var(--border,#d9e1ea);border-radius:16px;background:var(--surface,#fff)}
+.cg-visual{position:relative;background:radial-gradient(ellipse at 50% 50%,#123b54,#091b2e 75%);color:#eaf7ff;padding:18px 20px 10px;min-width:0}
+.cg-heading{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.cg-heading h2{color:inherit;margin:3px 0 0;font-size:1.25rem}
+.cg-eyebrow{font-size:.68rem;letter-spacing:.12em;font-weight:750;color:#55c7e9}
+.cg-reset{border:1px solid #46667e;background:#17354c;color:#eaf7ff;border-radius:8px;padding:5px 10px;cursor:pointer}
+.cg-visual canvas{display:block;width:100%;height:clamp(240px,32vw,420px);cursor:grab;touch-action:none}
+.cg-visual canvas:active{cursor:grabbing}
+.cg-caption{margin:0;text-align:center;color:#aac7d9;font-size:.75rem}
+.cg-side{padding:20px;min-width:0}
+.cg-side .cg-eyebrow{color:#46768d}
+.cg-total{font-size:2rem;font-weight:750;line-height:1.2;margin:5px 0 15px}
+.cg-side h3{margin:0 0 8px;font-size:1rem}
+.cg-list{display:grid;gap:4px;max-height:250px;overflow:auto}
+.cg-country{display:grid;grid-template-columns:26px 1fr auto;gap:8px;text-align:left;align-items:center;border:1px solid var(--border,#d9e1ea);background:transparent;color:inherit;border-radius:7px;padding:7px 9px;cursor:pointer}
+.cg-country:hover,.cg-country:focus-visible{border-color:#229ec1;background:#229ec115}
+.cg-country strong{font-variant-numeric:tabular-nums}
+.cg-status,.cg-side small{font-size:.77rem;color:var(--muted,#667085)}
+@media(max-width:720px){.cg-panel{grid-template-columns:1fr}.cg-visual canvas{height:280px}}
+</style>
+<script defer src="{{ url_for('static', filename='country-globe.js') }}"></script>
+
 <section class="dashboard-main-grid">
   <article class="card dashboard-resource-card">
     <div class="dashboard-section-heading"><div><h2>Sunucu kaynakları</h2><p>Canlı sistem özeti</p></div><a class="dashboard-small-link" href="{{ url_for('main.servers') }}">Sunucu ayrıntıları <span aria-hidden="true">→</span></a></div>
