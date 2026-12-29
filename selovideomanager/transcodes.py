@@ -1360,6 +1360,10 @@ def index():
             "acceleration": settings.get("acceleration", "auto"),
             "min_agent_version": _required_agent_version({**settings, "logo_path": row["logo_path"]}),
             "container": settings.get("container", "mp4"),
+            "target_size_percent": settings.get("target_size_percent", 0),
+            "target_size_gb": settings.get("target_size_gb", 0),
+            "video_kbps": settings.get("video_kbps", 0),
+            "audio_kbps": settings.get("audio_kbps", 160),
         }
     all_balance_servers = _compatible_servers(db, "auto", 2)
     outdated_server_options = [
@@ -1421,7 +1425,7 @@ def media_options():
     db = get_db()
     hidden_count = 0
     if kind == "movie":
-        query = """SELECT m.id, m.title, m.width, m.height, m.duration_seconds, m.relative_path
+        query = """SELECT m.id, m.title, m.width, m.height, m.file_size, m.duration_seconds, m.relative_path
                    FROM movie m
                    WHERE m.present=1 AND m.category_id=?
                      AND NOT EXISTS (SELECT 1 FROM series_episode ep WHERE ep.relative_path=m.relative_path)"""
@@ -1447,7 +1451,7 @@ def media_options():
         rows = db.execute(query + " ORDER BY m.title COLLATE NOCASE LIMIT 2000", params).fetchall()
         items = [dict(row) for row in rows]
     elif kind == "series":
-        query = """SELECT m.id, m.title, m.width, m.height, m.relative_path,
+        query = """SELECT m.id, m.title, m.width, m.height, m.file_size, m.relative_path,
                           COALESCE(m.duration_seconds, ep.duration_seconds) AS duration_seconds,
                           ts.name AS series_name, ss.season_number, ep.episode_number, ep.name AS episode_name
                    FROM movie m
