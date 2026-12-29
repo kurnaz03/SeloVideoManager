@@ -9,7 +9,37 @@
   const image = root.querySelector("[data-session-screen]");
   const controls = root.querySelector("[data-session-controls]");
   const tag = root.querySelector("[data-session-tag]");
-  let opened = false, syncing = false, refreshing = false, acting = false, opening = false, closed = false;
+  const syncButton = root.querySelector("[data-session-sync]");
+  const progress = root.querySelector("[data-sync-progress]");
+  const percent = root.querySelector("[data-sync-percent]");
+  const syncMessage = root.querySelector("[data-sync-message]");
+  const lastSync = root.querySelector("[data-last-sync]");
+  let opened = false, syncing = false, remoteSync = false, checkingStatus = false,
+      refreshing = false, acting = false, opening = false, closed = false;
+  const dateFormat = new Intl.DateTimeFormat("tr-TR", {
+    timeZone:"Europe/Berlin", day:"2-digit", month:"2-digit", year:"numeric",
+    hour:"2-digit", minute:"2-digit", second:"2-digit", hourCycle:"h23"
+  });
+  function showTransfer(result) {
+    const state = result.sync || {};
+    remoteSync = state.state === "running";
+    const value = Math.max(0, Math.min(100, Number(state.progress) || 0));
+    progress.value = value;
+    percent.textContent = value + "%";
+    syncMessage.textContent = state.message || "Aktarım bekleniyor.";
+    progress.closest(".cookie-transfer").dataset.state = state.state || "idle";
+    syncButton.disabled = syncing || remoteSync;
+    if (result.last_sync) {
+      const date = new Date(result.last_sync);
+      if (!Number.isNaN(date.getTime())) {
+        lastSync.dateTime = result.last_sync;
+        lastSync.textContent = dateFormat.format(date) + " (Almanya saati)";
+      }
+    } else {
+      lastSync.removeAttribute("datetime");
+      lastSync.textContent = "Henüz aktarılmadı";
+    }
+  }
   const api = async (path, data) => {
     const response = await fetch(base + path, {
       method: data === undefined ? "GET" : "POST",
@@ -24,25 +54,31 @@
     return result;
   };
   async function status() {
+    if (checkingStatus) return;
+    checkingStatus = true;
     try {
       const result = await api("status");
       message.textContent = result.message;
       tag.textContent = result.has_cookies ? "Oturum kayıtlı" : "Giriş bekleniyor";
       tag.classList.toggle("success", result.has_cookies);
+      showTransfer(result);
     } catch (error) {
       message.textContent = error.message;
-    }
+    } finally { checkingStatus = false; }
   }
   async function sync() {
-    if (syncing || document.hidden) return;
+    if (syncing || remoteSync || document.hidden) return;
     syncing = true;
+    syncButton.disabled = true;
+    progress.value = 5;
+    percent.textContent = "5%";
+    syncMessage.textContent = "Aktarım başlatılıyor…";
     try {
       const result = await api("sync", {});
-      if (result.ok) await status();
-      else message.textContent = result.message;
+      if (!result.ok) message.textContent = result.message;
     } catch (error) {
       message.textContent = error.message;
-    } finally { syncing = false; }
+    } finally { syncing = false; syncButton.disabled = remoteSync; await status(); }
   }
   async function screen() {
     if (!opened || refreshing || acting || document.hidden) return;
@@ -88,7 +124,7 @@
   root.querySelector("[data-session-youtube]").addEventListener("click", async () => {
     if (await openBrowser()) await action({kind: "youtube"});
   });
-  root.querySelector("[data-session-sync]").addEventListener("click", sync);
+  syncButton.addEventListener("click", sync);
   root.querySelector("[data-session-clear]").addEventListener("click", async () => {
     if (!window.confirm("Sunucuda kayıtlı YouTube oturum çerezleri silinsin mi?")) return;
     try {
@@ -118,12 +154,15 @@
   });
   status();
   const statusTimer = setInterval(status, 10000);
+  const transferTimer = setInterval(() => { if (syncing || remoteSync) status(); }, 1000);
   const screenTimer = setInterval(screen, 2500);
   window.addEventListener("pagehide", () => {
     closed = true;
     opened = false;
     clearInterval(statusTimer);
+    clearInterval(transferTimer);
     clearInterval(screenTimer);
   });
 })();
+
 

@@ -1,4 +1,5 @@
 import base64
+import fcntl
 import hashlib
 import json
 import os
@@ -53,6 +54,56 @@ def _save_cookie_text(value):
         (encrypted,),
     )
     db.commit()
+
+
+def _sync_state():
+    row = get_db().execute(
+        "SELECT value FROM app_setting WHERE key='youtube_cookie_sync_state'"
+    ).fetchone()
+    try:
+        return json.loads(row["value"]) if row else {"state": "idle", "progress": 0}
+    except (ValueError, TypeError):
+        return {"state": "idle", "progress": 0}
+
+
+def _set_sync_state(state, progress, message):
+    db = get_db()
+    value = json.dumps({"state": state, "progress": progress, "message": message}, ensure_ascii=False)
+    db.execute("""INSERT INTO app_setting(key,value,updated_at)
+        VALUES('youtube_cookie_sync_state',?,CURRENT_TIMESTAMP)
+        ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP""", (value,))
+    db.commit()
+
+
+def _last_sync():
+    row = get_db().execute("""SELECT strftime('%Y-%m-%dT%H:%M:%SZ',updated_at) AS transferred
+        FROM app_setting WHERE key='youtube_cookies_encrypted'""").fetchone()
+    return row["transferred"] if row else None
+
+
+@contextmanager
+def _sync_lock():
+    with (_data_dir() / "youtube-cookie-sync.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SessionError("sync_busy") from None
+        yield
+
+
+def _current_sync_state():
+    state = _sync_state()
+    if state.get("state") == "running":
+        try:
+            with _sync_lock():
+                # The worker ended before recording a final state.
+                state = _sync_state()
+                if state.get("state") == "running":
+                    _set_sync_state("error", 0, "Önceki aktarım kesildi. Tekrar deneyin.")
+                    state = _sync_state()
+        except SessionError:
+            pass
+    return state
 
 
 def cookie_text(cookies):
@@ -197,6 +248,7 @@ def start():
 def status():
     response = jsonify(
         has_cookies=bool(get_saved_cookie_text()),
+        last_sync=_last_sync(), sync=_current_sync_state(),
         message="YouTube çerezleri kayıtlı. İndirmede reddedilirse yeniden giriş yapıp çerezleri tek sefer aktarın." if get_saved_cookie_text() else "Sunucu tarayıcısında YouTube hesabınıza giriş yapın.",
     )
     response.headers["Cache-Control"] = "no-store"
@@ -260,14 +312,31 @@ def action():
 @bp.post("/sync")
 def sync():
     try:
-        with connection() as call:
-            cookies = call("Storage.getCookies").get("cookies", [])
-            cookie_text(cookies)  # Do not disturb the page unless a valid session exists.
-            call("Page.navigate", {"url": "about:blank"})
-            value = cookie_text(call("Storage.getCookies").get("cookies", []))
-        _save_cookie_text(value)
+        with _sync_lock():
+            try:
+                _set_sync_state("running", 10, "Tarayıcıya bağlanılıyor…")
+                with connection() as call:
+                    _set_sync_state("running", 30, "Çerezler okunuyor…")
+                    cookies = call("Storage.getCookies").get("cookies", [])
+                    _set_sync_state("running", 55, "Oturum çerezleri doğrulanıyor…")
+                    cookie_text(cookies)
+                    call("Page.navigate", {"url": "about:blank"})
+                    value = cookie_text(call("Storage.getCookies").get("cookies", []))
+                _set_sync_state("running", 80, "Çerezler şifrelenip kaydediliyor…")
+                _save_cookie_text(value)
+                _set_sync_state("complete", 100, "Çerez aktarımı tamamlandı.")
+            except SessionError as error:
+                message = ("YouTube hesabında oturum açıp tekrar deneyin." if str(error) == "login_required"
+                           else "Sunucu tarayıcısına ulaşılamadı. Kurulumu kontrol edin.")
+                _set_sync_state("error", 0, message)
+                raise
+            except Exception:
+                _set_sync_state("error", 0, "Aktarım başarısız. Mevcut çerez kaydı korunuyor.")
+                raise
         return jsonify(ok=True, message="YouTube çerezleri aktarıldı. Tarayıcı boş sayfada bırakıldı; indirmede kullanılacak.")
     except SessionError as error:
+        if str(error) == "sync_busy":
+            return jsonify(ok=False, message="Çerez aktarımı zaten sürüyor."), 409
         if str(error) == "login_required":
             return jsonify(ok=False, message="YouTube hesabında oturum açın; çerezler girişten sonra otomatik aktarılır."), 200
         return jsonify(ok=False, message="Sunucu tarayıcısına ulaşılamadı. Kurulumu kontrol edin."), 503
@@ -281,15 +350,20 @@ def clear():
     # This profile is dedicated to YouTube, so clearing its browser cookie jar
     # signs out the remote browser as well as removing the encrypted download copy.
     try:
-        with connection() as call:
-            call("Network.clearBrowserCookies")
-    except Exception:
-        pass
-    db = get_db()
-    db.execute("DELETE FROM app_setting WHERE key = 'youtube_cookies_encrypted'")
-    db.commit()
+        with _sync_lock():
+            try:
+                with connection() as call:
+                    call("Network.clearBrowserCookies")
+            except Exception:
+                pass
+            db = get_db()
+            db.execute("DELETE FROM app_setting WHERE key IN ('youtube_cookies_encrypted','youtube_cookie_sync_state')")
+            db.commit()
+    except SessionError:
+        return jsonify(ok=False, message="Aktarım sürerken oturum silinemez."), 409
     response = jsonify(ok=True)
     response.headers["Cache-Control"] = "no-store"
     return response
+
 
 
