@@ -124,6 +124,15 @@
       </select>
 
       <fieldset class="download-fields" data-download-fields>
+      <label for="download-server">İndirmeyi çalıştıracak sunucu</label>
+      <select id="download-server" name="requested_server_id" data-download-server>
+        <option value="auto">Otomatik dengeleme</option>
+        <option value="main">Ana sunucu</option>
+        {% for server in download_servers %}
+        <option value="{{ server.id }}">{{ server.name }} (Denge)</option>
+        {% endfor %}
+      </select>
+      <p class="muted">Denge sunucusunda indirilen dosya tamamlanınca ana sunucunun medya kütüphanesine aktarılır. Denge sunucusu YouTube ve doğrudan video bağlantılarını destekler.</p>
       <label for="download-url">Video bağlantısı</label>
       <input id="download-url" name="url" type="url" inputmode="url" maxlength="8192"
              placeholder="https://www.youtube.com/watch?v=..." required>
@@ -289,7 +298,7 @@
   <p data-report-error class="error"></p>
   <pre data-report-content></pre>
 </dialog>
-<script src="{{ url_for('static', filename='js/downloader.js', v='1.10.80') }}" defer></script>
+<script src="{{ url_for('static', filename='js/downloader.js', v='1.10.81') }}" defer></script>
 <script src="{{ url_for('static', filename='js/m3u_catalog.js', v='1.9.99') }}" defer></script>
 {% endblock %}
 
