@@ -134,6 +134,7 @@ for attempt in {1..15}; do
   fi
   sleep 1
 done
+bash "$PROJECT_DIR/selovideomanager/deploy/install_ports_helper.sh"
 bash "$PROJECT_DIR/selovideomanager/deploy/install_https_helper.sh"
 bash "$PROJECT_DIR/selovideomanager/deploy/install_youtube_session.sh" "$PROJECT_DIR" "$SERVICE_USER"
 
