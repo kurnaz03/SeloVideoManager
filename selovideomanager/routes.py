@@ -170,6 +170,24 @@ def settings():
     db = get_db()
     if request.method == "POST":
         action = request.form.get("settings_action", "save_tmdb_api_key")
+        if action == "save_public_ports":
+            from .public_ports import validate_port
+            try:
+                panel_port = validate_port(request.form.get("panel_port", ""))
+                m3u_port = validate_port(request.form.get("m3u_port", ""))
+            except ValueError as error:
+                flash(str(error), "error")
+            else:
+                for key, value in (("public_panel_port", panel_port), ("public_m3u_port", m3u_port)):
+                    db.execute(
+                        """INSERT INTO app_setting (key, value, updated_at)
+                           VALUES (?, ?, CURRENT_TIMESTAMP)
+                           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP""",
+                        (key, value),
+                    )
+                db.commit()
+                flash("Ana sunucunun adres portları kaydedildi.", "success")
+            return redirect(url_for("main.settings", _anchor="ports"))
         if action in {"ddownload_connect", "ddownload_test", "ddownload_disconnect"}:
             from . import ddownload
             try:
@@ -241,8 +259,12 @@ def settings():
             language_error = str(error)
 
     from .tv_epg_library import feeds as epg_feeds
+    from .public_ports import get_ports, with_port
+    ports = get_ports(db)
     return render_template(
         "settings.html",
+        public_ports=ports,
+        public_panel_url=with_port(request.url_root.rstrip("/"), ports["panel"]),
         epg_feeds=epg_feeds(db),
         dd_connected=dd_connected,
         tmdb_configured=bool(api_key),

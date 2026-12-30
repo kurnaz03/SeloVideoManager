@@ -255,6 +255,9 @@ def index():
                 "customers.playlist", token=user["m3u_token"], _external=True
             )
         )
+    from .public_ports import get_ports, with_port
+    m3u_port = get_ports(db)["m3u"]
+    links = {user_id: with_port(link, m3u_port) for user_id, link in links.items()}
     user_bouquets = {
         user["id"]: {
             row["bouquet_id"] for row in db.execute(
@@ -549,6 +552,8 @@ def _playlist_response(user, auth_mode, token=None, password=None):
             f"""SELECT ch.id,ch.name,c.name AS category_name FROM tv_channel ch
                 JOIN tv_category c ON c.id=ch.category_id
                 WHERE ch.enabled=1 AND ch.category_id IN ({marks}) ORDER BY c.name,ch.name""", ids))
+    from .public_ports import get_ports, with_port
+    m3u_port = get_ports(db)["m3u"]
     lines = ["#EXTM3U"]
     for kind, item in entries:
         if kind == "movie":
@@ -614,7 +619,7 @@ def _playlist_response(user, auth_mode, token=None, password=None):
                 )
         group = _clean_tag(item["category_name"])
         lines.append(f'#EXTINF:-1 group-title="{group}",{_clean_tag(title)}')
-        lines.append(media_url)
+        lines.append(with_port(media_url, m3u_port))
     response = send_file(
         io.BytesIO(("\n".join(lines) + "\n").encode("utf-8")),
         mimetype="audio/x-mpegurl",
