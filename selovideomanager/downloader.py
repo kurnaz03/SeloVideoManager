@@ -1205,32 +1205,84 @@ def create_job():
     series_id = season_id = episode_number = tmdb_id = movie_release_year = None
     episode_name = movie_title = movie_overview = movie_poster_path = ""
     if target_type == "movie":
+        manual_title = data.get("movie_title", "")
+        manual_title = manual_title.strip() if isinstance(manual_title, str) else ""
+        if len(manual_title) > 250:
+            return jsonify(error="Film adı en fazla 250 karakter olabilir."), 400
         if playlist_item and not data.get("tmdb_id"):
-            movie_title = playlist_item["name"]
-        else:
+            movie_title = manual_title or playlist_item["name"][:250]
+        elif data.get("tmdb_id"):
             try:
-                tmdb_id = int(data.get("tmdb_id"))
+                tmdb_id = int(data["tmdb_id"])
+                if tmdb_id <= 0:
+                    raise ValueError
             except (TypeError, ValueError):
-                return jsonify(error="Film için önce TMDB önerilerinden bir film seçin."), 400
+                return jsonify(error="TMDB film numarası geçersiz."), 400
             try:
                 details = tmdb_request(f"movie/{tmdb_id}", {"language": "tr-TR"})
             except TMDBError as error:
-                return jsonify(error=str(error)), 400
-            movie_title = (details.get("title") or details.get("original_title") or "").strip()
-            if not movie_title:
-                return jsonify(error="TMDB film adı döndürmedi."), 400
+                if not manual_title:
+                    return jsonify(error=str(error)), 400
+                details = {}
+            movie_title = (details.get("title") or details.get("original_title") or manual_title).strip()
+            if not details.get("id") or not (details.get("title") or details.get("original_title")):
+                tmdb_id = None
             release_date = details.get("release_date") or ""
             if len(release_date) >= 4 and release_date[:4].isdigit():
                 movie_release_year = int(release_date[:4])
             movie_overview = (details.get("overview") or "")[:4000]
             movie_poster_path = (details.get("poster_path") or "")[:255]
+        else:
+            movie_title = manual_title
+        if not movie_title:
+            return jsonify(error="Film adını yazın."), 400
     if target_type == "series":
+        manual_series = data.get("manual_series")
+        if isinstance(manual_series, dict):
+            name = manual_series.get("name", "")
+            name = name.strip() if isinstance(name, str) else ""
+            try:
+                season_number = int(manual_series.get("season_number"))
+            except (TypeError, ValueError):
+                return jsonify(error="Geçerli bir sezon numarası girin."), 400
+            if not name or len(name) > 250 or not 0 <= season_number <= 999:
+                return jsonify(error="Dizi adı ve 0–999 arasında sezon numarası girin."), 400
+            # The legacy schema requires a unique non-null TMDB ID.
+            # Negative IDs identify local records and are never sent to TMDB.
+            db.execute("BEGIN IMMEDIATE")
+            show = db.execute(
+                "SELECT id FROM tv_series WHERE category_id = ? AND name = ? COLLATE NOCASE",
+                (category_id, name),
+            ).fetchone()
+            if show:
+                series_id = show["id"]
+            else:
+                local_id = db.execute(
+                    "SELECT MIN(COALESCE(MIN(tmdb_id), 0), 0) - 1 FROM tv_series"
+                ).fetchone()[0]
+                series_id = db.execute(
+                    "INSERT INTO tv_series (category_id, tmdb_id, name) VALUES (?, ?, ?)",
+                    (category_id, local_id, name),
+                ).lastrowid
+            db.execute(
+                """INSERT OR IGNORE INTO series_season (series_id, season_number, name)
+                   VALUES (?, ?, ?)""",
+                (series_id, season_number, f"Sezon {season_number}"),
+            )
+            season_id = db.execute(
+                "SELECT id FROM series_season WHERE series_id = ? AND season_number = ?",
+                (series_id, season_number),
+            ).fetchone()["id"]
+        else:
+            try:
+                series_id = int(data.get("series_id"))
+                season_id = int(data.get("season_id"))
+            except (TypeError, ValueError):
+                return jsonify(error="Dizi ve sezon seçin veya elle ekleyin."), 400
         try:
-            series_id = int(data.get("series_id"))
-            season_id = int(data.get("season_id"))
             episode_number = int(data.get("episode_number"))
         except (TypeError, ValueError):
-            return jsonify(error="Dizi, sezon ve bölüm numarasını seçin."), 400
+            return jsonify(error="Bölüm numarasını girin."), 400
         episode_name = data.get("episode_name", "")
         episode_name = episode_name.strip() if isinstance(episode_name, str) else ""
         if episode_number < 1 or episode_number > 10000:
