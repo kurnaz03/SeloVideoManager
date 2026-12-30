@@ -186,7 +186,15 @@ def settings():
                         (key, value),
                     )
                 db.commit()
-                flash("Ana sunucunun adres portları kaydedildi.", "success")
+                if request.form.get("apply_ports") == "1":
+                    from .public_ports import queue_apply
+                    try:
+                        queue_apply(panel_port, m3u_port)
+                        flash("Nginx port uygulama isteği gönderildi. Sonucu aşağıdan kontrol edin.", "success")
+                    except (ValueError, OSError) as error:
+                        flash(str(error), "error")
+                else:
+                    flash("Ana sunucunun adres portları kaydedildi.", "success")
             return redirect(url_for("main.settings", _anchor="ports"))
         if action in {"ddownload_connect", "ddownload_test", "ddownload_disconnect"}:
             from . import ddownload
@@ -259,11 +267,12 @@ def settings():
             language_error = str(error)
 
     from .tv_epg_library import feeds as epg_feeds
-    from .public_ports import get_ports, with_port
+    from .public_ports import get_ports, with_port, apply_status
     ports = get_ports(db)
     return render_template(
         "settings.html",
         public_ports=ports,
+        ports_apply_status=apply_status(),
         public_panel_url=with_port(request.url_root.rstrip("/"), ports["panel"]),
         epg_feeds=epg_feeds(db),
         dd_connected=dd_connected,

@@ -35,4 +35,46 @@ def with_port(url, port):
         return url
     if ":" in host:
         host = "[" + host + "]"
-    return urlunsplit(parts._replace(netloc=f"{host}:{port}"))
+    return urlunsplit(parts._replace(scheme="http", netloc=f"{host}:{port}"))
+
+
+def queue_apply(panel, m3u):
+    import json
+    import os
+    import tempfile
+    from pathlib import Path
+    from flask import current_app
+
+    for value in (panel, m3u):
+        if value and not 1024 <= int(value) <= 65535:
+            raise ValueError("Yeni dinleme portları 1024–65535 arasında olmalıdır.")
+    if not panel and not m3u:
+        raise ValueError("En az bir port girin.")
+    if not Path("/etc/systemd/system/selovideomanager-ports.path").is_file():
+        raise ValueError("Port yardımcısı kurulu değil. Kurulum komutunu root olarak çalıştırın.")
+    directory = Path(current_app.config["DATABASE_PATH"]).resolve().parent
+    request_file = directory / "ports-request.json"
+    if request_file.exists():
+        raise ValueError("Önceki port isteği henüz işlenmedi.")
+    fd, name = tempfile.mkstemp(dir=directory, prefix=".ports-request-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump({"panel": panel, "m3u": m3u}, handle)
+        os.replace(name, request_file)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+
+
+def apply_status():
+    import json
+    from pathlib import Path
+    from flask import current_app
+
+    directory = Path(current_app.config["DATABASE_PATH"]).resolve().parent
+    if (directory / "ports-request.json").exists():
+        return {"message": "Port isteği bekliyor."}
+    try:
+        return json.loads((directory / "ports-status.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}

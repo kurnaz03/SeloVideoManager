@@ -103,9 +103,11 @@
         <label>M3U yayın portu
           <input type="number" name="m3u_port" min="1" max="65535" value="{{ public_ports.m3u }}" placeholder="Otomatik">
         </label>
-        <p class="muted">Boş bırakılırsa mevcut adres kullanılır. Bu ayar bağlantıları düzenler. Nginx dinleme portunu ve güvenlik duvarını ayrıca yapılandırın.</p>
+        <p class="muted">Yeni portlar 1024–65535 arasında olmalıdır. Uygulama ek Nginx dinleme portları açar. Eski panel adresi erişim için korunur. Güvenlik duvarında yeni portlara izin verin.</p>
         <p class="muted">Panel adresi önizlemesi · {{ public_panel_url }}</p>
         <button type="submit">Portları kaydet</button>
+        <button type="submit" name="apply_ports" value="1">Kaydet ve portları uygula</button>
+        {% if ports_apply_status.message %}<p role="status" class="muted">{{ ports_apply_status.message }}</p>{% endif %}
       </form>
     </section>
     <section class="settings-tab-panel" id="settings-panel-epg" role="tabpanel" aria-labelledby="settings-tab-epg" data-settings-panel="epg" hidden>
