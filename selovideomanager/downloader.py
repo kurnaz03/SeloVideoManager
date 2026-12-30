@@ -1473,7 +1473,7 @@ def job_action(job_id):
     action = data.get("action")
     db = get_db()
     job = db.execute(
-        "SELECT id, status, process_pid, worker_active, source_type, torrent_seeding FROM download_job WHERE id = ?",
+        "SELECT id, status, process_pid, worker_active, source_type, torrent_seeding, requested_server_id FROM download_job WHERE id = ?",
         (job_id,),
     ).fetchone()
     if not job:
