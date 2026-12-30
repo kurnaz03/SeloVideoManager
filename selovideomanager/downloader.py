@@ -113,6 +113,7 @@ def init_db(app):
             ("downloaded_bytes", "INTEGER NOT NULL DEFAULT 0"),
             ("error_report", "TEXT NOT NULL DEFAULT ''"),
             ("worker_server_id", "INTEGER"),
+            ("requested_server_id", "INTEGER"),
             ("torrent_seed_minutes", "INTEGER NOT NULL DEFAULT 0"),
             ("torrent_seeding", "INTEGER NOT NULL DEFAULT 0"),
             ("torrent_stop_requested", "INTEGER NOT NULL DEFAULT 0"),
@@ -848,6 +849,43 @@ def _run_job(app, row):
                 pass
 
 
+def _remote_download_allowed(source_type):
+    if source_type not in {"youtube", "direct"}:
+        return False
+    if source_type == "youtube":
+        try:
+            from . import youtube_pot
+            if youtube_pot.installed(youtube_pot.directory(current_app)):
+                return False
+            from .youtube_session import get_saved_cookie_text
+            if get_saved_cookie_text():
+                return False
+        except Exception:
+            return False
+    return True
+
+
+def _available_download_servers(db):
+    cutoff = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() - 45))
+    return db.execute(
+        """SELECT id, name FROM balance_server WHERE agent_enabled = 1
+           AND agent_token_hash != '' AND last_status = 'online' AND last_seen_at >= ?
+           ORDER BY name COLLATE NOCASE""", (cutoff,)
+    ).fetchall()
+
+
+def _requested_worker(db, source_type, requested):
+    if requested == -1:
+        return None
+    if requested is None:
+        return _choose_worker_server(db, source_type)
+    if not _remote_download_allowed(source_type):
+        raise ValueError("Bu kaynak yalnız ana sunucuda indirilebilir.")
+    if requested not in {row["id"] for row in _available_download_servers(db)}:
+        raise ValueError("Seçilen denge sunucusu çevrimdışı veya ajanı hazır değil.")
+    return requested
+
+
 def _choose_worker_server(db, source_type):
     # Saved YouTube cookies remain on the main server; remote agents never receive them.
     if source_type in {"hls", "ddownload", "archive", "torrent"}:
@@ -940,6 +978,17 @@ def ensure_worker(app):
                         with app.app_context():
                             db = get_db()
                             cutoff = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() - 45))
+                            db.execute(
+                                """UPDATE download_job SET status = 'failed', worker_active = 0,
+                                   process_pid = NULL, error = 'Seçilen denge sunucusu çevrimdışı.',
+                                   updated_at = CURRENT_TIMESTAMP
+                                   WHERE requested_server_id > 0 AND status IN ('queued', 'downloading')
+                                     AND worker_server_id NOT IN (
+                                       SELECT id FROM balance_server WHERE agent_enabled = 1
+                                       AND last_status = 'online' AND last_seen_at >= ?
+                                     )""", (cutoff,)
+                            )
+                            db.commit()
                             stale_rows = db.execute(
                                 """SELECT * FROM download_job
                                    WHERE worker_server_id IS NOT NULL
@@ -1012,6 +1061,7 @@ def page():
         "downloader.html",
         movie_categories=movie_categories,
         series_categories=series_categories,
+        download_servers=_available_download_servers(db),
     )
 
 
@@ -1314,16 +1364,23 @@ def create_job():
     ).fetchone()[0]
     if count >= 50:
         return jsonify(error="İndirme kuyruğu dolu. Önce mevcut indirmelerin tamamlanmasını bekleyin."), 429
-    worker_server_id = _choose_worker_server(db, source_type)
+    selection = data.get("requested_server_id")
+    try:
+        requested = None if selection in (None, "", "auto") else -1 if selection == "main" else int(selection)
+        if requested is not None and requested != -1 and requested <= 0:
+            raise ValueError("Geçersiz sunucu seçimi.")
+        worker_server_id = _requested_worker(db, source_type, requested)
+    except (TypeError, ValueError) as error:
+        return jsonify(error=str(error) or "Geçersiz sunucu seçimi."), 400
     cursor = db.execute(
         """INSERT INTO download_job
            (url, quality, source_type, target_type, category_id, series_id, season_id,
             episode_number, episode_name, tmdb_id, movie_title, movie_overview,
-            movie_poster_path, movie_release_year, status, worker_server_id, audio_url)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            movie_poster_path, movie_release_year, status, worker_server_id, audio_url, requested_server_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (url, quality, source_type, target_type, category_id, series_id, season_id,
          episode_number, episode_name, tmdb_id, movie_title, movie_overview,
-         movie_poster_path, movie_release_year, "pending_confirmation", worker_server_id, audio_url),
+         movie_poster_path, movie_release_year, "pending_confirmation", worker_server_id, audio_url, requested),
     )
     if source_type == "torrent":
         db.execute("UPDATE download_job SET torrent_seed_minutes=?, torrent_metadata=? WHERE id=?",
@@ -1440,7 +1497,10 @@ def job_action(job_id):
             )
             resume_pid = job["process_pid"]
         elif status in {"pending_confirmation", "queued", "failed", "cancelled"}:
-            worker_server_id = _choose_worker_server(db, job["source_type"])
+            try:
+                worker_server_id = _requested_worker(db, job["source_type"], job["requested_server_id"])
+            except ValueError as error:
+                return jsonify(error=str(error)), 409
             db.execute(
                 """UPDATE download_job SET status = 'queued', progress = 0, error = '',
                    error_report = '', pause_requested = 0, cancel_requested = 0,
