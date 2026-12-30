@@ -120,7 +120,20 @@ ln -sfn "$NGINX_AVAILABLE" "$NGINX_ENABLED"
 nginx -t
 systemctl daemon-reload
 systemctl enable --now nginx
+# An already running nginx does not load newly enabled sites via enable --now.
+systemctl reload nginx
 systemctl enable --now "$APP_NAME"
+
+log "Yerel panel ve Nginx erişimi kontrol ediliyor"
+for attempt in {1..15}; do
+  if curl -fsS --max-time 3 -o /dev/null "http://127.0.0.1:${NGINX_PORT}/setup"; then
+    break
+  fi
+  if [[ "$attempt" -eq 15 ]]; then
+    fail "Panel 127.0.0.1:${NGINX_PORT} üzerinden yanıt vermedi. journalctl -u ${APP_NAME} -n 60 ve journalctl -u nginx -n 30 komutlarını kontrol edin."
+  fi
+  sleep 1
+done
 bash "$PROJECT_DIR/selovideomanager/deploy/install_https_helper.sh"
 bash "$PROJECT_DIR/selovideomanager/deploy/install_youtube_session.sh" "$PROJECT_DIR" "$SERVICE_USER"
 
