@@ -13,6 +13,11 @@
   const episodeFields = document.querySelector("[data-episode-fields]");
   const episodeNumber = document.querySelector("[data-episode-number]");
   const episodeName = document.querySelector("[data-episode-name]");
+  const manualSeries = document.querySelector("[data-manual-series]");
+  const manualFields = document.querySelector("[data-manual-series-fields]");
+  const manualName = document.querySelector("[data-manual-series-name]");
+  const manualSeason = document.querySelector("[data-manual-season-number]");
+  const existingSeries = document.querySelector("[data-existing-series]");
   const movieTitleInput = document.querySelector("[data-movie-title]");
   const movieSuggestions = document.querySelector("[data-movie-suggestions]");
   const movieSearchStatus = document.querySelector("[data-movie-search-status]");
@@ -108,14 +113,20 @@
     const movieTarget = target === "movie";
     movieTitleInput.disabled = !movieTarget;
     movieTitleInput.required = movieTarget;
-    seriesSelect.disabled = !seriesTarget || !seriesCategory.value || seriesSelect.options.length < 2;
-    seriesSelect.required = seriesTarget;
-    seasonSelect.disabled = !seriesTarget || !seriesSelect.value || seasonSelect.options.length < 2;
-    seasonSelect.required = seriesTarget;
-    episodeNumber.disabled = !seriesTarget || !seasonSelect.value;
-    episodeNumber.required = seriesTarget;
-    episodeName.disabled = !seriesTarget || !seasonSelect.value;
-    episodeFields.hidden = !seriesTarget || !seasonSelect.value;
+    const manual = seriesTarget && manualSeries.checked;
+    manualFields.hidden = !manual;
+    existingSeries.hidden = manual;
+    manualName.disabled = manualSeason.disabled = !manual;
+    manualName.required = manualSeason.required = manual;
+    seriesSelect.disabled = !seriesTarget || manual || !seriesCategory.value || seriesSelect.options.length < 2;
+    seriesSelect.required = seriesTarget && !manual;
+    seasonSelect.disabled = !seriesTarget || manual || !seriesSelect.value || seasonSelect.options.length < 2;
+    seasonSelect.required = seriesTarget && !manual;
+    const episodeReady = seriesTarget && (manual || !!seasonSelect.value);
+    episodeNumber.disabled = !episodeReady;
+    episodeNumber.required = episodeReady;
+    episodeName.disabled = !episodeReady;
+    episodeFields.hidden = !episodeReady;
   }
 
   function clearMovieSuggestions() {
@@ -432,6 +443,7 @@
   document.addEventListener("click", event => {
     if (!event.target.closest(".tmdb-movie-search")) clearMovieSuggestions();
   });
+  manualSeries.addEventListener("change", updateFormOptions);
   seriesCategory.addEventListener("change", loadSeries);
   seriesSelect.addEventListener("change", loadSeasons);
   seasonSelect.addEventListener("change", () => {
@@ -464,17 +476,16 @@
     }
     if (form.dataset.playlistItemId) payload.playlist_item_id = form.dataset.playlistItemId;
     if (targetSelect.value === "movie") {
-      if (!selectedMovie && !form.dataset.playlistItemId) {
-        message.className = "notice error";
-        message.textContent = "Devam etmek için film adını yazıp TMDB önerilerinden bir kayıt seçin.";
-        movieTitleInput.focus();
-        return;
-      }
+      payload.movie_title = movieTitleInput.value.trim();
       if (selectedMovie) payload.tmdb_id = selectedMovie.tmdb_id;
     }
     if (targetSelect.value === "series") {
-      payload.series_id = seriesSelect.value;
-      payload.season_id = seasonSelect.value;
+      if (manualSeries.checked) {
+        payload.manual_series = {name: manualName.value.trim(), season_number: manualSeason.value};
+      } else {
+        payload.series_id = seriesSelect.value;
+        payload.season_id = seasonSelect.value;
+      }
       payload.episode_number = episodeNumber.value;
       payload.episode_name = episodeName.value.trim();
     }

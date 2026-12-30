@@ -175,9 +175,10 @@
         </select>
         {% if not movie_categories %}<p class="muted">Önce Film Kategorileri sayfasında kategori oluşturun.</p>{% endif %}
         <div class="tmdb-movie-search">
-          <label for="download-movie-title">Film adı (TMDB)</label>
+          <label for="download-movie-title">Film adı</label>
           <input id="download-movie-title" data-movie-title type="search" autocomplete="off"
-                 placeholder="Film adını yazın ve TMDB sonucunu seçin" required>
+                 maxlength="250" placeholder="Film adını yazın" required>
+          <p class="muted">TMDB seçimi isteğe bağlıdır. Adı yazarak devam edebilirsiniz.</p>
           <div class="tmdb-suggestions" data-movie-suggestions role="listbox" aria-label="TMDB film önerileri" hidden></div>
           <p class="muted tmdb-lookup-status" data-movie-search-status role="status" aria-live="polite" hidden></p>
           <div class="tmdb-preview" data-movie-preview hidden>
@@ -198,6 +199,15 @@
         </select>
         {% if not series_categories %}<p class="muted">Önce Dizi Kategorileri sayfasında kategori oluşturun.</p>{% endif %}
 
+        <label><input type="checkbox" data-manual-series> Dizi ve sezonu elle gir</label>
+        <div data-manual-series-fields hidden>
+          <label for="manual-series-name">Dizi adı</label>
+          <input id="manual-series-name" data-manual-series-name maxlength="250" disabled placeholder="Dizi adı">
+          <label for="manual-season-number">Sezon numarası</label>
+          <input id="manual-season-number" data-manual-season-number type="number" min="0" max="999" value="1" disabled>
+          <p class="muted">Aynı kategoride aynı ad ve sezon varsa mevcut kayıt kullanılır.</p>
+        </div>
+        <div data-existing-series>
         <label for="download-series">Dizi</label>
         <select id="download-series" data-series-select disabled required>
           <option value="">Önce dizi kategorisi seçin</option>
@@ -208,6 +218,7 @@
           <option value="">Önce dizi seçin</option>
         </select>
 
+        </div>
         <div class="download-episode-fields" data-episode-fields hidden>
           <label for="download-episode-number">Bölüm numarası</label>
           <input id="download-episode-number" data-episode-number type="number" min="1" max="10000" value="1" required>
@@ -278,7 +289,7 @@
   <p data-report-error class="error"></p>
   <pre data-report-content></pre>
 </dialog>
-<script src="{{ url_for('static', filename='js/downloader.js', v='1.9.103') }}" defer></script>
+<script src="{{ url_for('static', filename='js/downloader.js', v='1.10.80') }}" defer></script>
 <script src="{{ url_for('static', filename='js/m3u_catalog.js', v='1.9.99') }}" defer></script>
 {% endblock %}
 
