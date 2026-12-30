@@ -3,6 +3,7 @@
   const body = document.querySelector("[data-download-jobs]");
   const message = document.querySelector("[data-download-message]");
   const sourceSelect = document.querySelector("[data-download-source]");
+  const serverSelect = document.querySelector("[data-download-server]");
   const targetSelect = document.querySelector("[data-download-target]");
   const qualityField = document.querySelector("[data-quality-field]");
   const qualitySelect = document.querySelector("#download-quality");
@@ -99,6 +100,11 @@
     document.querySelector("[data-hls-audio]").hidden = source !== "hls";
     document.querySelector("[data-archive-options]").hidden = !["direct", "ddownload"].includes(source);
     form.elements.archive_password.disabled = !["direct", "ddownload"].includes(source);
+    const remoteSupported = ["youtube", "direct"].includes(source);
+    for (const option of serverSelect.options) {
+      if (!["auto", "main"].includes(option.value)) option.disabled = !remoteSupported;
+    }
+    if (!remoteSupported && !["auto", "main"].includes(serverSelect.value)) serverSelect.value = "main";
     const target = targetSelect.value;
     const seriesTarget = target === "series";
     qualityField.hidden = source !== "youtube";
@@ -469,7 +475,8 @@
       dlc_selection: dlcSelection,
       target_type: targetSelect.value,
       category_id: categorySelect.value,
-      quality: qualitySelect.value
+      quality: qualitySelect.value,
+      requested_server_id: serverSelect.value
     };
     if (sourceSelect.value === "torrent") {
       payload.torrent_seed_minutes = document.querySelector("[data-torrent-stop]").checked ? 0 : Number(document.querySelector("#torrent-minutes").value);
