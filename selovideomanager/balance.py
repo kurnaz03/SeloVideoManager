@@ -1158,7 +1158,7 @@ def agent_heartbeat():
     from .downloader import _choose_worker_server
     queued_jobs = db.execute(
         """SELECT id, source_type FROM download_job
-           WHERE status = 'queued' AND worker_server_id IS NULL
+           WHERE status = 'queued' AND worker_server_id IS NULL AND requested_server_id IS NULL
            ORDER BY priority DESC, id LIMIT 50"""
     ).fetchall()
     for queued_job in queued_jobs:
@@ -1408,6 +1408,15 @@ def agent_fail(job_id):
         except OSError:
             pass
     db = get_db()
+    if row["requested_server_id"] is not None:
+        db.execute(
+            """UPDATE download_job SET status = 'failed', worker_active = 0, process_pid = NULL,
+               error = 'Seçilen denge sunucusunda indirme başarısız oldu.', error_report = ?,
+               updated_at = CURRENT_TIMESTAMP WHERE id = ? AND worker_server_id = ? AND status = 'downloading'""",
+            (reason, job_id, server["id"]),
+        )
+        db.commit()
+        return jsonify(ok=True, status="failed")
     db.execute(
         """UPDATE download_job SET status = 'queued', worker_server_id = NULL,
            worker_active = 0, process_pid = NULL, progress = 0, speed = '', eta_seconds = NULL,
