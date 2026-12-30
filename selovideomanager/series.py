@@ -446,7 +446,7 @@ def season_detail(series_id, season_id):
     added_numbers = {item["episode_number"] for item in episodes}
     available_episodes = []
     episode_error = ""
-    if get_tmdb_api_key():
+    if get_tmdb_api_key() and season["tmdb_id"] > 0:
         try:
             payload = tmdb_request(
                 f"tv/{season['tmdb_id']}/season/{season['season_number']}",
@@ -465,6 +465,8 @@ def season_detail(series_id, season_id):
                 })
         except (TMDBError, TypeError, ValueError) as error:
             episode_error = str(error) if isinstance(error, TMDBError) else "TMDB bölüm önerileri okunamadı."
+    elif season["tmdb_id"] <= 0:
+        episode_error = "Yerel dizi kaydı. Bölüm numarası ve adı elle girilebilir."
     else:
         episode_error = "TMDB önerileri için Ayarlar sayfasına API anahtarı ekleyin; numara ve ad elle girilebilir."
 
