@@ -35,7 +35,7 @@ def with_port(url, port):
         return url
     if ":" in host:
         host = "[" + host + "]"
-    return urlunsplit(parts._replace(netloc=f"{host}:{port}"))
+    return urlunsplit(parts._replace(scheme="http", netloc=f"{host}:{port}"))
 
 
 def queue_apply(panel, m3u):
