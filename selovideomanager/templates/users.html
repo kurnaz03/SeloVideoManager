@@ -222,12 +222,35 @@
   }));
   document.querySelectorAll('.copy-m3u').forEach(button => button.addEventListener('click', async () => {
     const oldText = button.textContent;
-    try {
-      await navigator.clipboard.writeText(button.dataset.copyUrl);
-      button.textContent = 'Kopyalandı';
-    } catch (_) {
-      button.textContent = 'Kopyalanamadı';
+    const value = button.dataset.copyUrl;
+    let copied = false;
+    if (window.isSecureContext && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(value);
+        copied = true;
+      } catch (_) {}
     }
+    if (!copied) {
+      const field = document.createElement('textarea');
+      field.value = value;
+      field.setAttribute('readonly', '');
+      field.style.position = 'fixed';
+      field.style.left = '-9999px';
+      document.body.appendChild(field);
+      const previousFocus = document.activeElement;
+      try {
+        field.focus();
+        field.select();
+        copied = document.execCommand('copy');
+      } catch (_) {
+        copied = false;
+      } finally {
+        field.remove();
+        if (previousFocus instanceof HTMLElement) previousFocus.focus();
+      }
+    }
+    button.textContent = copied ? 'Kopyalandı' : 'Kopyalanamadı';
+    if (!copied) window.prompt('M3U bağlantısını kopyalayın', value);
     window.setTimeout(() => { button.textContent = oldText; }, 1800);
   }));
 
