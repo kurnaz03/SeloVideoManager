@@ -1,4 +1,4 @@
-<section id="update-available-notice" class="update-card"
+<section id="update-available-notice" class="update-card" data-state="available"
   data-status-url="{{ url_for('main.update_status') }}"
   data-check-url="{{ url_for('main.update_status', availability=1) }}"
   data-latest="{{ latest_version|default('', true) }}"
@@ -29,6 +29,8 @@
 .update-card-link:hover{text-decoration:underline}.update-card-progress{margin-top:9px;max-width:620px}
 .update-card-track{height:6px;border-radius:8px;background:#cde7e2;overflow:hidden}.update-card-track span{display:block;height:100%;background:#0e948b;border-radius:inherit;transition:width .4s}
 .update-card-progress small{display:block;margin-top:4px;color:#376863}
+ .update-card[data-state="available"]{border-left-color:#d65252}
+.update-card[data-state="available"] .update-card-icon{background:#ffe5e5;color:#b63838}
 .update-card[data-state="failed"]{border-color:#e4b7b7;border-left-color:#c44242;background:#fff2f2;color:#8f2929}
 @media(max-width:640px){.update-card{align-items:flex-start;flex-wrap:wrap}.update-card-link{margin-left:56px}}
 </style>
