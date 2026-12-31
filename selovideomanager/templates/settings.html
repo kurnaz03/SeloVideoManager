@@ -9,7 +9,6 @@
     <button class="settings-tab" id="settings-tab-tmdb" type="button" role="tab" aria-selected="true" aria-controls="settings-panel-tmdb" data-settings-tab="tmdb">TMDB API</button>
     <button class="settings-tab" id="settings-tab-youtube" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-youtube" data-settings-tab="youtube" tabindex="-1">YouTube Çerezleri</button>
     <button class="settings-tab" id="settings-tab-ddownload" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-ddownload" data-settings-tab="ddownload" tabindex="-1">Ddownload Premium</button>
-    <button class="settings-tab" id="settings-tab-ports" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-ports" data-settings-tab="ports" tabindex="-1">Ana Sunucu</button>
     <button class="settings-tab" id="settings-tab-epg" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-epg" data-settings-tab="epg" tabindex="-1">EPG Rehberi</button>
   </div>
   <div class="settings-tab-panels" data-settings-panels>
@@ -91,24 +90,6 @@
         </form>
       {% endif %}
       <p class="muted">Ddownload API anahtarını <a href="https://ddownload.com/api" target="_blank" rel="noopener noreferrer">hesap sayfandan</a> alabilirsin.</p>
-    </section>
-    <section class="settings-tab-panel" id="settings-panel-ports" role="tabpanel" aria-labelledby="settings-tab-ports" data-settings-panel="ports" hidden>
-      <div class="section-heading"><div><h2>Ana sunucu portları</h2><p class="muted">Panel ve M3U bağlantılarında kullanılacak dış erişim portlarını belirleyin.</p></div></div>
-      <form method="post" action="{{ url_for('main.settings') }}" class="settings-form">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <input type="hidden" name="settings_action" value="save_public_ports">
-        <label>Panel erişim portu
-          <input type="number" name="panel_port" min="1" max="65535" value="{{ public_ports.panel }}" placeholder="Otomatik">
-        </label>
-        <label>M3U yayın portu
-          <input type="number" name="m3u_port" min="1" max="65535" value="{{ public_ports.m3u }}" placeholder="Otomatik">
-        </label>
-        <p class="muted">Yeni portlar 1024–65535 arasında olmalıdır. Uygulama ek Nginx dinleme portları açar. Eski panel adresi erişim için korunur. Güvenlik duvarında yeni portlara izin verin.</p>
-        <p class="muted">Panel adresi önizlemesi · {{ public_panel_url }}</p>
-        <button type="submit">Portları kaydet</button>
-        <button type="submit" name="apply_ports" value="1">Kaydet ve portları uygula</button>
-        {% if ports_apply_status.message %}<p role="status" class="muted">{{ ports_apply_status.message }}</p>{% endif %}
-      </form>
     </section>
     <section class="settings-tab-panel" id="settings-panel-epg" role="tabpanel" aria-labelledby="settings-tab-epg" data-settings-panel="epg" hidden>
       <div class="section-heading"><div><h2>EPG kaynak deposu</h2><p class="muted">XMLTV adreslerini ekleyin. TV kanallarına buradaki rehberlerden eşleşme yapabilirsiniz.</p></div></div>
