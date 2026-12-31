@@ -65,6 +65,21 @@
   .server-edit-dialog::backdrop{background:rgba(15,23,42,.48)}
   .server-edit-dialog .balance-form{grid-template-columns:1fr;margin:0;border:0;padding:0;background:transparent}
   .server-dialog-actions{display:flex;gap:8px}.server-table tr[hidden]{display:none}
+  #server-table th button[data-sort],
+  #server-table [data-open-dialog="main-server-settings"] {
+    display:inline; min-height:0; padding:0; border:0; border-radius:0;
+    background:transparent !important; color:inherit; box-shadow:none;
+    font:inherit; font-weight:700; text-align:left; cursor:pointer;
+  }
+  #server-table th button[data-sort]:hover,
+  #server-table [data-open-dialog="main-server-settings"]:hover {
+    background:transparent !important; transform:none; filter:none;
+    text-decoration:underline;
+  }
+  #server-table th button[data-sort]:focus-visible,
+  #server-table [data-open-dialog="main-server-settings"]:focus-visible {
+    outline:2px solid #16877d; outline-offset:3px;
+  }
 
 </style>
 {% endblock %}
