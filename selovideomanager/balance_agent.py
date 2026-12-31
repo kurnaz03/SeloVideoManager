@@ -27,7 +27,7 @@ from urllib.error import HTTPError, URLError
 import urllib.request
 from urllib.request import Request, urlopen
 
-AGENT_SOFTWARE_VERSION = 23
+AGENT_SOFTWARE_VERSION = 24
 
 CONFIG_PATH = Path(os.environ.get("SELO_AGENT_CONFIG", "/etc/selovideomanager-agent.env"))
 DATA_DIR = Path(os.environ.get("SELO_AGENT_DATA", "/var/lib/selovideomanager-agent"))
@@ -342,6 +342,19 @@ def _gpu_metrics():
     return name, "GPU kodlama testi bekleniyor", "testing", ""
 
 
+_gpu_metrics_cached = None
+_gpu_metrics_cached_at = 0
+
+
+def _cached_gpu_metrics():
+    global _gpu_metrics_cached, _gpu_metrics_cached_at
+    now = time.monotonic()
+    if _gpu_metrics_cached is None or now - _gpu_metrics_cached_at >= 60:
+        _gpu_metrics_cached = _gpu_metrics()
+        _gpu_metrics_cached_at = now
+    return _gpu_metrics_cached
+
+
 def collect_metrics():
     try:
         load_1m = os.getloadavg()[0]
@@ -355,7 +368,7 @@ def collect_metrics():
         disk_free = round(disk.free / 1024**3, 1)
     except OSError:
         disk_total = disk_free = None
-    gpu_name, gpu_driver, gpu_status, gpu_test_detail = _gpu_metrics()
+    gpu_name, gpu_driver, gpu_status, gpu_test_detail = _cached_gpu_metrics()
     network_rx_mbps, network_tx_mbps = _network_io_metrics()
     with ACTIVE["lock"]:
         active_jobs = 1 if ACTIVE["job_id"] else 0
@@ -387,7 +400,7 @@ def heartbeat_loop():
             api_request("/api/balance/agent/heartbeat", payload=collect_metrics(), timeout=12)
         except Exception as error:
             print(f"Heartbeat failed: {error}", file=sys.stderr, flush=True)
-        time.sleep(15)
+        time.sleep(5)
 
 
 def _eta_seconds(value):

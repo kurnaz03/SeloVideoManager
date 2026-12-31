@@ -301,7 +301,7 @@
   const prev = document.getElementById("server-prev");
   const next = document.getElementById("server-next");
   const count = document.getElementById("server-count");
-  const statusUrl = {{ url_for('balance.server_status')|tojson }};
+  const statusUrl = {{ url_for('balance.server_status', network=1)|tojson }};
   let page = 1, sortKey = "id", ascending = true;
   const normalize = value => String(value || "").toLocaleLowerCase("tr-TR");
   function render() {
@@ -362,6 +362,16 @@
       const response = await fetch(statusUrl, {credentials:"same-origin", cache:"no-store"});
       if (!response.ok) return;
       const payload = await response.json();
+      const mainRow = table.querySelector('[data-server-row][data-id="0"]');
+      if (mainRow && payload.main_network) {
+        for (const [key, value] of [["rx", payload.main_network.network_rx_mbps],
+                                    ["tx", payload.main_network.network_tx_mbps]]) {
+          const label = mainRow.querySelector('[data-metric="' + key + '"]');
+          const cell = mainRow.querySelector('[data-col="' + key + '"]');
+          if (label) label.textContent = value == null ? "—" : Number(value).toFixed(2) + " Mbps";
+          if (cell) cell.dataset.value = value == null ? "" : String(value);
+        }
+      }
       for (const server of payload.servers || []) {
         const row = table.querySelector('[data-balance-server-id="' + Number(server.id) + '"]');
         if (!row) continue;
