@@ -129,8 +129,31 @@
       <tbody>
         <tr data-server-row data-id="0" data-name="{{ metrics.hostname }}" data-search="Ana sunucu {{ metrics.hostname }} {{ https_domain }}">
           <td data-col="id" data-value="0">—</td>
-          <td><a class="server-small-action" href="#https-settings">HTTPS ayarları</a></td>
-          <td data-col="name" data-value="{{ metrics.hostname }}"><strong>{{ metrics.hostname }}</strong><small>Ana sunucu</small></td>
+          <td>
+            <button type="button" class="server-small-action" data-open-dialog="main-server-settings">Ayarlar</button>
+            <dialog id="main-server-settings" class="server-edit-dialog">
+              <h2>Ana sunucu ayarları</h2>
+              <form method="post" action="{{ url_for('main.servers') }}" class="balance-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="settings_action" value="save_public_ports">
+                <label class="field">Panel erişim portu
+                  <input type="number" name="panel_port" min="1024" max="65535" value="{{ public_ports.panel }}" placeholder="Otomatik">
+                </label>
+                <label class="field">M3U yayın portu
+                  <input type="number" name="m3u_port" min="1024" max="65535" value="{{ public_ports.m3u }}" placeholder="Otomatik">
+                </label>
+                <p class="muted">Yeni HTTP portları açılır. Eski panel adresi korunur. Güvenlik duvarında yeni portlara izin verin.</p>
+                <p class="muted">Panel adresi · {{ public_panel_url }}</p>
+                {% if ports_apply_status.message %}<p role="status" class="muted">{{ ports_apply_status.message }}</p>{% endif %}
+                <div class="server-dialog-actions">
+                  <button type="submit" class="balance-submit">Kaydet</button>
+                  <button type="submit" class="balance-submit" name="apply_ports" value="1">Kaydet ve uygula</button>
+                  <button type="button" class="balance-action" data-close-dialog>Vazgeç</button>
+                </div>
+              </form>
+            </dialog>
+          </td>
+          <td data-col="name" data-value="{{ metrics.hostname }}"><button type="button" class="server-small-action" data-open-dialog="main-server-settings">{{ metrics.hostname }}</button><small>Ana sunucu</small></td>
           <td><span class="balance-state online">Çevrimiçi</span></td>
           <td class="server-info"><strong>{{ metrics.cpu_cores }} çekirdek</strong>
             <small>{% if metrics.load_1m is not none %}Yük {{ '%.2f'|format(metrics.load_1m) }}{% else %}Yük bilgisi yok{% endif %}</small>
@@ -300,6 +323,14 @@
   table.querySelectorAll("[data-close-dialog]").forEach(button => button.addEventListener("click", () => {
     button.closest("dialog").close();
   }));
+  if (window.location.hash === "#main-server-settings") {
+    document.getElementById("main-server-settings").showModal();
+  }
+  document.getElementById("main-server-settings").addEventListener("close", () => {
+    if (window.location.hash === "#main-server-settings") {
+      history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+  });
   const labels = {queued:"Kuyrukta", connecting:"Bağlanıyor", installing:"Kuruluyor",
     waiting_agent:"Ajan bekleniyor", updating:"Ajan güncelleniyor", repairing_gpu:"GPU onarılıyor",
     diagnosing_gpu:"GPU tanısı", restarting:"Yeniden başlatılıyor", shutting_down:"Kapatılıyor", failed:"Kurulum başarısız"};
