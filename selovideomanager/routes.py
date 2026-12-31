@@ -591,6 +591,7 @@ def _reconcile_update_status(status, current_version):
 
     if reached_target:
         status["stage"] = "complete"
+        status["progress"] = 100
         status["message"] = f"Güncelleme v{target_version} sürümüne tamamlandı."
     elif elapsed >= 180:
         status["stage"] = "failed"
