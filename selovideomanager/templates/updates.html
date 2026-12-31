@@ -12,7 +12,7 @@
 <section class="card" id="update-panel"
          data-current-version="{{ current_version }}"
          data-status-url="{{ url_for('main.update_status') }}"
-         data-poll="{{ '1' if busy or update_available else '0' }}">
+         data-poll="{{ '1' if busy else '0' }}">
   <h2>SeloVideoManager güncellemesi</h2>
   <div class="grid">
     <div class="tile"><strong>Yüklü sürüm</strong>v{{ current_version }}</div>
@@ -23,7 +23,12 @@
   <div id="update-live-status" class="notice {{ 'error' if status.stage == 'failed' else 'success' if status.stage == 'complete' else 'info' }}" role="status" aria-live="polite">
     {% if status.message %}{{ status.message }}{% elif update_available %}Yeni kararlı sürüm hazır.{% else %}Güncelleme durumu hazır.{% endif %}
   </div>
-  <div class="progress-track" aria-label="Güncelleme ilerlemesi"><span id="update-progress-bar" style="width: {{ '90%' if status.stage == 'restarting' else '60%' if status.stage == 'installing' else '20%' if status.stage == 'downloading' else '100%' if status.stage == 'complete' else '0%' }}"></span></div>
+  <div class="update-stage-list" aria-label="Güncelleme aşamaları">
+    <span data-stage="downloading">1 · İndirme</span><span data-stage="installing">2 · Kurulum</span>
+    <span data-stage="restarting">3 · Yeniden başlatma</span><span data-stage="complete">4 · Tamamlandı</span>
+  </div>
+  <div class="progress-track" role="progressbar" aria-label="Güncelleme aşama ilerlemesi" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="update-progress-bar" style="width: {{ status.progress if status.progress is defined else 0 }}%"></span></div>
+  <p id="update-progress-detail" class="muted"></p>
 
   {% if busy %}
     <p class="muted">Aşama değişiklikleri otomatik gösterilecek. Yeni sürüm açılınca sayfa kendini yenileyecek.</p>
@@ -65,6 +70,10 @@
   </div>
 </section>
 <style>
+.update-stage-list{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 0}
+.update-stage-list span{padding:6px 10px;border:1px solid #d5e1e6;border-radius:20px;font-size:.8rem;color:#536879}
+.update-stage-list span.is-current{background:#d9f3ed;color:#086b60;border-color:#95d8ca;font-weight:700}
+.update-stage-list span.is-done{color:#16806c}
 .release-history-card{margin-top:1rem}
 #release-history{margin-top:1rem}
 .release-history-list{display:grid;gap:.8rem}
@@ -97,7 +106,23 @@
     complete: "Güncelleme tamamlandı.",
     failed: "Güncelleme tamamlanamadı."
   };
-  const progress = { downloading: 20, installing: 60, restarting: 90, complete: 100, failed: 100 };
+  const progress = { downloading: 5, installing: 50, restarting: 90, complete: 100, failed: 0 };
+  const stages = ["downloading", "installing", "restarting", "complete"];
+  function renderProgress(status) {
+    const amount = Math.max(0, Math.min(100, Number(status.progress ?? progress[status.stage] ?? 0)));
+    bar.style.width = amount + "%";
+    bar.parentElement.setAttribute("aria-valuenow", String(amount));
+    const index = stages.indexOf(status.stage);
+    document.querySelectorAll(".update-stage-list [data-stage]").forEach((item, i) => {
+      item.classList.toggle("is-current", i === index);
+      item.classList.toggle("is-done", index > i);
+    });
+    const detail = document.getElementById("update-progress-detail");
+    const download = status.download;
+    detail.textContent = download && download.total ?
+      Math.round(download.received / download.total * 100) + "% indirildi" :
+      (index >= 0 ? "Aşama ilerlemesi · %" + amount : "");
+  }
 
   async function refreshStatus() {
     try {
@@ -109,7 +134,7 @@
       const stage = status.stage;
       live.className = "notice " + (stage === "failed" ? "error" : stage === "complete" ? "success" : "info");
       live.textContent = status.message || labels[stage] || "Güncelleme durumu kontrol ediliyor…";
-      bar.style.width = (progress[stage] ?? 0) + "%";
+      renderProgress(status);
 
       if (stage === "complete" && data.current_version !== initialVersion) {
         live.textContent = "Güncelleme tamamlandı. Sayfa yenileniyor…";
@@ -121,6 +146,8 @@
     }
   }
 
+  const initialStatus = {{ update_status|tojson }};
+  if (initialStatus && initialStatus.stage) renderProgress(initialStatus);
   const form = document.getElementById("update-form");
   if (form) {
     form.addEventListener("submit", () => {
@@ -132,7 +159,10 @@
       window.setInterval(refreshStatus, 2000);
     });
   }
-  if (panel.dataset.poll === "1") window.setInterval(refreshStatus, 2000);
+  if (panel.dataset.poll === "1") {
+    refreshStatus();
+    window.setInterval(refreshStatus, 2000);
+  }
 })();
 </script>
 {% endblock %}

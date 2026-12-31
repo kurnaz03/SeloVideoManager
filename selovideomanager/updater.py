@@ -31,8 +31,12 @@ MAX_ARCHIVE_BYTES = 100 * 1024 * 1024
 MAX_CONTENT_BYTES = 250 * 1024 * 1024
 
 
-def write_status(path, stage, message, version=None):
+def write_status(path, stage, message, version=None, progress=None, download=None):
     payload = {"stage": stage, "message": message, "updated_at": int(time.time())}
+    if progress is not None:
+        payload["progress"] = progress
+    if download is not None:
+        payload["download"] = download
     if version:
         payload["version"] = version
     temp = path.with_suffix(".tmp")
@@ -53,11 +57,15 @@ def fetch_release():
     return "v" + version, version
 
 
-def download_archive(tag, destination):
+def download_archive(tag, destination, status_path=None, version=None):
     url = f"https://github.com/{OWNER_REPO}/archive/refs/tags/{tag}.tar.gz"
     request = Request(url, headers={"User-Agent": "SeloVideoManager-Updater"})
     total = 0
     with urlopen(request, timeout=30) as response, destination.open("wb") as output:
+        try:
+            expected = int(response.headers.get("Content-Length", 0))
+        except (ValueError, TypeError):
+            expected = 0
         while True:
             chunk = response.read(1024 * 1024)
             if not chunk:
@@ -66,6 +74,11 @@ def download_archive(tag, destination):
             if total > MAX_ARCHIVE_BYTES:
                 raise ValueError("Güncelleme paketi izin verilen boyutu aşıyor.")
             output.write(chunk)
+            if status_path:
+                ratio = min(1, total / expected) if expected > 0 else None
+                write_status(status_path, "downloading", "GitHub sürümü indiriliyor.", version,
+                             5 + int(ratio * 30) if ratio is not None else None,
+                             {"received": total, "total": expected or None})
     if total == 0:
         raise ValueError("GitHub boş bir güncelleme paketi döndürdü.")
 
@@ -259,7 +272,7 @@ def main():
         backup_dir = data_dir / "update-backup"
         replaced = False
         try:
-            write_status(status_path, "downloading", "GitHub sürümü indiriliyor.")
+            write_status(status_path, "downloading", "GitHub sürümü indiriliyor.", progress=5)
             tag, version = fetch_release()
             current_version = (project_dir / "VERSION").read_text(encoding="utf-8").strip()
             if version_tuple(version) <= version_tuple(current_version):
@@ -268,8 +281,8 @@ def main():
 
             archive_path = temp_dir / "release.tar.gz"
             staged = temp_dir / "release"
-            write_status(status_path, "installing", f"v{version} hazırlanıyor.", version)
-            download_archive(tag, archive_path)
+            write_status(status_path, "installing", f"v{version} hazırlanıyor.", version, 40)
+            download_archive(tag, archive_path, status_path, version)
             extract_release(archive_path, staged, version)
 
             if backup_dir.exists():
@@ -289,7 +302,7 @@ def main():
                 atomic_write(project_dir / name, (staged / name).read_bytes())
             shutil.rmtree(old_package)
 
-            write_status(status_path, "installing", "Python paketleri güncelleniyor.", version)
+            write_status(status_path, "installing", "Python paketleri güncelleniyor.", version, 60)
             result = subprocess.run(
                 [sys.executable, "-m", "pip", "install", "-r", str(project_dir / "requirements.txt")],
                 cwd=project_dir,
@@ -301,15 +314,15 @@ def main():
             if result.returncode:
                 raise RuntimeError("Python paketleri kurulamadı; önceki sürüm geri yükleniyor.")
 
-            write_status(status_path, "installing", "Deno JavaScript çalışma zamanı kuruluyor.", version)
+            write_status(status_path, "installing", "Deno JavaScript çalışma zamanı kuruluyor.", version, 75)
             install_deno(project_dir)
 
-            write_status(status_path, "restarting", "Servis yeni sürümle yeniden başlatılıyor.", version)
+            write_status(status_path, "restarting", "Servis yeni sürümle yeniden başlatılıyor.", version, 90)
             stop_gunicorn(master_pid, project_dir)
             if not wait_for_health(version):
                 raise RuntimeError("Yeni sürüm sağlık kontrolünü geçemedi; önceki sürüm geri yükleniyor.")
 
-            write_status(status_path, "complete", f"Güncelleme v{version} sürümüne tamamlandı.", version)
+            write_status(status_path, "complete", f"Güncelleme v{version} sürümüne tamamlandı.", version, 100)
             shutil.rmtree(backup_dir, ignore_errors=True)
         except Exception as error:
             if replaced and backup_dir.exists():
