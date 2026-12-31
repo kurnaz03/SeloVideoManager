@@ -1047,7 +1047,12 @@ def server_status():
            FROM balance_server ORDER BY id"""
     ).fetchall()
     from .balance_agent import AGENT_SOFTWARE_VERSION
-    return jsonify(servers=[dict(row) for row in rows], agent_target_version=AGENT_SOFTWARE_VERSION)
+    main_network = None
+    if request.args.get("network") == "1":
+        from .routes import _network_io_metrics
+        main_network = _network_io_metrics(sample_seconds=0.5)
+    return jsonify(servers=[dict(row) for row in rows], agent_target_version=AGENT_SOFTWARE_VERSION,
+                   main_network=main_network)
 
 
 @bp.post("/api/balance/agent/enroll")
