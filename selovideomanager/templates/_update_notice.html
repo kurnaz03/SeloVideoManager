@@ -1,4 +1,5 @@
 <section id="update-available-notice" class="update-card" data-state="available"
+  data-hide-complete="{{ '1' if update_notice_hide_complete|default(false) else '0' }}"
   data-status-url="{{ url_for('main.update_status') }}"
   data-check-url="{{ url_for('main.update_status', availability=1) }}"
   data-latest="{{ latest_version|default('', true) }}"
@@ -47,6 +48,10 @@
   let busy = false;
   function showStatus(status) {
     if (!status || !status.stage) return false;
+    if (card.dataset.hideComplete === "1" && status.stage === "complete") {
+      card.hidden = true;
+      return false;
+    }
     const active = ["downloading","installing","restarting"].includes(status.stage);
     const recent = Date.now() / 1000 - Number(status.updated_at || 0) < 300;
     if (!active && !(recent && ["complete","failed"].includes(status.stage))) return false;
@@ -97,6 +102,7 @@
     window.setTimeout(check, busy ? 2000 : 60000);
   }
   function showRecentResult(status) {
+    if (card.dataset.hideComplete === "1" && status && status.stage === "complete") return false;
     return status && ["complete","failed"].includes(status.stage) &&
       Date.now() / 1000 - Number(status.updated_at || 0) < 300;
   }

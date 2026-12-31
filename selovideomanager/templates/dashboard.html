@@ -6,6 +6,7 @@
   <div class="dashboard-health"><span class="status-dot"></span>Sistem çalışıyor <span class="dashboard-version">v{{ version }}</span></div>
 </header>
 
+{% set update_notice_hide_complete = true %}
 {% include "_update_notice.html" %}
 
 <section id="dashboard-vod-alerts" class="dashboard-vod-alerts" aria-label="VOD yayın uyarıları" hidden>
