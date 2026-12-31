@@ -792,6 +792,7 @@ def _server_metrics():
 @bp.route("/servers", methods=["GET", "POST"])
 @login_required
 def servers():
+    db = get_db()
     if request.method == "POST" and request.form.get("settings_action") == "save_public_ports":
         action = "save_public_ports"
         if action == "save_public_ports":
@@ -854,7 +855,6 @@ def servers():
             return redirect(url_for("main.servers"))
 
     data_dir = Path(current_app.config["DATABASE_PATH"]).resolve().parent
-    db = get_db()
     heartbeat_cutoff = (datetime.now(timezone.utc) - timedelta(seconds=45)).strftime("%Y-%m-%d %H:%M:%S")
     db.execute(
         """UPDATE balance_server SET last_status = 'offline', active_jobs = 0
