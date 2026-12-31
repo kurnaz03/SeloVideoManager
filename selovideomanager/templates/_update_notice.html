@@ -1,38 +1,103 @@
-<div id="update-available-notice" class="notice error"
-     data-status-url="{{ url_for('main.update_status', availability=1) }}"
-     data-latest="{{ latest_version|default('', true) }}"
-     data-reload="{{ '1' if update_notice_reload|default(false) else '0' }}"
-     role="status" aria-live="polite"
-     {% if not update_available|default(false) %}hidden{% endif %}>
-  <strong>Yeni sürüm mevcuttur.</strong>
-  <span id="update-available-version">{% if latest_version|default(false) %}v{{ latest_version }}{% endif %}</span>
-  <a href="{{ url_for('main.updates') }}">Güncellemeleri aç</a>
-</div>
-<style>#update-available-notice{background:#fff0f1;border-color:#dc3545;color:#a61b2b;font-weight:600}#update-available-notice[hidden]{display:none}#update-available-notice a{color:inherit;text-decoration:underline;margin-left:.5rem}</style>
+<section id="update-available-notice" class="update-card"
+  data-status-url="{{ url_for('main.update_status') }}"
+  data-check-url="{{ url_for('main.update_status', availability=1) }}"
+  data-latest="{{ latest_version|default('', true) }}"
+  data-reload="{{ '1' if update_notice_reload|default(false) else '0' }}"
+  {% if not update_available|default(false) %}hidden{% endif %} aria-label="Güncelleme bildirimi">
+  <div class="update-card-icon" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9A7 7 0 0 1 18 6l2 2M4 16l2 2a7 7 0 0 0 12.5-3"/></svg>
+  </div>
+  <div class="update-card-content" aria-live="polite">
+    <div class="update-card-heading"><strong id="update-card-title">Yeni sürüm mevcut</strong><span id="update-available-version">{% if latest_version|default(false) %}v{{ latest_version }}{% endif %}</span></div>
+    <p id="update-card-description">Yeni sürüm kuruluma hazır. Ayrıntıları güncellemeler sayfasında görebilirsiniz.</p>
+    <div id="update-card-progress" class="update-card-progress" hidden>
+      <div class="update-card-track"><span id="update-card-bar"></span></div>
+      <small id="update-card-detail"></small>
+    </div>
+  </div>
+  <a class="update-card-link" href="{{ url_for('main.updates') }}">Güncellemeleri aç <span aria-hidden="true">→</span></a>
+</section>
+<style>
+.update-card[hidden],.update-card-progress[hidden]{display:none!important}
+.update-card{display:flex;align-items:center;gap:14px;padding:16px 18px;margin:12px 0 18px;border:1px solid #b8dfdc;border-left:4px solid #0e948b;border-radius:12px;background:linear-gradient(110deg,#e9f8f5,#f8fcfb);color:#164d49;box-shadow:0 3px 12px #164d4910}
+.update-card-icon{flex:none;display:grid;place-items:center;width:42px;height:42px;border-radius:11px;background:#d2eeea;color:#08776e}
+.update-card-icon svg{width:23px;height:23px}
+.update-card-content{flex:1;min-width:0}.update-card-heading{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.update-card-heading strong{font-size:1rem}.update-card-heading span{font-size:.76rem;font-weight:700;border-radius:20px;background:#ccebe5;color:#14675e;padding:3px 9px}
+.update-card-content p{margin:4px 0 0;font-size:.88rem;color:#376863}
+.update-card-link{white-space:nowrap;color:#08776e;text-decoration:none;font-size:.85rem;font-weight:700;border:1px solid #9bcfc7;border-radius:8px;padding:8px 11px;background:#ffffffa8}
+.update-card-link:hover{text-decoration:underline}.update-card-progress{margin-top:9px;max-width:620px}
+.update-card-track{height:6px;border-radius:8px;background:#cde7e2;overflow:hidden}.update-card-track span{display:block;height:100%;background:#0e948b;border-radius:inherit;transition:width .4s}
+.update-card-progress small{display:block;margin-top:4px;color:#376863}
+.update-card[data-state="failed"]{border-color:#e4b7b7;border-left-color:#c44242;background:#fff2f2;color:#8f2929}
+@media(max-width:640px){.update-card{align-items:flex-start;flex-wrap:wrap}.update-card-link{margin-left:56px}}
+</style>
 <script>
 (() => {
-  const notice = document.getElementById("update-available-notice");
+  const card = document.getElementById("update-available-notice");
+  if (!card) return;
+  const title = document.getElementById("update-card-title");
   const version = document.getElementById("update-available-version");
+  const description = document.getElementById("update-card-description");
+  const progress = document.getElementById("update-card-progress");
+  const bar = document.getElementById("update-card-bar");
+  const detail = document.getElementById("update-card-detail");
+  let busy = false;
+  function showStatus(status) {
+    if (!status || !status.stage) return false;
+    const active = ["downloading","installing","restarting"].includes(status.stage);
+    const recent = Date.now() / 1000 - Number(status.updated_at || 0) < 300;
+    if (!active && !(recent && ["complete","failed"].includes(status.stage))) return false;
+    card.hidden = false;
+    card.dataset.state = status.stage;
+    title.textContent = status.stage === "complete" ? "Güncelleme tamamlandı" :
+      status.stage === "failed" ? "Güncelleme başarısız" : "Güncelleme devam ediyor";
+    version.textContent = status.version ? "v" + status.version : "";
+    description.textContent = status.message || "Güncelleme durumu izleniyor.";
+    progress.hidden = status.stage === "failed";
+    const fallback = {downloading:5,installing:50,restarting:90,complete:100};
+    const amount = Math.max(0, Math.min(100, Number(status.progress ?? fallback[status.stage] ?? 0)));
+    bar.style.width = amount + "%";
+    const download = status.download;
+    detail.textContent = download && download.total ?
+      Math.round(download.received / download.total * 100) + "% indirildi" :
+      "Aşama ilerlemesi · %" + amount;
+    return active;
+  }
   async function check() {
     try {
-      const response = await fetch(notice.dataset.statusUrl, {
-        credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" }
-      });
-      if (!response.ok) return;
+      const response = await fetch(busy ? card.dataset.statusUrl : card.dataset.checkUrl,
+        {credentials:"same-origin",cache:"no-store",headers:{Accept:"application/json"}});
+      if (!response.ok) throw new Error("status");
       const data = await response.json();
-      if (data.check_error || typeof data.update_available !== "boolean") return;
-      notice.hidden = !data.update_available;
-      version.textContent = data.update_available && data.latest_version ? "v" + data.latest_version : "";
-      if (data.update_available && notice.dataset.reload === "1" &&
-          !data.busy && data.latest_version !== notice.dataset.latest) {
-        window.location.reload();
+      const active = showStatus(data.status);
+      const wasBusy = busy;
+      busy = Boolean(data.busy || active);
+      if (!active && !showRecentResult(data.status)) {
+        if (typeof data.update_available === "boolean" && !data.check_error) {
+          card.hidden = !data.update_available;
+          card.dataset.state = "available";
+          title.textContent = "Yeni sürüm mevcut";
+          version.textContent = data.latest_version ? "v" + data.latest_version : "";
+          description.textContent = "Yeni sürüm kuruluma hazır. Ayrıntıları güncellemeler sayfasında görebilirsiniz.";
+          progress.hidden = true;
+          if (data.update_available && card.dataset.reload === "1" &&
+              data.latest_version !== card.dataset.latest && !busy) {
+            window.location.reload();
+            return;
+          }
+        }
       }
+      if (wasBusy && !busy) { window.setTimeout(check, 500); return; }
     } catch (_error) {
-      // Keep the last known notice until the next successful check.
+      if (busy) description.textContent = "Servis bağlantısı bekleniyor. Durum yeniden kontrol edilecek.";
     }
+    window.setTimeout(check, busy ? 2000 : 60000);
+  }
+  function showRecentResult(status) {
+    return status && ["complete","failed"].includes(status.stage) &&
+      Date.now() / 1000 - Number(status.updated_at || 0) < 300;
   }
   check();
-  window.setInterval(check, 60000);
 })();
 </script>
-
