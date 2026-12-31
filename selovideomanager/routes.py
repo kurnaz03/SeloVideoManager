@@ -261,6 +261,27 @@ def dashboard_countries():
     return response
 
 
+@bp.get("/dashboard/network")
+@login_required
+def dashboard_network():
+    cutoff = (datetime.now(timezone.utc) - timedelta(seconds=45)).strftime("%Y-%m-%d %H:%M:%S")
+    rows = get_db().execute(
+        """SELECT id, network_rx_mbps, network_tx_mbps FROM balance_server
+           WHERE agent_enabled = 1 AND last_status = 'online' AND last_seen_at >= ?
+           ORDER BY id""", (cutoff,)
+    ).fetchall()
+    servers = [{"id": 0, **_network_io_metrics(sample_seconds=0.5)}]
+    servers.extend(dict(row) for row in rows)
+    response = jsonify(
+        servers=servers,
+        input_mbps=round(sum(float(s.get("network_rx_mbps") or 0) for s in servers), 2),
+        output_mbps=round(sum(float(s.get("network_tx_mbps") or 0) for s in servers), 2),
+        server_count=len(servers),
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
 @bp.get("/dashboard")
 @login_required
 def dashboard():
@@ -369,6 +390,7 @@ def dashboard():
 
     # Dashboard kartları ana sunucu ile son 45 saniyede heartbeat atan ajanlardan oluşur.
     dashboard_servers = [{
+        "id": 0,
         "name": metrics["hostname"],
         "role": "Ana sunucu",
         "status": "online",
@@ -405,6 +427,7 @@ def dashboard():
                                   * 100 / server["disk_total_gib"]))
             )
         dashboard_servers.append({
+            "id": server["id"],
             "name": server["name"],
             "role": "Denge sunucusu",
             "status": "online",
