@@ -45,6 +45,13 @@
   .server-table-tools,.server-table-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:14px 0}
   .server-table-tools label{display:flex;align-items:center;gap:8px}.server-table-tools input{max-width:230px}
   .server-table{min-width:1260px;font-size:.86rem}.server-table th,.server-table td{padding:9px 10px;vertical-align:middle;border-right:1px solid #e7edf2}
+  .balance-table-wrap:has(#server-table){border-radius:0;border-color:#cddfdf}
+  #server-table{border-collapse:collapse}
+  #server-table thead th{background:#d7f0ed;color:#176961;border:1px solid #bddbd7;font-size:.8rem;font-weight:700;letter-spacing:.025em;white-space:nowrap;text-transform:uppercase}
+  #server-table thead th button{color:inherit;font-weight:inherit}
+  #server-table tbody td{border-right:1px solid #dfe9e8;border-bottom:1px solid #dfe9e8}
+  #server-table tbody tr:nth-child(even){background:#f7fbfa}
+  #server-table tbody tr:hover{background:#edf8f6}
   .server-table th{white-space:nowrap}.server-table th button{border:0;background:none;color:inherit;font:inherit;cursor:pointer;padding:0}
   .server-table td small{display:block;color:#63788a;line-height:1.45}.server-table td strong{color:#18324b}
   .server-info{min-width:150px;max-width:240px;overflow-wrap:anywhere}.server-info summary{font-size:.75rem;cursor:pointer}
