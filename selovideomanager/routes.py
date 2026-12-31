@@ -170,32 +170,6 @@ def settings():
     db = get_db()
     if request.method == "POST":
         action = request.form.get("settings_action", "save_tmdb_api_key")
-        if action == "save_public_ports":
-            from .public_ports import validate_port
-            try:
-                panel_port = validate_port(request.form.get("panel_port", ""))
-                m3u_port = validate_port(request.form.get("m3u_port", ""))
-            except ValueError as error:
-                flash(str(error), "error")
-            else:
-                for key, value in (("public_panel_port", panel_port), ("public_m3u_port", m3u_port)):
-                    db.execute(
-                        """INSERT INTO app_setting (key, value, updated_at)
-                           VALUES (?, ?, CURRENT_TIMESTAMP)
-                           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP""",
-                        (key, value),
-                    )
-                db.commit()
-                if request.form.get("apply_ports") == "1":
-                    from .public_ports import queue_apply
-                    try:
-                        queue_apply(panel_port, m3u_port)
-                        flash("Nginx port uygulama isteği gönderildi. Sonucu aşağıdan kontrol edin.", "success")
-                    except (ValueError, OSError) as error:
-                        flash(str(error), "error")
-                else:
-                    flash("Ana sunucunun adres portları kaydedildi.", "success")
-            return redirect(url_for("main.settings", _anchor="ports"))
         if action in {"ddownload_connect", "ddownload_test", "ddownload_disconnect"}:
             from . import ddownload
             try:
@@ -267,13 +241,8 @@ def settings():
             language_error = str(error)
 
     from .tv_epg_library import feeds as epg_feeds
-    from .public_ports import get_ports, with_port, apply_status
-    ports = get_ports(db)
     return render_template(
         "settings.html",
-        public_ports=ports,
-        ports_apply_status=apply_status(),
-        public_panel_url=with_port(request.url_root.rstrip("/"), ports["panel"]),
         epg_feeds=epg_feeds(db),
         dd_connected=dd_connected,
         tmdb_configured=bool(api_key),
@@ -823,6 +792,34 @@ def _server_metrics():
 @bp.route("/servers", methods=["GET", "POST"])
 @login_required
 def servers():
+    if request.method == "POST" and request.form.get("settings_action") == "save_public_ports":
+        action = "save_public_ports"
+        if action == "save_public_ports":
+            from .public_ports import validate_port
+            try:
+                panel_port = validate_port(request.form.get("panel_port", ""))
+                m3u_port = validate_port(request.form.get("m3u_port", ""))
+            except ValueError as error:
+                flash(str(error), "error")
+            else:
+                for key, value in (("public_panel_port", panel_port), ("public_m3u_port", m3u_port)):
+                    db.execute(
+                        """INSERT INTO app_setting (key, value, updated_at)
+                           VALUES (?, ?, CURRENT_TIMESTAMP)
+                           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP""",
+                        (key, value),
+                    )
+                db.commit()
+                if request.form.get("apply_ports") == "1":
+                    from .public_ports import queue_apply
+                    try:
+                        queue_apply(panel_port, m3u_port)
+                        flash("Nginx port uygulama isteği gönderildi. Sonucu aşağıdan kontrol edin.", "success")
+                    except (ValueError, OSError) as error:
+                        flash(str(error), "error")
+                else:
+                    flash("Ana sunucunun adres portları kaydedildi.", "success")
+            return redirect(url_for("main.servers", _anchor="main-server-settings"))
     helper_ready = _https_helper_ready()
     status = _read_https_status()
     current_domain = status.get("domain", "") if status else ""
@@ -874,8 +871,13 @@ def servers():
         for server in balance_servers
     )
     install_command = "bash /opt/selovideomanager/selovideomanager/deploy/install_https_helper.sh"
+    from .public_ports import get_ports, with_port, apply_status
+    ports = get_ports(db)
     return render_template(
         "servers.html",
+        public_ports=ports,
+        ports_apply_status=apply_status(),
+        public_panel_url=with_port(request.url_root.rstrip("/"), ports["panel"]),
         version=current_app.config["APP_VERSION"],
         metrics=_server_metrics(),
         balance_servers=balance_servers,
