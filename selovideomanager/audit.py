@@ -29,11 +29,11 @@ RESOURCES = {
     "bouquets": {"bouquet_id": ("bouquet", "name")},
     "packages": {"package_id": ("service_package", "name")},
 }
-LABELS = {"main": "Panel", "movies": "Filmler", "series": "Diziler", "tv_channels": "TV",
+LABELS = {"backups": "Yedekleme", "main": "Panel", "movies": "Filmler", "series": "Diziler", "tv_channels": "TV",
           "vod_channels": "VOD Channels", "radio_live": "Radyo", "balance": "Sunucular",
           "downloader": "İndirici", "transcodes": "Dönüştürme", "customers": "Kullanıcılar",
           "bouquets": "Bouquetler", "packages": "Paketler"}
-ACTIONS = {"create": "Oluştur", "create_job": "İş oluştur", "edit": "Düzenle",
+ACTIONS = {"restore": "Geri yükle", "create": "Oluştur", "create_job": "İş oluştur", "edit": "Düzenle",
            "delete": "Sil", "delete_movie": "Film sil", "start": "Başlat", "stop": "Durdur",
            "updates": "Güncelleme", "settings": "Ayarlar", "servers": "Sunucu ayarları",
            "storage": "Depolama", "server_save": "Sunucu kaydet", "server_delete": "Sunucu sil",
