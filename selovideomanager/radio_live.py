@@ -482,7 +482,7 @@ def _customer_hls(user, channel_id, filename, segment_url=None):
         abort(404)
     marks = ",".join("?" for _ in categories)
     channel = get_db().execute(
-        f"""SELECT id,name,state FROM radio_live_channel WHERE id=? AND enabled=1
+        f"""SELECT id,name,state,stream_server_id FROM radio_live_channel WHERE id=? AND enabled=1
             AND category_id IN ({marks})""", (channel_id, *categories)).fetchone()
     if not channel:
         abort(404)
@@ -490,7 +490,7 @@ def _customer_hls(user, channel_id, filename, segment_url=None):
         abort(503)
     response = _radio_response(channel_id, filename, segment_url)
     try:
-        session_id = _reserve_stream_slot(user, "radio", channel_id, channel["name"])
+        session_id = _reserve_stream_slot(user, "radio", channel_id, channel["name"], channel["stream_server_id"] or 0)
     except Exception:
         response.close()
         raise
