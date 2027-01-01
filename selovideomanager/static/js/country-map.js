@@ -7,6 +7,7 @@
   const list = panel.querySelector(".cm-list");
   const status = panel.querySelector(".cm-status");
   const total = panel.querySelector(".cm-total");
+  const viewersLink = panel.querySelector(".cm-viewers-link");
   const ns = "http://www.w3.org/2000/svg";
   const shapes = new Map();
   let counts = new Map(), selected = "", busy = false, signature = "";
@@ -21,12 +22,21 @@
       ? String.fromCodePoint(...[...code].map(c => 127397 + c.charCodeAt(0))) : "🌐";
   }
   function highlight(code) {
-    selected = code;
+    selected = counts.has(code) ? code : "";
+    if (viewersLink) {
+      viewersLink.hidden = !selected;
+      if (selected) {
+        const url = new URL(panel.dataset.viewers, window.location.origin);
+        url.searchParams.set("country", selected);
+        viewersLink.href = url.toString();
+        viewersLink.textContent = counts.get(selected).name + " izleyicilerini göster →";
+      }
+    }
     for (const [key, paths] of shapes) {
-      for (const path of paths) path.classList.toggle("is-selected", key === code);
+      for (const path of paths) path.classList.toggle("is-selected", key === selected);
     }
     for (const button of list.querySelectorAll("button"))
-      button.setAttribute("aria-pressed", String(button.dataset.code === code));
+      button.setAttribute("aria-pressed", String(button.dataset.code === selected));
   }
   function showTip(code, event) {
     const item = counts.get(code);

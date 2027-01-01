@@ -105,6 +105,10 @@
 (() => {
   const el = id => document.getElementById("viewer-" + id);
   const content = el("content"), search = el("search"), rows = el("rows"), kinds = el("kinds"), server = el("server"), country = el("country");
+  const initialCountry = new URLSearchParams(window.location.search).get("country") || "";
+  if (/^[A-Z]{2}$/.test(initialCountry) || initialCountry === "unknown") {
+    country.add(new Option(initialCountry, initialCountry, true, true));
+  }
   let kind = "", page = 1, pages = 1, busy = false, pending = false, timer, signature = "";
   const time = value => { const d = new Date(value); return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString("tr-TR"); };
   function paint(data) {

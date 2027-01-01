@@ -191,7 +191,7 @@
 </section>
 
 <section id="country-map" class="country-map" aria-labelledby="cm-title"
-  data-countries="{{ url_for('main.dashboard_countries') }}"
+  data-countries="{{ url_for('main.dashboard_countries') }}" data-viewers="{{ url_for('viewer_monitor.index') }}"
   data-geometry="{{ url_for('static', filename='world-countries.geojson') }}">
   <div class="cm-map-panel">
     <div class="cm-heading"><div><span class="cm-eyebrow">CANLI BAĞLANTILAR</span>
@@ -207,12 +207,13 @@
     <div class="cm-total">—</div>
     <h3>Ülkelere göre izleyiciler</h3>
     <div class="cm-list"></div>
+    <a class="dashboard-small-link cm-viewers-link" hidden>İzleyicileri göster →</a>
     <p class="cm-status" role="status">Ülke bilgileri yükleniyor…</p>
     <small>30 saniyede bir güncellenir · Natural Earth</small>
   </div>
 </section>
-<link rel="stylesheet" href="{{ url_for('static', filename='css/country-map.css') }}">
-<script defer src="{{ url_for('static', filename='js/country-map.js') }}"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/country-map.css', v='v110109') }}">
+<script defer src="{{ url_for('static', filename='js/country-map.js', v='v110109') }}"></script>
 
 <section class="dashboard-main-grid">
   <article class="card dashboard-resource-card">
