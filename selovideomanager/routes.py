@@ -108,6 +108,8 @@ def login():
         if row and check_password_hash(row["password_hash"], password):
             login_user(AdminUser(row))
             return redirect(url_for("main.dashboard"))
+        from .security import failed_login
+        failed_login(username)
         flash("Kullanıcı adı veya parola hatalı.", "error")
 
     return render_template("login.html")
@@ -116,6 +118,8 @@ def login():
 @bp.post("/logout")
 @login_required
 def logout():
+    from .security import close_current
+    close_current()
     logout_user()
     return redirect(url_for("main.login"))
 
