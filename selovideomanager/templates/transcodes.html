@@ -515,7 +515,16 @@
       return;
     }
     if (action === 'report') {
-      card.querySelector('.job-error-report').hidden = !card.querySelector('.job-error-report').hidden;
+      const report = card.querySelector('.job-error-report');
+      if (window.SeloMascot?.openDetails) {
+        const retry = card.dataset.status === 'failed' ? () => {
+          if (card.isConnected && card.dataset.status === 'failed')
+            card.querySelector('[data-job-action="start"]')?.click();
+        } : null;
+        window.SeloMascot.openDetails(report.textContent.trim() || card.querySelector('.job-inline-error')?.textContent.trim(), {retry});
+      } else {
+        report.hidden = !report.hidden;
+      }
       return;
     }
     if (action === 'delete' && !window.confirm('Bu iş kaydı silinsin mi? Video dosyaları korunur.')) return;
