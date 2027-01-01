@@ -11,7 +11,7 @@
   <div class="notification-list">
   {% for item in items %}
     <article class="notification-item {{ 'is-unread' if not item.is_read else '' }}">
-      <div><small>{{ {'update':'Güncelleme','server':'Sunucu','error':'Hata'}.get(item.kind,'Bildirim') }} · {{ 'Okunmadı' if not item.is_read else 'Okundu' }}</small>
+      <div><small>{{ {'backup':'Yedekleme','update':'Güncelleme','server':'Sunucu','error':'Hata'}.get(item.kind,'Bildirim') }} · {{ 'Okunmadı' if not item.is_read else 'Okundu' }}</small>
       <h2>{{ item.title }}</h2><p>{{ item.body }}</p><time datetime="{{ item.updated_at|replace(' ','T') }}Z">{{ item.updated_at }} UTC</time></div>
       <form method="post" action="{{ url_for('notifications.open_item', notification_id=item.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary">İlgili sayfayı aç →</button>
