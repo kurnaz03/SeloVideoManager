@@ -265,10 +265,14 @@ def create_app(test_config=None):
         app.config.update(test_config)
 
     Path(app.instance_path).mkdir(parents=True, exist_ok=True)
+    from .backups import apply_pending, install_upload_limit
+    apply_pending(app.config)
+    install_upload_limit(app)
     _init_db(app)
     csrf.init_app(app)
     login_manager.init_app(app)
 
+    from .backups import bp as backups_bp, ensure_worker as ensure_backup_worker
     from .audit import bp as audit_bp, install as install_audit
     from .notifications import bp as notifications_bp, init_db as init_notifications_db, ensure_worker as ensure_notifications_worker
     from .system_health import bp as health_bp, init_db as init_health_db, ensure_worker as ensure_health_worker
@@ -292,6 +296,7 @@ def create_app(test_config=None):
     from .transcodes import bp as transcodes_bp, ensure_worker as ensure_transcode_worker, init_db as init_transcodes_db
     from .vod_channels import bp as vod_channels_bp, ensure_worker as ensure_vod_channels_worker, init_db as init_vod_channels_db
 
+    app.register_blueprint(backups_bp)
     app.register_blueprint(audit_bp)
     install_audit(app)
     app.register_blueprint(notifications_bp)
@@ -332,6 +337,7 @@ def create_app(test_config=None):
     init_tv_runtime_db(app)
     init_vod_channels_db(app)
     if not app.testing:
+        ensure_backup_worker(app)
         ensure_notifications_worker(app)
         ensure_health_worker(app)
         ensure_downloader_worker(app)
