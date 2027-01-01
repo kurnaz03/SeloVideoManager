@@ -5,6 +5,16 @@
   let timer, state = "", lastUpdate = "", errorText = "";
   const dialog = document.getElementById("selo-error-dialog"), bubble = mascot.querySelector(".selo-mascot-bubble");
   const detail = mascot.querySelector(".selo-mascot-detail");
+  const mascotLink = document.createElement("a");
+  mascotLink.className = "selo-mascot-home";
+  mascotLink.href = document.getElementById("selo-notification-link")?.href || "#";
+  mascotLink.setAttribute("aria-label", "Selo Bildirim Merkezi");
+  mascotLink.title = "Bildirim Merkezi";
+  const character = mascot.querySelector(".selo-character");
+  if (character && document.getElementById("selo-notification-link")) {
+    character.replaceWith(mascotLink);
+    mascotLink.appendChild(character);
+  }
   let previousFocus, retryAction = null;
   function hintFor(text) {
     if (/unsupported channel layout|aac.*encoder|opening encoder/i.test(text))
