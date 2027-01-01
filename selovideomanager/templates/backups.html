@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Yedekleme Merkezi · SeloVideoManager{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>Selo Yedekleme ve Geri Yükleme Merkezi</h1>
+  <p>Veritabanı ve veritabanındaki panel ayarları günlük UTC olarak yedeklenir. Medya dosyaları ve sunucu ortam dosyaları dahil değildir.</p>
+  <p class="backup-warning">Yedekler kullanıcı bilgileri ve API anahtarları içerebilir. Güvenli bir yerde sakla.</p>
+  {% if pending %}<p class="backup-warning">Geri yükleme bekliyor. Servis yeniden başlatılacak.</p>{% endif %}
+  <form method="post" action="{{ url_for('backups.create') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-primary">Manuel yedek oluştur</button></form>
+  <h2>Yedek geçmişi</h2>
+  <div style="overflow:auto"><table class="data-table"><thead><tr><th>Yedek</th><th>Tür</th><th>Boyut</th><th>İndir</th></tr></thead><tbody>
+  {% for file in files %}<tr><td>{{ file.name }}</td><td>{{ {'manual':'Manuel','auto':'Günlük','safety':'Güvenlik'}.get(file.kind) }}</td><td>{{ file.size }} MiB</td>
+    <td><a class="button button-secondary" href="{{ url_for('backups.download', name=file.name) }}">İndir</a></td></tr>
+  {% else %}<tr><td colspan="4">Henüz yedek yok.</td></tr>{% endfor %}
+  </tbody></table></div>
+  <h2>Geri yükle</h2>
+  <p class="backup-warning">Mevcut veritabanı değişir ve panel yeniden başlar. Canlı yayınlar kısa süre kesilebilir. Önce güvenlik yedeği alınır.</p>
+  <form method="post" enctype="multipart/form-data" action="{{ url_for('backups.restore') }}" class="backup-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Sunucudaki yedek <select name="name"><option value="">Yedek seç</option>
+      {% for file in files %}<option value="{{ file.name }}">{{ file.name }}</option>{% endfor %}
+    </select></label>
+    <label>Bilgisayardan yedek yükle <input type="file" name="backup_file" accept=".sqlite,.db"></label>
+    <small>Dosya seçersen sunucudaki seçim yerine yüklenen dosya kullanılır. En fazla 512 MiB.</small>
+    <label><input type="checkbox" name="confirm" value="yes" required> Veritabanının değişmesini ve servisin yeniden başlamasını onaylıyorum.</label>
+    <button class="button button-secondary" type="submit" {% if pending %}disabled{% endif %}>Geri yüklemeyi başlat</button>
+  </form>
+  <p>Son 7 günlük otomatik yedek tutulur. Manuel ve güvenlik yedekleri otomatik silinmez.</p>
+</section>
+<style>
+.backup-warning{padding:10px 12px;border:1px solid #e8c98c;background:#fff7e6;color:#805500;border-radius:8px}
+.backup-form{display:grid;gap:12px;max-width:620px}.backup-form label{display:grid;gap:5px}
+.backup-form button{justify-self:start}
+</style>
+{% endblock %}

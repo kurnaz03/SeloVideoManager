@@ -10,7 +10,7 @@ from . import get_db
 bp = Blueprint("notifications", __name__, url_prefix="/notifications")
 _started = False
 _lock = threading.Lock()
-TARGETS = {"update": "main.updates", "server": "system_health.index", "error": "error_center.index"}
+TARGETS = {"backup": "backups.index", "update": "main.updates", "server": "system_health.index", "error": "error_center.index"}
 
 
 def init_db(app):
