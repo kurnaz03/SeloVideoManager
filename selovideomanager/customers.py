@@ -90,6 +90,11 @@ def init_db(app):
             db.execute("ALTER TABLE media_user_isp_cache ADD COLUMN country_code TEXT NOT NULL DEFAULT ''")
         if "country_flag_url" not in cache_columns:
             db.execute("ALTER TABLE media_user_isp_cache ADD COLUMN country_flag_url TEXT NOT NULL DEFAULT ''")
+        db.execute("""CREATE TABLE IF NOT EXISTS stream_disconnect (
+            user_id INTEGER NOT NULL, client_key TEXT NOT NULL, media_type TEXT NOT NULL,
+            media_id INTEGER NOT NULL, until_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, client_key, media_type, media_id)
+        )""")
         db.execute("""CREATE TABLE IF NOT EXISTS subscription_renewal (
             id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
             user_name TEXT NOT NULL, days INTEGER NOT NULL,
@@ -775,6 +780,15 @@ def _reserve_stream_slot(user, media_type, media_id, media_title):
     ).hexdigest()
 
     db.execute("BEGIN IMMEDIATE")
+    db.execute("DELETE FROM stream_disconnect WHERE until_at <= ?", (now_text,))
+    blocked = db.execute(
+        """SELECT 1 FROM stream_disconnect
+           WHERE user_id=? AND client_key=? AND media_type=? AND media_id=? AND until_at>?""",
+        (user["id"], client_key, media_type, media_id, now_text),
+    ).fetchone()
+    if blocked:
+        db.rollback()
+        abort(403, description="Bu bağlantı yönetici tarafından geçici olarak kesildi.")
     db.execute("DELETE FROM media_user_stream_session WHERE last_seen_at < ?", (stale_before,))
     existing = db.execute(
         """SELECT id, media_type, media_id, started_at
