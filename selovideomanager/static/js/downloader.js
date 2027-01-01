@@ -284,6 +284,7 @@
     return amount.toFixed(1) + " " + units[unit];
   }
   function formatEta(seconds) {
+    if (seconds == null) return "Hesaplanıyor";
     const value = Number(seconds);
     if (!Number.isFinite(value) || value < 0) return "Hesaplanıyor";
     if (value < 60) return value + " sn";
@@ -346,8 +347,8 @@
         live.hidden = false;
         live.innerHTML = '<div class="download-live-heading"><strong>Şu an indiriliyor: ' +
           escapeHtml(activeName) + '</strong><span>' + escapeHtml(labels[active.status] || active.status) +
-          '</span></div><progress max="100" value="' + percent + '"></progress>' +
-          '<div class="download-live-meta"><span>' + percent.toFixed(1) + '%</span>' +
+          '</span></div><progress max="100"' + (active.source_type === "hls" && !percent ? "" : ' value="' + percent + '"') + '></progress>' +
+          '<div class="download-live-meta"><span>' + (active.source_type === "hls" && !percent ? "Süre hesaplanıyor" : percent.toFixed(1) + '%') + '</span>' +
           '<span>Hız: ' + escapeHtml(active.speed || "Ölçülüyor…") + '</span>' +
           '<span>Kalan: ' + escapeHtml(formatEta(active.eta_seconds)) + '</span>' +
           '<span>İnen: ' + escapeHtml(formatBytes(active.downloaded_bytes)) + '</span></div>';
@@ -401,8 +402,10 @@
           '<strong class="download-job-title" title="' + escapeHtml(name) + '">' +
           escapeHtml(name) + '</strong><span class="download-job-status" data-status="' + escapeHtml(job.status) + '">' +
           escapeHtml(job.torrent_seeding ? "Paylaşılıyor" : labels[job.status] || job.status) + '</span></div>' +
-          '<div class="download-job-progress"><progress aria-label="İndirme ilerlemesi" max="100" value="' + percent + '"></progress>' +
-          '<small>' + (job.status === "pending_confirmation" ? "Onay bekliyor" : percent.toFixed(1) + "%") + '</small>' +
+          '<div class="download-job-progress"><progress aria-label="İndirme ilerlemesi" max="100"' +
+          (job.source_type === "hls" && active && !percent ? "" : ' value="' + percent + '"') + '></progress>' +
+          '<small>' + (job.status === "pending_confirmation" ? "Onay bekliyor" :
+            job.source_type === "hls" && active && !percent ? "Süre hesaplanıyor" : percent.toFixed(1) + "%") + '</small>' +
           '<span class="download-job-source">' + escapeHtml((job.target_type === "series" ? "Dizi" : "Film") + " · " + source) + '</span></div>' +
           '<div class="download-job-details">' +
           '<p>' + escapeHtml(target) + '</p><div class="download-job-badges">' +
