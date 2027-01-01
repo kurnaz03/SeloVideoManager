@@ -53,3 +53,9 @@
 .selo-error-close{font-size:18px;padding:2px 9px!important}
 
 .selo-notice-detail[hidden]{display:none!important}
+
+.selo-error-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.selo-error-copy,.selo-error-retry{border:1px solid #c9dcd8!important;border-radius:7px!important;padding:6px 12px!important;background:#edf4f3!important;background-image:none!important;color:#245b55!important;box-shadow:none!important;cursor:pointer}
+.selo-error-retry{background:#087b70!important;color:white!important}
+.selo-error-retry[hidden]{display:none!important}
+.selo-error-feedback:empty{display:none}
