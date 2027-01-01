@@ -24,21 +24,30 @@
   <p class="viewer-note">Son erişimden sonra en fazla 2 dakika çevrimiçi sayılır. Panelin kaydetmediği doğrudan yayın bağlantıları görünmez.</p>
 </section>
 <section class="card viewer-analytics" aria-label="İzleyici analizi">
-  <header><h2>İzleyici analizi</h2><p>Son 24 saatlik oturum hareketleri</p></header>
+  <header><h2>İzleyici analizi</h2><p>Kaydedilen izleme oturumları</p></header>
+  <div class="viewer-analysis-tools">
+    <label>Dönem <select id="viewer-period"><option value="24h">Son 24 saat</option><option value="7d">Son 7 gün</option></select></label>
+    <a class="button button-secondary" id="viewer-csv" href="{{ url_for('viewer_monitor.analytics_csv', period='24h') }}">CSV indir</a>
+  </div>
+  <div class="viewer-analysis-summary"><strong id="viewer-peak">En yoğun saat —</strong><div id="viewer-ratios"></div></div>
   <div class="viewer-analytics-grid">
     <article class="viewer-analysis-panel">
-      <h3>Saatlik izleme</h3><p>Her saat içinde erişim kaydedilen oturum sayısı.</p>
+      <h3 id="viewer-chart-title">Saatlik izleme</h3><p>Aralık içinde erişim kaydedilen oturum sayısı.</p>
       <div id="viewer-chart" class="viewer-chart" role="img" aria-label="Saatlik izleme oturumları"></div>
       <p id="viewer-analytics-status" role="status">Analiz yükleniyor…</p>
     </article>
     <article class="viewer-analysis-panel">
-      <h3>En çok izlenen 10 içerik</h3><p>Son 24 saatte başlatılan oturumlara göre.</p>
+      <h3>En çok izlenen 10 içerik</h3><p>Seçilen dönemde başlatılan oturumlara göre.</p>
       <ol id="viewer-top" class="viewer-top"></ol>
     </article>
   </div>
 </section>
 <style>
 .viewer-analytics{margin-top:20px}
+.viewer-analysis-tools,.viewer-analysis-summary,#viewer-ratios{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.viewer-analysis-tools{justify-content:space-between;margin-bottom:12px}
+.viewer-analysis-summary{justify-content:space-between;margin-bottom:14px;padding:10px;background:#eef5f4;border-radius:8px;color:#245b55}
+.viewer-analysis-summary span{font-size:.8rem;background:#fff;border:1px solid #d5e5e2;padding:3px 7px;border-radius:12px}
 .viewer-analytics h2,.viewer-analytics h3{margin:0 0 5px}
 .viewer-analytics p{font-size:.85rem;color:#667085;margin:0 0 12px}
 .viewer-analytics-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px}
@@ -160,16 +169,19 @@
 </script>
 <script>
 (() => {
-  const chart = document.getElementById("viewer-chart"), top = document.getElementById("viewer-top"),
-    status = document.getElementById("viewer-analytics-status");
-  let busy = false;
+  const el = id => document.getElementById("viewer-" + id);
+  const chart = el("chart"), top = el("top"), status = el("analytics-status"), period = el("period");
+  let busy = false, pending = false;
   async function load() {
-    if (busy) return;
+    if (busy) { pending = true; return; }
     busy = true;
+    const selected = period.value;
     try {
-      const response = await fetch("{{ url_for('viewer_monitor.analytics') }}", {cache:"no-store"});
+      const response = await fetch("{{ url_for('viewer_monitor.analytics') }}?period=" + selected, {cache:"no-store"});
       if (!response.ok) throw new Error();
-      const data = await response.json(), max = Math.max(1,...data.hours.map(h => h.sessions));
+      const data = await response.json();
+      if (selected !== period.value) { pending = true; return; }
+      const max = Math.max(1,...data.hours.map(h => h.sessions));
       chart.replaceChildren();
       const descriptions = [];
       for (const hour of data.hours) {
@@ -181,24 +193,34 @@
         col.appendChild(bar); chart.appendChild(col); descriptions.push(desc);
       }
       chart.setAttribute("aria-label", descriptions.join("; "));
+      el("chart-title").textContent = selected === "7d" ? "24 saatlik aralıklar" : "Saatlik izleme";
+      el("peak").textContent = data.peak ? "En yoğun başlangıç saati " + new Date(data.peak.hour).toLocaleString("tr-TR") + " · " + data.peak.starts : "En yoğun saat —";
+      const ratios = el("ratios"); ratios.replaceChildren();
+      const total = Object.values(data.counts).reduce((a,b) => a+b,0);
+      for (const [label,count] of Object.entries(data.counts)) {
+        const span = document.createElement("span");
+        span.textContent = label + " %" + (total ? Math.round(count*100/total) : 0); ratios.appendChild(span);
+      }
       top.replaceChildren();
-      data.top.forEach((item, index) => {
+      data.top.forEach((item,index) => {
         const li = document.createElement("li"), rank = document.createElement("span"),
           title = document.createElement("span"), count = document.createElement("span");
-        rank.className = "viewer-rank"; rank.textContent = (index + 1) + ".";
+        rank.className = "viewer-rank"; rank.textContent = (index+1) + ".";
         title.className = "viewer-top-title"; title.textContent = item.title + " · " + item.kind;
         count.className = "viewer-top-count"; count.textContent = item.starts;
         li.append(rank,title,count); top.appendChild(li);
       });
       if (!data.top.length) { const li = document.createElement("li"); li.textContent = "Henüz izleme kaydı yok."; top.appendChild(li); }
-      status.textContent = data.first_seen
-        ? "Kayıt başlangıcı " + new Date(data.first_seen).toLocaleString("tr-TR") + " · Sütunlara gelerek sayıları görebilirsiniz."
-        : "İzleme kayıtları güncellemeden sonra birikmeye başlar.";
+      status.textContent = data.first_seen ? "Kayıt başlangıcı " + new Date(data.first_seen).toLocaleString("tr-TR") : "İzleme kayıtları güncellemeden sonra birikmeye başlar.";
     } catch (_) { status.textContent = "Analiz verileri alınamadı."; }
-    finally { busy = false; }
+    finally { busy = false; if (pending) { pending = false; load(); } }
   }
+  period.onchange = () => {
+    el("csv").href = "{{ url_for('viewer_monitor.analytics_csv') }}?period=" + period.value;
+    load();
+  };
   load();
-  setInterval(() => { if (!document.hidden && document.getElementById("viewer-auto").checked) load(); },60000);
+  setInterval(() => { if (!document.hidden && el("auto").checked) load(); },60000);
 })();
 </script>
 {% endblock %}
