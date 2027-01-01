@@ -33,3 +33,23 @@
 @keyframes selo-shake{0%,100%{transform:rotate(0)}25%{transform:rotate(-6deg)}75%{transform:rotate(6deg)}}
 @media(max-width:600px){.selo-mascot{right:10px;bottom:10px}.selo-character{width:62px;height:78px}}
 @media(prefers-reduced-motion:reduce){.selo-mascot *{animation:none!important;transition:none!important}}
+
+.selo-mascot-detail[hidden]{display:none!important}
+.selo-mascot-detail,.selo-notice-detail{display:inline-block;margin-top:6px;padding:3px 0!important;background:transparent!important;
+  background-image:none!important;border:0!important;box-shadow:none!important;color:#08776e!important;font:inherit;font-weight:700;cursor:pointer;text-decoration:underline}
+.selo-mascot[data-state="error"] .selo-mascot-bubble{cursor:pointer}
+.selo-error-dialog{width:min(560px,calc(100vw - 32px));max-height:85vh;overflow:auto;border:1px solid #d5e0e5;border-radius:14px;
+  padding:20px;background:#fff;color:#203247;box-shadow:0 12px 40px #18394b30}
+.selo-error-dialog::backdrop{background:#152d4080}
+.selo-error-dialog header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.selo-error-dialog h2{margin:0;color:#a33c34;font-size:1.2rem}
+.selo-error-dialog p{font-size:.9rem}
+.selo-error-text{white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;background:#f4f6f8;
+  border:1px solid #dce4eb;border-radius:8px;padding:12px;font-size:.8rem;color:#354657}
+.selo-error-hint{background:#eef6f4;border-radius:8px;padding:10px 12px;margin:12px 0;color:#245b55}
+.selo-error-hint p{margin:4px 0 0}
+.selo-error-close,.selo-error-done{background:#edf4f3!important;background-image:none!important;border:1px solid #c9dcd8!important;
+  border-radius:7px!important;color:#245b55!important;box-shadow:none!important;padding:6px 12px!important;cursor:pointer}
+.selo-error-close{font-size:18px;padding:2px 9px!important}
+
+.selo-notice-detail[hidden]{display:none!important}
