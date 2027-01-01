@@ -1,4 +1,5 @@
 <section id="update-available-notice" class="update-card" data-state="available"
+  data-mascot-only="{{ '1' if update_notice_mascot_only|default(false) else '0' }}"
   data-hide-complete="{{ '1' if update_notice_hide_complete|default(false) else '0' }}"
   data-status-url="{{ url_for('main.update_status') }}"
   data-check-url="{{ url_for('main.update_status', availability=1) }}"
@@ -19,7 +20,7 @@
   <a class="update-card-link" href="{{ url_for('main.updates') }}">Güncellemeleri aç <span aria-hidden="true">→</span></a>
 </section>
 <style>
-.update-card[hidden],.update-card-progress[hidden]{display:none!important}
+.update-card[data-mascot-only="1"][data-state="available"],.update-card[hidden],.update-card-progress[hidden]{display:none!important}
 .update-card{display:flex;align-items:center;gap:14px;padding:16px 18px;margin:12px 0 18px;border:1px solid #b8dfdc;border-left:4px solid #0e948b;border-radius:12px;background:linear-gradient(110deg,#e9f8f5,#f8fcfb);color:#164d49;box-shadow:0 3px 12px #164d4910}
 .update-card-icon{flex:none;display:grid;place-items:center;width:42px;height:42px;border-radius:11px;background:#d2eeea;color:#08776e}
 .update-card-icon svg{width:23px;height:23px}
