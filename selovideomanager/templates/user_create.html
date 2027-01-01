@@ -45,7 +45,7 @@
       </div>
     </details>
 
-    <div class="create-user-footer"><p class="muted">Hesap oluşturulduğunda seçilen paket ve Xtream erişimi etkinleşir.</p><div><a class="button button-secondary" href="{{ url_for('customers.index') }}">Cancel</a><button type="submit"><span aria-hidden="true">＋</span> Kullanıcıyı oluştur</button></div></div>
+    <div class="create-user-footer"><p class="muted">Hesap oluşturulduğunda seçilen paket ve Xtream erişimi etkinleşir.</p><div><a class="button button-secondary" href="{{ url_for('customers.index') }}">Cancel</a><button type="submit"><span aria-hidden="true">＋</span> Create user</button></div></div>
   </form>
   {% else %}
     <div class="empty-prerequisite"><p>Yeni kullanıcı eklemeden önce en az bir aktif paket oluşturmalısınız.</p><div class="prerequisite-actions"><a class="button button-primary" href="{{ url_for('packages.index') }}">Paketlere git</a><a class="button button-secondary" href="{{ url_for('customers.index') }}">Back to user list</a></div></div>
