@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Güvenlik Merkezi · SeloVideoManager{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>Selo Güvenlik Merkezi</h1>
+  <p>Yönetici oturumlarını ve giriş denemelerini takip et.</p>
+  <form method="post" action="{{ url_for('security.revoke_others') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="button button-secondary">Diğer oturumları kapat</button>
+  </form>
+  <h2>Açık oturumların</h2>
+  <div style="overflow:auto"><table class="data-table"><thead><tr><th>IP</th><th>Ülke</th><th>Cihaz / tarayıcı</th><th>Giriş (UTC)</th><th>Son erişim (UTC)</th><th>İşlem</th></tr></thead>
+  <tbody>{% for s in sessions %}<tr><td>{{ s.ip }}</td><td>{{ s.country or 'Bilinmiyor' }}</td><td style="overflow-wrap:anywhere;max-width:250px">{{ s.agent }}</td>
+    <td>{{ s.created }}</td><td>{{ s.seen }}</td><td>{% if s.current %}<strong>Bu oturum</strong>{% else %}
+    <form method="post" action="{{ url_for('security.revoke', session_id=s.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary">Kapat</button></form>{% endif %}</td>
+  </tr>{% else %}<tr><td colspan="6">Açık oturum yok.</td></tr>{% endfor %}</tbody></table></div>
+  <h2>Son giriş denemeleri</h2>
+  <div style="overflow:auto"><table class="data-table"><thead><tr><th>Kullanıcı</th><th>IP</th><th>Ülke</th><th>Sonuç</th><th>Zaman (UTC)</th></tr></thead>
+  <tbody>{% for e in events %}<tr><td>{{ e.username }}</td><td>{{ e.ip }}</td><td>{{ e.country or 'Bilinmiyor' }}</td><td>{{ 'Başarılı' if e.success else 'Başarısız' }}</td><td>{{ e.created_at }}</td></tr>
+  {% else %}<tr><td colspan="5">Henüz giriş kaydı yok.</td></tr>{% endfor %}</tbody></table></div>
+  <p>Ülke bilgisi mevcut yerel IP kayıtlarında bulunursa gösterilir. Yeni IP ve 15 dakikada en az 5 başarısız deneme bildirim oluşturur.</p>
+</section>
+{% endblock %}
