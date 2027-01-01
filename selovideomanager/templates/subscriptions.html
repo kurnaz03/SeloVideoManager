@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Abonelik Takibi · SeloVideoManager{% endblock %}
+{% block head_extra %}
+<style>
+.sub-head,.sub-filters,.sub-cards{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.sub-head{justify-content:space-between;margin-bottom:20px}
+.sub-cards{margin-bottom:20px;align-items:stretch}
+.sub-card,.sub-panel{background:var(--panel-bg,#fff);border:1px solid #d5e0e5;border-radius:10px;padding:16px}
+.sub-card{flex:1;min-width:145px}.sub-card strong{display:block;font-size:26px;margin-top:5px}
+.sub-filters{margin-bottom:16px;align-items:end}.sub-filters label{display:block;font-size:13px;margin-bottom:4px}
+.sub-filters select{padding:9px;border:1px solid #cbd5df;border-radius:7px;background:transparent;color:inherit}
+.sub-scroll{overflow-x:auto}.sub-table{border-collapse:collapse;width:100%;text-align:left}
+.sub-table th,.sub-table td{padding:10px 12px;border:1px solid #d5e0e5;white-space:nowrap}
+.sub-table th{background:#d2eeeb;color:#195953}.sub-muted{opacity:.75;font-size:13px}
+.sub-badge{display:inline-block;padding:4px 8px;border-radius:5px;background:#fff0c2;color:#684a00}
+.sub-danger{background:#fce0dd;color:#9e2920}
+</style>
+{% endblock %}
+{% block content %}
+<header class="sub-head">
+  <div><h1>Abonelik Takibi</h1><p class="text-muted mb-0">Yaklaşan ve süresi dolan abonelikleri takip edin.</p></div>
+  <a class="button" href="{{ url_for('customers.index') }}">Kullanıcılar</a>
+</header>
+<div class="sub-cards">
+  <div class="sub-card"><div ><small class="text-muted">Önümüzdeki {{ days }} gün</small><strong class="fs-3 text-warning">{{ upcoming|length }}</strong></div></div>
+  <div class="sub-card"><div ><small class="text-muted">Son 30 günde süresi dolan</small><strong class="fs-3 text-danger">{{ expired|length }}</strong></div></div>
+  <div class="sub-card"><div ><small class="text-muted">Süresiz aktif abonelik</small><strong class="fs-3">{{ unlimited }}</strong></div></div>
+</div>
+<section class="sub-panel">
+  <form method="get" class="sub-filters">
+    <div><label class="form-label" for="days">Zaman aralığı</label>
+      <select class="form-select" name="days" id="days" onchange="this.form.submit()">
+        {% for n in [3,7,14,30] %}<option value="{{ n }}" {% if days == n %}selected{% endif %}>{{ n }} gün</option>{% endfor %}
+      </select>
+    </div>
+    <div><label class="form-label" for="view">Durum</label>
+      <select class="form-select" name="view" id="view" onchange="this.form.submit()">
+        <option value="upcoming" {% if view == 'upcoming' %}selected{% endif %}>Yakında dolacak</option>
+        <option value="expired" {% if view == 'expired' %}selected{% endif %}>Süresi dolan</option>
+      </select>
+    </div>
+    <button class="button" type="submit">Filtrele</button>
+  </form>
+  <div class="sub-scroll">
+    <table class="sub-table">
+      <thead style="background:#d2eeeb;color:#195953"><tr><th>ID</th><th>Kullanıcı</th><th>Paket</th><th>Bitiş zamanı</th><th>Durum</th><th>İşlem</th></tr></thead>
+      <tbody>
+      {% for item in (upcoming if view == 'upcoming' else expired) %}
+        <tr><td>{{ item.id }}</td><td><strong>{{ item.name }}</strong><br><small class="text-muted">{{ item.username }}</small></td>
+        <td>{{ item.package_name }}</td><td><time datetime="{{ item.expires_at }}">{{ item.expiry_text }}</time></td>
+        <td>{% if view == 'expired' %}<span class="sub-badge sub-danger">Süresi doldu</span>{% elif item.remaining_hours < 24 %}<span class="sub-badge sub-danger">{{ item.remaining_hours }} saat kaldı</span>{% else %}<span class="sub-badge">{{ item.remaining_days }} gün kaldı</span>{% endif %}</td>
+        <td><a class="button" href="{{ url_for('customers.index', _anchor='user-' ~ item.id) }}">Kullanıcıya git</a></td></tr>
+      {% else %}
+        <tr><td colspan="6" class="text-center text-muted py-4">Bu aralıkta abonelik bulunamadı.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+<script>
+document.querySelectorAll('time[datetime]').forEach(el => {
+  const date = new Date(el.dateTime);
+  if (!Number.isNaN(date.getTime())) el.textContent = date.toLocaleString('tr-TR');
+});
+</script>
+{% endblock %}
