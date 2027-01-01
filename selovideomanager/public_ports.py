@@ -30,6 +30,9 @@ def with_port(url, port):
     if not port:
         return url
     parts = urlsplit(url)
+    # HTTPS is served by the public TLS reverse proxy, not the HTTP M3U listener.
+    if parts.scheme == "https":
+        return url
     host = parts.hostname
     if not host or parts.scheme not in ("http", "https"):
         return url
