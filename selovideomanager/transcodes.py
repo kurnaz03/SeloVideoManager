@@ -2141,6 +2141,9 @@ def agent_fail(job_id):
         (error, job_id, server["id"]),
     ).rowcount
     db.commit()
+    if changed:
+        from .error_center import safe_record
+        safe_record(db, "transcodes", error, server["name"])
     return jsonify(ok=True, status="failed") if changed else (jsonify(error="İş etkin değil."), 409)
 
 
@@ -2222,6 +2225,8 @@ def _local_process(app, row):
             (str(error)[:500], str(error)[:8000], job_id),
         )
         db.commit()
+        from .error_center import safe_record
+        safe_record(db, "transcodes", str(error), "Ana sunucu")
     finally:
         with _active_local_processes_lock:
             _active_local_processes.pop(job_id, None)

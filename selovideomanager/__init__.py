@@ -269,6 +269,7 @@ def create_app(test_config=None):
     csrf.init_app(app)
     login_manager.init_app(app)
 
+    from .error_center import bp as error_center_bp, install as install_error_center
     from .routes import bp
     from .balance import bp as balance_bp
     from .movies import bp as movies_bp
@@ -288,6 +289,8 @@ def create_app(test_config=None):
     from .transcodes import bp as transcodes_bp, ensure_worker as ensure_transcode_worker, init_db as init_transcodes_db
     from .vod_channels import bp as vod_channels_bp, ensure_worker as ensure_vod_channels_worker, init_db as init_vod_channels_db
 
+    app.register_blueprint(error_center_bp)
+    install_error_center(app)
     app.register_blueprint(bp)
     app.register_blueprint(balance_bp)
     app.register_blueprint(movies_bp)
