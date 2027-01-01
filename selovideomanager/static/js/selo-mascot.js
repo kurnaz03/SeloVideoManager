@@ -5,7 +5,7 @@
   let timer, state = "", lastUpdate = "", errorText = "";
   const dialog = document.getElementById("selo-error-dialog"), bubble = mascot.querySelector(".selo-mascot-bubble");
   const detail = mascot.querySelector(".selo-mascot-detail");
-  let previousFocus;
+  let previousFocus, retryAction = null;
   function hintFor(text) {
     if (/unsupported channel layout|aac.*encoder|opening encoder/i.test(text))
       return "Ses kanal düzenini ve seçilen ses kodlayıcısını kontrol edin. Gerekirse uyumlu bir ses profili seçin.";
@@ -23,16 +23,46 @@
       return "FFmpeg hata çıktısını ve seçilen video ile ses profilini kontrol edin.";
     return "İşlemin ayrıntılı günlüğünü kontrol edin. Bu mesaj tek başına kesin nedeni belirlemeye yetmeyebilir.";
   }
-  function openDetails(text) {
+  function openDetails(text, options = {}) {
     if (!dialog) return;
     const value = String(text || errorText || "Ayrıntılı hata mesajı sağlanmadı.");
     dialog.querySelector(".selo-error-text").textContent = value;
     dialog.querySelector(".selo-error-hint p").textContent = hintFor(value);
+    retryAction = typeof options.retry === "function" ? options.retry : null;
+    dialog.querySelector(".selo-error-retry").hidden = !retryAction;
+    dialog.querySelector(".selo-error-feedback").textContent = "";
     if (!dialog.open) { previousFocus = document.activeElement; dialog.showModal(); }
   }
   if (dialog) {
     dialog.querySelector(".selo-error-close").onclick = dialog.querySelector(".selo-error-done").onclick = () => dialog.close();
-    dialog.addEventListener("close", () => { if (previousFocus?.isConnected) previousFocus.focus(); });
+    dialog.querySelector(".selo-error-retry").onclick = () => {
+      const action = retryAction;
+      dialog.close();
+      if (action) action();
+    };
+    dialog.querySelector(".selo-error-copy").onclick = async () => {
+      const feedback = dialog.querySelector(".selo-error-feedback");
+      const report = (dialog.querySelector(".selo-error-text").textContent + "\n\nKontrol önerisi: " +
+        dialog.querySelector(".selo-error-hint p").textContent)
+        .replace(/([?&](?:password|passwd|token|api_key|apikey|key|secret|username|user)=)[^&\s]+/gi, "$1[redacted]")
+        .replace(/(https?:\/\/)[^/\s@]+@/gi, "$1[redacted]@")
+        .replace(/(\/(?:live|movie|series)\/)[^/\s]+\/[^/\s]+\//gi, "$1[redacted]/[redacted]/");
+      try {
+        if (!navigator.clipboard?.writeText) throw new Error("clipboard unavailable");
+        await navigator.clipboard.writeText(report);
+        feedback.textContent = "Rapor kopyalandı.";
+      } catch (_) {
+        const field = document.createElement("textarea");
+        field.value = report; field.setAttribute("readonly", "");
+        field.style.position = "fixed"; field.style.opacity = "0";
+        dialog.appendChild(field); field.select();
+        let copied = false;
+        try { copied = document.execCommand("copy"); } catch (_) {}
+        field.remove();
+        feedback.textContent = copied ? "Rapor kopyalandı." : "Kopyalama izni yok. Hata metnini seçerek kopyalayabilirsiniz.";
+      }
+    };
+    dialog.addEventListener("close", () => { retryAction = null; if (previousFocus?.isConnected) previousFocus.focus(); });
     dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
   }
   bubble.addEventListener("click", () => { if (state === "error") openDetails(errorText); });
