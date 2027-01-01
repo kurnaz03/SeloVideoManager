@@ -7,6 +7,7 @@
 </header>
 
 {% set update_notice_hide_complete = true %}
+{% set update_notice_mascot_only = true %}
 {% include "_update_notice.html" %}
 <section aria-label="Abonelik özeti" style="display:flex;gap:12px;flex-wrap:wrap;margin:12px 0">
   <a href="{{ url_for('customers.subscriptions', view='today') }}" style="flex:1;background:#fce0dd;color:#9e2920;border-radius:8px;padding:12px;text-decoration:none">Bugün dolacak <strong>{{ subscription_today }}</strong></a>
