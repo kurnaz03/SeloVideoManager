@@ -27,7 +27,7 @@ from urllib.error import HTTPError, URLError
 import urllib.request
 from urllib.request import Request, urlopen
 
-AGENT_SOFTWARE_VERSION = 24
+AGENT_SOFTWARE_VERSION = 25
 
 CONFIG_PATH = Path(os.environ.get("SELO_AGENT_CONFIG", "/etc/selovideomanager-agent.env"))
 DATA_DIR = Path(os.environ.get("SELO_AGENT_DATA", "/var/lib/selovideomanager-agent"))
@@ -383,6 +383,7 @@ def collect_metrics():
         "ram_used_percent": ram_percent,
         "disk_total_gib": disk_total,
         "disk_free_gib": disk_free,
+        "ffmpeg_available": bool(shutil.which("ffmpeg")),
         "gpu_name": gpu_name,
         "gpu_driver": gpu_driver,
         "gpu_status": gpu_status,

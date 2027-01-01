@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}Sistem Sağlığı · SeloVideoManager{% endblock %}
+{% block content %}
+<section class="panel health-panel" data-url="{{ url_for('system_health.data') }}">
+  <h1>Sistem Sağlığı</h1>
+  <p>Sunucu ölçümleri dakikada bir kaydedilir. Son 24 saati buradan izleyebilirsin.</p>
+  <div id="health-alerts" role="status"></div>
+  <div id="health-servers" class="health-grid"></div>
+  <h2>24 saatlik geçmiş</h2>
+  <div class="health-controls">
+    <label>Sunucu <select id="health-server"></select></label>
+    <label>Ölçüm <select id="health-metric">
+      <option value="load_percent">Çekirdek başına yük (%)</option>
+      <option value="ram_percent">RAM (%)</option><option value="disk_percent">Disk (%)</option>
+      <option value="rx_mbps">Network input (Mbps)</option><option value="tx_mbps">Network output (Mbps)</option>
+    </select></label>
+  </div>
+  <svg id="health-chart" viewBox="0 0 760 250" role="img" aria-label="Ölçüm geçmişi grafiği"></svg>
+  <p id="health-updated" role="status">Ölçümler bekleniyor…</p>
+  <p>Yük yüzdesi, bir dakikalık sistem yükünün çekirdek sayısına oranıdır. GPU durumu mevcut ajan testine dayanır.</p>
+</section>
+<style>
+.health-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:16px 0}
+.health-card{border:1px solid #d5e0e5;border-radius:10px;padding:14px;background:#fff;color:#203247}
+.health-card h3{margin:0 0 8px;font-size:1rem}.health-card p{margin:4px 0;font-size:.86rem}
+.health-good{color:#087b70}.health-bad{color:#b42318}.health-alert{padding:9px 12px;border:1px solid #f1c0b9;background:#fff3f2;color:#9e3026;border-radius:8px;margin:5px 0}
+.health-controls{display:flex;gap:12px;flex-wrap:wrap}.health-controls label{display:grid;gap:4px}
+#health-chart{display:block;width:100%;max-height:300px;margin-top:12px;background:#f8fafc;border:1px solid #dce5eb;border-radius:8px}
+</style>
+<script>
+(() => {
+  const panel = document.querySelector('.health-panel'), cards = document.getElementById('health-servers'),
+    alertBox = document.getElementById('health-alerts'), server = document.getElementById('health-server'),
+    metric = document.getElementById('health-metric'), chart = document.getElementById('health-chart'),
+    updated = document.getElementById('health-updated');
+  let servers = [];
+  const ns = 'http://www.w3.org/2000/svg';
+  function svg(tag, attrs, text) {
+    const node = document.createElementNS(ns, tag);
+    Object.entries(attrs).forEach(([k,v]) => node.setAttribute(k,v));
+    if (text !== undefined) node.textContent = text;
+    chart.appendChild(node); return node;
+  }
+  function draw() {
+    chart.replaceChildren();
+    const item = servers.find(s => String(s.id) === server.value);
+    const end = Date.now(), start = end - 86400000, key = metric.value;
+    const points = (item?.samples || []).filter(p => Number.isFinite(p[key]) && Date.parse(p.time) >= start);
+    const max = key.endsWith('percent') ? Math.max(100, ...points.map(p => p[key])) : Math.max(1, ...points.map(p => p[key]));
+    const x = t => 55 + Math.max(0, Math.min(1, (t-start)/(end-start))) * 685;
+    const y = n => 208 - n/max*185;
+    for (let i=0;i<=4;i++) {
+      const n = max*i/4, pos = y(n);
+      svg('line',{x1:55,x2:740,y1:pos,y2:pos,stroke:'#dce5eb'});
+      svg('text',{x:48,y:pos+4,'text-anchor':'end',fill:'#536579','font-size':11}, Number(n.toFixed(1)));
+    }
+    for (let i=0;i<=4;i++) {
+      const t=start+(end-start)*i/4;
+      svg('text',{x:x(t),y:232,'text-anchor':i===0?'start':i===4?'end':'middle',fill:'#536579','font-size':11},
+        new Date(t).toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'}));
+    }
+    let segment = [], last = 0;
+    function flush() {
+      if (segment.length > 1) svg('polyline',{points:segment.join(' '),fill:'none',stroke:'#078c83','stroke-width':2});
+      else if (segment.length === 1) { const [cx,cy] = segment[0].split(','); svg('circle',{cx,cy,r:3,fill:'#078c83'}); }
+      segment = [];
+    }
+    for (const p of points) {
+      const t=Date.parse(p.time);
+      if (last && t-last > 120000) flush();
+      segment.push(x(t)+','+y(p[key])); last=t;
+    }
+    flush();
+    if (!points.length) svg('text',{x:395,y:110,'text-anchor':'middle',fill:'#536579','font-size':14},'Henüz ölçüm yok');
+  }
+  function line(card, text, cls) {
+    const p=document.createElement('p'); p.textContent=text; if (cls) p.className=cls; card.appendChild(p);
+  }
+  const pct = n => n == null ? '—' : n+'%';
+  async function refresh() {
+    try {
+      const response=await fetch(panel.dataset.url,{cache:'no-store'});
+      if (!response.ok || response.redirected) throw Error();
+      const data=await response.json(), selected=server.value;
+      servers=data.servers; cards.replaceChildren(); server.replaceChildren(); alertBox.replaceChildren();
+      for (const s of servers) {
+        const last=s.samples[s.samples.length-1]; if (!last) continue;
+        const card=document.createElement('article'); card.className='health-card';
+        const title=document.createElement('h3'); title.textContent=s.name; card.appendChild(title);
+        line(card,last.online?'Çevrimiçi':'Çevrimdışı',last.online?'health-good':'health-bad');
+        line(card,'Yük '+pct(last.load_percent)+' · RAM '+pct(last.ram_percent)+' · Disk '+pct(last.disk_percent));
+        line(card,'Input '+(last.rx_mbps ?? '—')+' / Output '+(last.tx_mbps ?? '—')+' Mbps');
+        line(card,'FFmpeg '+(last.ffmpeg == null?'Bilinmiyor':last.ffmpeg?'Mevcut':'Bulunamadı'));
+        line(card,'GPU '+(last.gpu || '—')+' · '+({ready:'Hazır',test_failed:'Test başarısız',install_failed:'Kurulum başarısız',
+          offline:'Çevrimdışı',detected:'Algılandı',unknown:'Bilinmiyor',none:'Yok',testing:'Test sürüyor'}[last.gpu_status] || last.gpu_status));
+        cards.appendChild(card);
+        const option=document.createElement('option'); option.value=s.id; option.textContent=s.name; server.appendChild(option);
+      }
+      if ([...server.options].some(o=>o.value===selected)) server.value=selected;
+      for (const a of data.alerts) {
+        const p=document.createElement('div'); p.className='health-alert'; p.textContent=a.name+' · '+a.message; alertBox.appendChild(p);
+      }
+      if (!data.alerts.length) alertBox.textContent='Aktif kritik uyarı yok.';
+      updated.textContent='Son yenileme '+new Date().toLocaleTimeString('tr-TR');
+      draw();
+    } catch (_) { updated.textContent='Ölçümler alınamadı. Oturumu ve bağlantıyı kontrol edin.'; }
+  }
+  server.addEventListener('change',draw); metric.addEventListener('change',draw);
+  refresh(); setInterval(refresh,60000);
+})();
+</script>
+{% endblock %}

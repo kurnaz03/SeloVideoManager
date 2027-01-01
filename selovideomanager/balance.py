@@ -1158,6 +1158,10 @@ def agent_heartbeat():
             server["id"],
         ),
     )
+    if isinstance(payload.get("ffmpeg_available"), bool):
+        db.execute("""INSERT INTO health_agent_status(server_id,ffmpeg) VALUES(?,?)
+                      ON CONFLICT(server_id) DO UPDATE SET ffmpeg=excluded.ffmpeg, updated_at=CURRENT_TIMESTAMP""",
+                   (server["id"], int(payload["ffmpeg_available"])))
     db.commit()
     # A newly online worker can pick up queued work that was waiting on the main server.
     from .downloader import _choose_worker_server
