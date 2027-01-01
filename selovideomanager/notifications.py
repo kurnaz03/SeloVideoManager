@@ -168,3 +168,16 @@ def open_item(notification_id):
         (current_user.id, notification_id, row["revision"]))
     db.commit()
     return redirect(url_for(TARGETS.get(row["kind"], "notifications.index")))
+
+
+@bp.get("/preview")
+@login_required
+def preview():
+    db = get_db()
+    sync_errors(db)
+    rows = _rows(db)[:6]
+    unread = db.execute("""SELECT count(*) FROM notification n LEFT JOIN notification_state s
+        ON s.notification_id=n.id AND s.user_id=? AND s.revision=n.revision
+        WHERE s.notification_id IS NULL""", (current_user.id,)).fetchone()[0]
+    return jsonify(unread=unread, items=[{"title": r["title"], "kind": r["kind"],
+                   "read": bool(r["is_read"]), "updated_at": r["updated_at"]} for r in rows])
