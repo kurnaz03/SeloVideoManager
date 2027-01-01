@@ -1,45 +1,61 @@
-"""Read-only live viewer monitor for authenticated VOD channel sessions."""
+"""Live viewer monitor for authenticated media sessions."""
 from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, jsonify, render_template, request
 from flask_login import login_required
 
 from . import get_db
+from .tv_runtime import TV_ID_BASE
 
 bp = Blueprint("viewer_monitor", __name__, url_prefix="/viewers")
 LEASE_SECONDS = 120
 PAGE_SIZE = 50
+KINDS = {"vod": "VOD Kanal", "movie": "Film", "series": "Dizi", "radio": "Radyo", "tv": "TV"}
 
 
-def _snapshot(channel_id=None, page=1, query=""):
+def _snapshot(kind="", content="", page=1, query=""):
     db = get_db()
     cutoff = (datetime.now(timezone.utc) - timedelta(seconds=LEASE_SECONDS)).replace(microsecond=0).isoformat()
-    channels = [dict(row) for row in db.execute(
-        """SELECT ch.id,ch.name,ch.is_enabled,COUNT(s.id) AS connections
-           FROM vod_live_channel ch LEFT JOIN media_user_stream_session s
-           ON s.media_type='live' AND s.media_id=ch.id AND s.last_seen_at>=?
-           GROUP BY ch.id ORDER BY connections DESC,ch.name COLLATE NOCASE""", (cutoff,))]
-    where = " WHERE s.media_type='live' AND s.last_seen_at>=?"
-    params = [cutoff]
-    if channel_id is not None:
-        where += " AND s.media_id=?"
-        params.append(channel_id)
+    source = f"""WITH sessions AS (
+        SELECT s.id AS connection_id, s.media_id,
+          CASE WHEN s.media_type='live' AND s.media_id >= {TV_ID_BASE} THEN 'tv'
+               WHEN s.media_type='live' THEN 'vod'
+               WHEN s.media_type='movie' THEN 'movie'
+               WHEN s.media_type='episode' THEN 'series'
+               WHEN s.media_type='radio' THEN 'radio' END AS kind,
+          coalesce(nullif(s.media_title,''), ch.name, 'İçerik #' || s.media_id) AS title,
+          u.username, s.ip_address, s.started_at, s.last_seen_at
+        FROM media_user_stream_session s JOIN media_user u ON u.id=s.user_id
+        LEFT JOIN vod_live_channel ch ON s.media_type='live' AND s.media_id < {TV_ID_BASE} AND ch.id=s.media_id
+        WHERE s.last_seen_at >= ? AND s.media_id IS NOT NULL
+          AND s.media_type IN ('live','movie','episode','radio')
+    ) """
+    contents = [dict(row) for row in db.execute(
+        source + """SELECT kind,media_id,title,COUNT(*) AS connections FROM sessions
+                    GROUP BY kind,media_id,title ORDER BY connections DESC,title COLLATE NOCASE""", (cutoff,)
+    )]
+    counts = {key: 0 for key in KINDS}
+    for item in contents:
+        counts[item["kind"]] += item["connections"]
+    where, params = " WHERE 1=1", [cutoff]
+    if kind in KINDS:
+        where += " AND kind=?"
+        params.append(kind)
+    if content:
+        where += " AND kind || ':' || media_id = ?"
+        params.append(content)
     if query:
-        where += " AND (instr(lower(ch.name), lower(?)) > 0 OR instr(lower(u.username), lower(?)) > 0 OR instr(lower(coalesce(s.ip_address,'')), lower(?)) > 0)"
+        where += " AND (instr(lower(title),lower(?))>0 OR instr(lower(username),lower(?))>0 OR instr(lower(coalesce(ip_address,'')),lower(?))>0)"
         params.extend([query, query, query])
-    source = (" FROM media_user_stream_session s JOIN vod_live_channel ch ON ch.id=s.media_id"
-              " JOIN media_user u ON u.id=s.user_id")
-    total = db.execute("SELECT COUNT(*)" + source + where, params).fetchone()[0]
+    total = db.execute(source + "SELECT COUNT(*) FROM sessions" + where, params).fetchone()[0]
     pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
     page = max(1, min(page, pages))
-    rows = db.execute(
-        "SELECT s.id AS connection_id,ch.id AS channel_id,ch.name AS channel_name,u.username,s.ip_address,"
-        "s.started_at,s.last_seen_at" + source + where +
-        " ORDER BY s.last_seen_at DESC,s.id LIMIT ? OFFSET ?",
-        params + [PAGE_SIZE, (page - 1) * PAGE_SIZE]).fetchall()
-    return {"channels": channels, "connections": [dict(row) for row in rows],
-            "total": total, "all_connections": sum(ch["connections"] for ch in channels),
-            "page": page, "pages": pages, "lease_seconds": LEASE_SECONDS}
+    rows = db.execute(source + "SELECT * FROM sessions" + where +
+                      " ORDER BY last_seen_at DESC,connection_id LIMIT ? OFFSET ?",
+                      params + [PAGE_SIZE, (page - 1) * PAGE_SIZE]).fetchall()
+    return {"contents": contents, "counts": counts, "kinds": KINDS,
+            "connections": [dict(row) for row in rows], "total": total,
+            "all_connections": sum(counts.values()), "page": page, "pages": pages}
 
 
 @bp.get("")
@@ -51,12 +67,14 @@ def index():
 @bp.get("/status")
 @login_required
 def status():
-    channel_id = request.args.get("channel_id", type=int)
+    kind = request.args.get("kind", "")
+    content = request.args.get("content", "")[:80]
     page = request.args.get("page", 1, type=int) or 1
     query = request.args.get("q", "").strip()[:100]
-    response = jsonify(_snapshot(channel_id, page, query))
+    response = jsonify(_snapshot(kind if kind in KINDS else "", content, page, query))
     response.headers["Cache-Control"] = "private, no-store"
     return response
+
 
 @bp.post("/disconnect")
 @login_required
@@ -71,7 +89,7 @@ def disconnect():
         db.execute("BEGIN IMMEDIATE")
         row = db.execute(
             """SELECT user_id, client_key, media_type, media_id FROM media_user_stream_session
-               WHERE id=? AND media_type='live'""", (connection_id,)
+               WHERE id=? AND media_type IN ('live','movie','episode','radio')""", (connection_id,)
         ).fetchone()
         if not row or not row["client_key"] or row["media_id"] is None:
             db.rollback()
