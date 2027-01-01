@@ -1,7 +1,9 @@
 """Live viewer monitor for authenticated media sessions."""
+import csv
+import io
 from datetime import datetime, timedelta, timezone
 
-from flask import Blueprint, jsonify, render_template, request
+from flask import Blueprint, Response, jsonify, render_template, request
 from flask_login import login_required
 
 from . import get_db
@@ -109,37 +111,91 @@ def disconnect():
     response.headers["Cache-Control"] = "private, no-store"
     return response
 
+def _analytics_period():
+    period = request.args.get("period", "24h")
+    if period not in {"24h", "7d"}:
+        period = "24h"
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    duration = timedelta(days=7) if period == "7d" else timedelta(hours=24)
+    return period, now, now - duration
+
+
+def _kind_label(media_type, media_id):
+    kind = {"movie": "movie", "episode": "series", "radio": "radio"}.get(media_type)
+    if media_type == "live":
+        kind = "tv" if media_id >= TV_ID_BASE else "vod"
+    return KINDS.get(kind, "Diğer")
+
+
+def _analytics_items(db, since, until, limit=None):
+    sql = """SELECT media_type,media_id,title,COUNT(*) AS starts
+             FROM viewer_activity WHERE started_at >= ? AND started_at <= ?
+             GROUP BY media_type,media_id,title ORDER BY starts DESC,title COLLATE NOCASE"""
+    args = [since.isoformat(), until.isoformat()]
+    if limit is not None:
+        sql += " LIMIT ?"
+        args.append(limit)
+    return [{"title": row["title"], "kind": _kind_label(row["media_type"], row["media_id"]),
+             "starts": row["starts"]} for row in db.execute(sql, args)]
+
+
 @bp.get("/analytics")
 @login_required
 def analytics():
     db = get_db()
-    now = datetime.now(timezone.utc).replace(microsecond=0)
-    hour = now.replace(minute=0, second=0)
-    first = hour - timedelta(hours=23)
+    period, now, since = _analytics_period()
+    count = 7 if period == "7d" else 24
+    step = timedelta(days=1) if period == "7d" else timedelta(hours=1)
     buckets = []
-    for i in range(24):
-        start = first + timedelta(hours=i)
-        end = start + timedelta(hours=1)
-        count = db.execute(
+    for i in range(count):
+        start = since + step * i
+        end = start + step
+        sessions = db.execute(
             """SELECT COUNT(*) FROM viewer_activity
                WHERE started_at < ? AND last_seen_at >= ?""",
             (end.isoformat(), start.isoformat()),
         ).fetchone()[0]
-        buckets.append({"hour": start.isoformat(), "sessions": count})
-    since = (now - timedelta(hours=24)).isoformat()
-    top = db.execute(
-        """SELECT media_type,media_id,title,COUNT(*) AS starts
-           FROM viewer_activity WHERE started_at >= ?
-           GROUP BY media_type,media_id,title ORDER BY starts DESC,title COLLATE NOCASE LIMIT 10""",
-        (since,),
+        buckets.append({"hour": start.isoformat(), "sessions": sessions})
+    groups = db.execute(
+        """SELECT media_type,media_id,COUNT(*) AS starts FROM viewer_activity
+           WHERE started_at >= ? AND started_at <= ? GROUP BY media_type,media_id""",
+        (since.isoformat(), now.isoformat()),
     ).fetchall()
-    items = []
-    for row in top:
-        kind = {"movie": "movie", "episode": "series", "radio": "radio"}.get(row["media_type"])
-        if row["media_type"] == "live":
-            kind = "tv" if row["media_id"] >= TV_ID_BASE else "vod"
-        items.append({"title": row["title"], "kind": KINDS.get(kind, "Diğer"), "starts": row["starts"]})
+    counts = {label: 0 for label in KINDS.values()}
+    for row in groups:
+        label = _kind_label(row["media_type"], row["media_id"])
+        counts[label] = counts.get(label, 0) + row["starts"]
+    peak = db.execute(
+        """SELECT substr(started_at,1,13) AS hour,COUNT(*) AS starts FROM viewer_activity
+           WHERE started_at >= ? AND started_at <= ?
+           GROUP BY substr(started_at,1,13) ORDER BY starts DESC,hour LIMIT 1""",
+        (since.isoformat(), now.isoformat()),
+    ).fetchone()
     first_seen = db.execute("SELECT MIN(started_at) FROM viewer_activity").fetchone()[0]
-    response = jsonify(hours=buckets, top=items, first_seen=first_seen)
+    response = jsonify(hours=buckets, top=_analytics_items(db, since, now, 10),
+                       first_seen=first_seen, period=period, counts=counts,
+                       peak={"hour": peak["hour"] + ":00:00+00:00", "starts": peak["starts"]} if peak else None)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+def _csv_safe(value):
+    text = str(value)
+    unsafe = ("=", "+", "-", "@", chr(9), chr(13))
+    return "'" + text if text.startswith(unsafe) or text.lstrip().startswith(unsafe) else text
+
+
+@bp.get("/analytics.csv")
+@login_required
+def analytics_csv():
+    period, now, since = _analytics_period()
+    items = _analytics_items(get_db(), since, now)
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(["Tür", "İçerik", "Başlatılan oturum"])
+    for item in items:
+        writer.writerow([_csv_safe(item["kind"]), _csv_safe(item["title"]), item["starts"]])
+    response = Response(chr(0xfeff) + output.getvalue(), mimetype="text/csv")
+    response.headers["Content-Disposition"] = f'attachment; filename="izleyici-analizi-{period}.csv"'
     response.headers["Cache-Control"] = "private, no-store"
     return response
