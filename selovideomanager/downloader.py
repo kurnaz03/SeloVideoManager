@@ -310,11 +310,12 @@ def _download_hls(app, row, target_dir, report_lines):
     if row["audio_url"]:
         urls.append(row["audio_url"])
     from .hls_proxy import relay
-    with relay(urls, _validate_public_url, _PublicRedirectHandler) as local_urls:
-        return _download_hls_relayed(app, row, target_dir, report_lines, local_urls)
+    info = {}
+    with relay(urls, _validate_public_url, _PublicRedirectHandler, info=info) as local_urls:
+        return _download_hls_relayed(app, row, target_dir, report_lines, local_urls, info)
 
 
-def _download_hls_relayed(app, row, target_dir, report_lines, urls):
+def _download_hls_relayed(app, row, target_dir, report_lines, urls, info=None):
     job_id = int(row["id"])
     destination = _unique_path(target_dir / f"HLS [job{job_id}].mp4")
     temporary = destination.with_name("." + destination.name + ".part.mp4")
@@ -330,14 +331,43 @@ def _download_hls_relayed(app, row, target_dir, report_lines, urls):
                                    start_new_session=True)
         _update(app, job_id, process_pid=process.pid)
         assert process.stdout is not None
+        last_report = time.monotonic()
+        last_bytes = 0
+        metrics = {}
         for line in process.stdout:
             _wait_job_control(app, job_id, process.pid)
             key, _, value = line.strip().partition("=")
-            if key == "total_size" and value.isdigit():
-                _update(app, job_id, downloaded_bytes=int(value))
-            elif key not in {"frame", "fps", "bitrate", "total_size", "out_time_us",
-                             "out_time_ms", "out_time", "dup_frames", "drop_frames",
-                             "speed", "progress"}:
+            if key in {"total_size", "out_time_us", "speed"}:
+                metrics[key] = value
+            elif key == "progress":
+                now = time.monotonic()
+                if now - last_report >= 1 or value == "end":
+                    try:
+                        size = temporary.stat().st_size
+                    except OSError:
+                        size = 0
+                    reported = metrics.get("total_size", "")
+                    if reported.isdigit():
+                        size = max(size, int(reported))
+                    rate = max(0, size - last_bytes) / max(now - last_report, 0.001)
+                    duration = (info or {}).get("duration_seconds") or 0
+                    try:
+                        media_seconds = max(0, int(metrics.get("out_time_us", "0")) / 1_000_000)
+                    except (ValueError, TypeError):
+                        media_seconds = 0
+                    percent = min(99.9, media_seconds * 100 / duration) if duration else 0
+                    eta = None
+                    try:
+                        media_rate = float(metrics.get("speed", "").rstrip("x").strip())
+                        if duration and media_rate > 0:
+                            eta = max(0, int((duration - media_seconds) / media_rate))
+                    except (ValueError, TypeError):
+                        pass
+                    _update(app, job_id, downloaded_bytes=size, speed=_format_rate(rate),
+                            progress=percent, eta_seconds=eta)
+                    last_report, last_bytes = now, size
+            elif key not in {"frame", "fps", "bitrate", "out_time_ms", "out_time",
+                             "dup_frames", "drop_frames"}:
                 report_lines.append(line.rstrip())
         if process.wait() != 0 or not temporary.is_file() or not temporary.stat().st_size:
             raise RuntimeError("HLS akışı indirilemedi; bağlantıları ve FFmpeg günlüğünü kontrol edin.")
