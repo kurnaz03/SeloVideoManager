@@ -39,6 +39,7 @@
         <a class="nav-link {{ 'active' if (request.endpoint == 'main.settings' or (request.endpoint and request.endpoint.startswith('youtube_session.'))) else '' }}" href="{{ url_for('main.settings') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.6.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.6-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.9l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.6-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.6.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.9Z"/></svg><span>Ayarlar</span></a>
         <a class="nav-link {{ 'active' if request.endpoint == 'main.storage' else '' }}" href="{{ url_for('main.storage') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span>Depolama</span></a>
         <a class="nav-link {{ 'active' if request.endpoint == 'main.servers' else '' }}" href="{{ url_for('main.servers') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="8" rx="2"/><rect x="3" y="13" width="18" height="8" rx="2"/><path d="M7 7h.01M7 17h.01M11 7h6M11 17h6"/></svg><span>Sunucular</span></a>
+        <a class="nav-link {{ 'active' if request.endpoint and request.endpoint.startswith('notifications.') else '' }}" href="{{ url_for('notifications.index') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M9 21h6"/></svg><span>Bildirim Merkezi</span></a>
         <a class="nav-link {{ 'active' if request.endpoint and request.endpoint.startswith('system_health.') else '' }}" href="{{ url_for('system_health.index') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg><span>Sistem Sağlığı</span></a>
         <a class="nav-link {{ 'active' if request.endpoint and request.endpoint.startswith('error_center.') else '' }}" href="{{ url_for('error_center.index') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 20h20L12 3zM12 9v5m0 3h.01"/></svg><span>Selo Hata Merkezi</span></a>
         <a class="nav-link {{ 'active' if request.endpoint in ['main.updates', 'main.update_status'] else '' }}" href="{{ url_for('main.updates') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9A7 7 0 0 1 18 6l2 2M4 16l2 2a7 7 0 0 0 12.5-3"/></svg><span>Güncellemeler</span></a>
@@ -55,7 +56,10 @@
     <div class="main-region">
       <header class="topbar">
         <button class="menu-toggle" id="menu-toggle" type="button" aria-label="Menüyü aç" aria-controls="app-sidebar" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
-        <div class="topbar-title">{% if request.endpoint and request.endpoint.startswith('system_health.') %}Sistem Sağlığı{% elif request.endpoint and request.endpoint.startswith('error_center.') %}Selo Hata Merkezi{% elif request.endpoint and request.endpoint.startswith('viewer_monitor.') %}Canlı izleyiciler{% elif request.endpoint == 'main.dashboard' %}Dashboard{% elif request.endpoint == 'movies.categories' %}Film Kategorileri{% elif request.endpoint in ['series.library', 'series.library_player'] %}Diziler{% elif request.endpoint == 'series.schedule' %}Bugünkü diziler{% elif request.endpoint and request.endpoint.startswith('series.') %}Dizi Kategorileri{% elif request.endpoint and request.endpoint.startswith('bouquets.') %}Bouquetler{% elif request.endpoint and request.endpoint.startswith('packages.') %}Paketler{% elif request.endpoint == 'customers.subscriptions' %}Abonelik Takibi{% elif request.endpoint and request.endpoint.startswith('customers.') %}Kullanıcılar{% elif request.endpoint and request.endpoint.startswith('movies.') %}Filmler{% elif request.endpoint and request.endpoint.startswith('transcodes.') %}Video Dönüştürme{% elif request.endpoint and request.endpoint.startswith('downloader.') %}YouTube İndirici{% elif request.endpoint and request.endpoint.startswith('youtube_session.') %}YouTube Oturumu{% elif request.endpoint == 'main.settings' %}Ayarlar{% elif request.endpoint == 'main.storage' %}Depolama{% elif request.endpoint == 'main.servers' %}Sunucular{% elif request.endpoint in ['main.updates', 'main.update_status'] %}Güncellemeler{% else %}SeloVideoManager{% endif %}</div>
+        <div class="topbar-title">{% if request.endpoint and request.endpoint.startswith('notifications.') %}Bildirim Merkezi{% elif request.endpoint and request.endpoint.startswith('system_health.') %}Sistem Sağlığı{% elif request.endpoint and request.endpoint.startswith('error_center.') %}Selo Hata Merkezi{% elif request.endpoint and request.endpoint.startswith('viewer_monitor.') %}Canlı izleyiciler{% elif request.endpoint == 'main.dashboard' %}Dashboard{% elif request.endpoint == 'movies.categories' %}Film Kategorileri{% elif request.endpoint in ['series.library', 'series.library_player'] %}Diziler{% elif request.endpoint == 'series.schedule' %}Bugünkü diziler{% elif request.endpoint and request.endpoint.startswith('series.') %}Dizi Kategorileri{% elif request.endpoint and request.endpoint.startswith('bouquets.') %}Bouquetler{% elif request.endpoint and request.endpoint.startswith('packages.') %}Paketler{% elif request.endpoint == 'customers.subscriptions' %}Abonelik Takibi{% elif request.endpoint and request.endpoint.startswith('customers.') %}Kullanıcılar{% elif request.endpoint and request.endpoint.startswith('movies.') %}Filmler{% elif request.endpoint and request.endpoint.startswith('transcodes.') %}Video Dönüştürme{% elif request.endpoint and request.endpoint.startswith('downloader.') %}YouTube İndirici{% elif request.endpoint and request.endpoint.startswith('youtube_session.') %}YouTube Oturumu{% elif request.endpoint == 'main.settings' %}Ayarlar{% elif request.endpoint == 'main.storage' %}Depolama{% elif request.endpoint == 'main.servers' %}Sunucular{% elif request.endpoint in ['main.updates', 'main.update_status'] %}Güncellemeler{% else %}SeloVideoManager{% endif %}</div>
+        <a id="selo-notification-link" class="selo-notification-link" href="{{ url_for('notifications.index') }}" aria-label="Bildirim Merkezi">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M9 21h6"/></svg><span id="selo-notification-count" hidden></span>
+        </a>
         <div class="topbar-user"><span class="user-avatar" aria-hidden="true">{{ current_user.username[:1]|upper }}</span><span class="user-name">{{ current_user.username }}</span></div>
       </header>
       <main class="wrap">
@@ -75,8 +79,29 @@
     </div>
   </div>
   {% include "_selo_mascot.html" %}
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/selo-mascot.css', v='v110116') }}">
-  <script src="{{ url_for('static', filename='js/selo-mascot.js', v='v110116') }}" defer></script>
+  <style>
+  .selo-notification-link{position:relative;display:grid;place-items:center;width:34px;height:34px;color:#08776e;border-radius:8px;text-decoration:none}
+  .selo-notification-link svg{width:21px;height:21px}.selo-notification-link:hover{background:#e2f2ef}
+  #selo-notification-count:not([hidden]){position:absolute;top:-3px;right:-5px;background:#b42318;color:white;border-radius:12px;padding:1px 5px;font-size:10px;font-weight:700}
+  </style>
+  <script>
+  document.addEventListener("DOMContentLoaded", () => {
+    const badge = document.getElementById("selo-notification-count");
+    async function refreshNotifications() {
+      try {
+        const response = await fetch("{{ url_for('notifications.count') }}", {cache:"no-store"});
+        if (!response.ok || response.redirected) return;
+        const data = await response.json();
+        badge.hidden = !data.unread;
+        badge.textContent = data.unread > 99 ? "99+" : String(data.unread);
+        document.getElementById("selo-notification-link").setAttribute("aria-label", "Bildirim Merkezi, " + data.unread + " okunmamış");
+      } catch (_) {}
+    }
+    refreshNotifications(); setInterval(refreshNotifications, 60000);
+  });
+  </script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/selo-mascot.css', v='v110117') }}">
+  <script src="{{ url_for('static', filename='js/selo-mascot.js', v='v110117') }}" defer></script>
   <script>
   document.addEventListener("DOMContentLoaded", () => {
     let previous = "";

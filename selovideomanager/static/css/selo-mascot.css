@@ -64,3 +64,6 @@
 .selo-mascot-update-link{display:inline-block;margin-top:7px;color:#08776e;font-weight:700;text-decoration:underline}
 .selo-mascot[data-state="update"] .selo-wave{animation:selo-wave .75s ease-in-out 4}
 .selo-mascot[data-state="update"] .selo-mascot-bubble{border-color:#85c9bf}
+
+.selo-mascot-home{display:block;flex:none;pointer-events:auto;border-radius:8px;line-height:0}
+.selo-mascot-home:focus-visible{outline:2px solid #08776e;outline-offset:3px}
