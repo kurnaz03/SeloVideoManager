@@ -1,0 +1,35 @@
+.selo-mascot[hidden]{display:none!important}
+.selo-mascot{position:fixed;right:20px;bottom:20px;z-index:1050;display:flex;align-items:end;gap:4px;
+  max-width:min(360px,calc(100vw - 24px));pointer-events:none;color:#17394a}
+.selo-character{width:88px;height:108px;flex:none;overflow:visible;filter:drop-shadow(0 3px 4px #163b4b28)}
+.selo-body,.selo-wave,.selo-head,.selo-eyes{transform-box:view-box}
+.selo-body{transform-origin:60px 139px}.selo-wave{transform-origin:37px 101px}
+.selo-head{transform-origin:63px 98px}.selo-eyes{transform-origin:64px 75px}
+.selo-brows,.selo-frown{opacity:0}
+.selo-mascot-bubble{position:relative;align-self:center;background:#fff;border:1px solid #cfe2e1;
+  box-shadow:0 4px 16px #18394b22;border-radius:12px;padding:10px 24px 10px 12px;min-width:100px;
+  font-size:.8rem;line-height:1.35;overflow-wrap:anywhere;pointer-events:auto}
+.selo-mascot-title,.selo-mascot-message{display:block}.selo-mascot-title{color:#087b70;margin-bottom:3px}
+.selo-mascot-close{position:absolute;top:3px;right:3px;width:21px;height:21px;padding:0!important;
+  background:transparent!important;background-image:none!important;border:0!important;box-shadow:none!important;
+  color:#536579!important;border-radius:50%;font-size:16px;line-height:1;cursor:pointer;pointer-events:auto}
+.selo-mascot-close:hover{background:#e5efef!important}
+.selo-mascot[data-state="welcome"] .selo-wave{animation:selo-wave .75s ease-in-out 4}
+.selo-mascot[data-state="welcome"] .selo-head{animation:selo-tilt 2s ease-in-out 2}
+.selo-mascot[data-state="loading"] .selo-body{animation:selo-float 1.3s ease-in-out infinite}
+.selo-mascot[data-state="loading"] .selo-eyes{animation:selo-blink 2s ease-in-out infinite}
+.selo-mascot[data-state="success"] .selo-body{animation:selo-jump .65s ease-in-out 4}
+.selo-mascot[data-state="success"] .selo-wave{animation:selo-wave .65s ease-in-out 4}
+.selo-mascot[data-state="error"] .selo-brows,.selo-mascot[data-state="error"] .selo-frown{opacity:1}
+.selo-mascot[data-state="error"] .selo-smile{opacity:0}
+.selo-mascot[data-state="error"] .selo-head{animation:selo-shake .36s ease-in-out 4}
+.selo-mascot[data-state="error"] .selo-mascot-title{color:#b43e35}
+.selo-mascot[data-state="error"] .selo-mascot-bubble{border-color:#e4b7b2}
+@keyframes selo-wave{0%,100%{transform:rotate(0)}50%{transform:rotate(-25deg)}}
+@keyframes selo-tilt{0%,100%{transform:rotate(0)}50%{transform:rotate(5deg)}}
+@keyframes selo-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+@keyframes selo-blink{0%,44%,52%,100%{transform:scaleY(1)}48%{transform:scaleY(.12)}}
+@keyframes selo-jump{0%,100%{transform:translateY(0) scaleY(1)}15%{transform:scaleY(.94)}45%{transform:translateY(-13px)}75%{transform:translateY(0) scaleY(.95)}}
+@keyframes selo-shake{0%,100%{transform:rotate(0)}25%{transform:rotate(-6deg)}75%{transform:rotate(6deg)}}
+@media(max-width:600px){.selo-mascot{right:10px;bottom:10px}.selo-character{width:62px;height:78px}}
+@media(prefers-reduced-motion:reduce){.selo-mascot *{animation:none!important;transition:none!important}}
