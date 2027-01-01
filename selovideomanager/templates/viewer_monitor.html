@@ -23,7 +23,38 @@
     <span id="viewer-page">1 / 1</span><button class="button button-secondary" id="viewer-next" type="button">Sonraki ›</button></div>
   <p class="viewer-note">Son erişimden sonra en fazla 2 dakika çevrimiçi sayılır. Panelin kaydetmediği doğrudan yayın bağlantıları görünmez.</p>
 </section>
+<section class="card viewer-analytics" aria-label="İzleyici analizi">
+  <header><h2>İzleyici analizi</h2><p>Son 24 saatlik oturum hareketleri</p></header>
+  <div class="viewer-analytics-grid">
+    <article class="viewer-analysis-panel">
+      <h3>Saatlik izleme</h3><p>Her saat içinde erişim kaydedilen oturum sayısı.</p>
+      <div id="viewer-chart" class="viewer-chart" role="img" aria-label="Saatlik izleme oturumları"></div>
+      <p id="viewer-analytics-status" role="status">Analiz yükleniyor…</p>
+    </article>
+    <article class="viewer-analysis-panel">
+      <h3>En çok izlenen 10 içerik</h3><p>Son 24 saatte başlatılan oturumlara göre.</p>
+      <ol id="viewer-top" class="viewer-top"></ol>
+    </article>
+  </div>
+</section>
 <style>
+.viewer-analytics{margin-top:20px}
+.viewer-analytics h2,.viewer-analytics h3{margin:0 0 5px}
+.viewer-analytics p{font-size:.85rem;color:#667085;margin:0 0 12px}
+.viewer-analytics-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px}
+.viewer-analysis-panel{border:1px solid #dce4eb;border-radius:10px;padding:16px;min-width:0;background:#fff}
+.viewer-chart{height:170px;display:flex;align-items:end;gap:4px;padding-top:12px;border-bottom:1px solid #dce4eb;margin:12px 0}
+.viewer-chart-col{flex:1;min-width:0;height:100%;display:flex;align-items:end;position:relative}
+.viewer-chart-bar{width:100%;min-height:2px;background:#279e91;border-radius:4px 4px 0 0}
+.viewer-chart-col:hover .viewer-chart-bar{background:#146b62}
+.viewer-top{list-style:none;padding:0;margin:0}
+.viewer-top li{display:flex;align-items:center;gap:9px;padding:7px 0;border-bottom:1px solid #e8edf2;font-size:.86rem}
+.viewer-top li:last-child{border-bottom:0}
+.viewer-rank{color:#667085;min-width:20px}
+.viewer-top-title{flex:1;overflow-wrap:anywhere}
+.viewer-top-count{background:#e5f4f0;color:#17685e;border-radius:16px;padding:3px 8px;white-space:nowrap}
+@media(max-width:850px){.viewer-analytics-grid{grid-template-columns:1fr}}
+
 .viewer-toolbar,.viewer-pages,.viewer-kinds{display:flex;align-items:stretch;gap:4px;flex-wrap:nowrap;overflow-x:auto;margin:14px 0 20px;border-bottom:1px solid #dce4eb;padding:0 2px}
 .viewer-kinds button{display:inline-flex!important;align-items:center;justify-content:center;gap:8px;flex:0 0 auto;
   background:transparent!important;background-image:none!important;border:0!important;border-bottom:3px solid transparent!important;
@@ -125,6 +156,49 @@
   setInterval(() => { if (el("auto").checked && !document.hidden) refresh(); },10000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden && el("auto").checked) refresh(); });
   refresh();
+})();
+</script>
+<script>
+(() => {
+  const chart = document.getElementById("viewer-chart"), top = document.getElementById("viewer-top"),
+    status = document.getElementById("viewer-analytics-status");
+  let busy = false;
+  async function load() {
+    if (busy) return;
+    busy = true;
+    try {
+      const response = await fetch("{{ url_for('viewer_monitor.analytics') }}", {cache:"no-store"});
+      if (!response.ok) throw new Error();
+      const data = await response.json(), max = Math.max(1,...data.hours.map(h => h.sessions));
+      chart.replaceChildren();
+      const descriptions = [];
+      for (const hour of data.hours) {
+        const col = document.createElement("div"), bar = document.createElement("div");
+        const label = new Date(hour.hour).toLocaleString("tr-TR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
+        const desc = label + " · " + hour.sessions + " oturum";
+        col.className = "viewer-chart-col"; col.title = desc; bar.className = "viewer-chart-bar";
+        bar.style.height = (hour.sessions / max * 100) + "%";
+        col.appendChild(bar); chart.appendChild(col); descriptions.push(desc);
+      }
+      chart.setAttribute("aria-label", descriptions.join("; "));
+      top.replaceChildren();
+      data.top.forEach((item, index) => {
+        const li = document.createElement("li"), rank = document.createElement("span"),
+          title = document.createElement("span"), count = document.createElement("span");
+        rank.className = "viewer-rank"; rank.textContent = (index + 1) + ".";
+        title.className = "viewer-top-title"; title.textContent = item.title + " · " + item.kind;
+        count.className = "viewer-top-count"; count.textContent = item.starts;
+        li.append(rank,title,count); top.appendChild(li);
+      });
+      if (!data.top.length) { const li = document.createElement("li"); li.textContent = "Henüz izleme kaydı yok."; top.appendChild(li); }
+      status.textContent = data.first_seen
+        ? "Kayıt başlangıcı " + new Date(data.first_seen).toLocaleString("tr-TR") + " · Sütunlara gelerek sayıları görebilirsiniz."
+        : "İzleme kayıtları güncellemeden sonra birikmeye başlar.";
+    } catch (_) { status.textContent = "Analiz verileri alınamadı."; }
+    finally { busy = false; }
+  }
+  load();
+  setInterval(() => { if (!document.hidden && document.getElementById("viewer-auto").checked) load(); },60000);
 })();
 </script>
 {% endblock %}
