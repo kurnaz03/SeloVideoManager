@@ -9,6 +9,10 @@
     <button class="button button-secondary" id="viewer-refresh" type="button">Yenile</button>
   </div>
   <div id="viewer-kinds" class="viewer-kinds"></div>
+  <div class="viewer-toolbar viewer-geo-filters">
+    <label>Sunucu <select id="viewer-server"><option value="">Tüm sunucular</option></select></label>
+    <label>Ülke <select id="viewer-country"><option value="">Tüm ülkeler</option></select></label>
+  </div>
   <div class="viewer-toolbar">
     <label>İçerik <select id="viewer-content"><option value="">Tüm içerikler</option></select></label>
     <label>Arama <input id="viewer-search" type="search" maxlength="100" placeholder="İçerik, kullanıcı veya IP"></label>
@@ -16,12 +20,19 @@
   </div>
   <p id="viewer-message" role="status"></p>
   <div class="viewer-table-wrap"><table class="viewer-table">
-    <thead><tr><th>Tür</th><th>İçerik</th><th>Kullanıcı</th><th>IP adresi</th><th>Başlangıç</th><th>Son erişim</th><th>İşlem</th></tr></thead>
+    <thead><tr><th>Tür</th><th>İçerik</th><th>Kullanıcı</th><th>IP adresi</th><th>Ülke</th><th>Kaynak sunucu</th><th>Başlangıç</th><th>Son erişim</th><th>İşlem</th></tr></thead>
     <tbody id="viewer-rows"></tbody>
   </table></div>
   <div class="viewer-pages"><button class="button button-secondary" id="viewer-prev" type="button">‹ Önceki</button>
     <span id="viewer-page">1 / 1</span><button class="button button-secondary" id="viewer-next" type="button">Sonraki ›</button></div>
-  <p class="viewer-note">Son erişimden sonra en fazla 2 dakika çevrimiçi sayılır. Panelin kaydetmediği doğrudan yayın bağlantıları görünmez.</p>
+  <p class="viewer-note">Ülke bilgisi mevcut IP önbelleğinden alınır; önbellekte bulunmayanlar bilinmeyen olarak gösterilir. Kaynak sunucu yayın originini gösterir. Son erişimden sonra en fazla 2 dakika çevrimiçi sayılır. Panelin kaydetmediği doğrudan yayın bağlantıları görünmez.</p>
+</section>
+<section class="card viewer-distribution">
+  <h2>Canlı dağılım</h2>
+  <div class="viewer-analytics-grid">
+    <article class="viewer-analysis-panel"><h3>Kaynak sunucular</h3><div id="viewer-server-list"></div></article>
+    <article class="viewer-analysis-panel"><h3>İlk 10 ülke</h3><div id="viewer-country-list"></div></article>
+  </div>
 </section>
 <section class="card viewer-analytics" aria-label="İzleyici analizi">
   <header><h2>İzleyici analizi</h2><p>Kaydedilen izleme oturumları</p></header>
@@ -43,7 +54,16 @@
   </div>
 </section>
 <style>
-.viewer-analytics{margin-top:20px}
+.viewer-analytics,.viewer-distribution{margin-top:20px}
+.viewer-distribution h2{margin:0 0 12px}
+.viewer-distribution-row{display:flex!important;align-items:center;gap:8px;width:100%;padding:7px 4px!important;
+  background:transparent!important;background-image:none!important;border:0!important;box-shadow:none!important;
+  color:#354657!important;text-align:left;cursor:pointer}
+.viewer-distribution-row:hover{background:#edf5f5!important}
+.viewer-distribution-row span:first-child{min-width:85px;flex:1}
+.viewer-distribution-track{height:6px;flex:1;background:#e4ecef;border-radius:6px;overflow:hidden}
+.viewer-distribution-fill{height:100%;background:#279e91;border-radius:6px}
+.viewer-distribution-row strong{min-width:26px;text-align:right}
 .viewer-analysis-tools,.viewer-analysis-summary,#viewer-ratios{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .viewer-analysis-tools{justify-content:space-between;margin-bottom:12px}
 .viewer-analysis-summary{justify-content:space-between;margin-bottom:14px;padding:10px;background:#eef5f4;border-radius:8px;color:#245b55}
@@ -84,7 +104,7 @@
 <script>
 (() => {
   const el = id => document.getElementById("viewer-" + id);
-  const content = el("content"), search = el("search"), rows = el("rows"), kinds = el("kinds");
+  const content = el("content"), search = el("search"), rows = el("rows"), kinds = el("kinds"), server = el("server"), country = el("country");
   let kind = "", page = 1, pages = 1, busy = false, pending = false, timer, signature = "";
   const time = value => { const d = new Date(value); return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString("tr-TR"); };
   function paint(data) {
@@ -116,7 +136,7 @@
     rows.replaceChildren();
     for (const item of data.connections) {
       const row = document.createElement("tr");
-      for (const value of [data.kinds[item.kind], item.title, item.username, item.ip_address || "—", time(item.started_at), time(item.last_seen_at)]) {
+      for (const value of [data.kinds[item.kind], item.title, item.username, item.ip_address || "—", item.country_name, item.server_name, time(item.started_at), time(item.last_seen_at)]) {
         const cell = document.createElement("td"); cell.textContent = value; row.appendChild(cell);
       }
       const cell = document.createElement("td"), button = document.createElement("button");
@@ -136,7 +156,7 @@
     }
     if (!data.connections.length) {
       const row = document.createElement("tr"), cell = document.createElement("td");
-      cell.colSpan = 7; cell.textContent = "Aktif bağlantı bulunamadı."; row.appendChild(cell); rows.appendChild(row);
+      cell.colSpan = 9; cell.textContent = "Aktif bağlantı bulunamadı."; row.appendChild(cell); rows.appendChild(row);
     }
     page = data.page; pages = data.pages;
     el("count").textContent = data.total + " bağlantı"; el("page").textContent = page + " / " + pages;
@@ -146,25 +166,67 @@
   async function refresh() {
     if (busy) { pending = true; return; }
     busy = true;
-    const params = new URLSearchParams({page:String(page),kind,content:content.value,q:search.value.trim()});
+    const params = new URLSearchParams({page:String(page),kind,content:content.value,q:search.value.trim(),server:server.value,country:country.value});
     const key = params.toString();
     try {
       const response = await fetch("{{ url_for('viewer_monitor.status') }}?" + params, {cache:"no-store"});
       if (!response.ok) throw new Error();
       const data = await response.json();
-      const current = new URLSearchParams({page:String(page),kind,content:content.value,q:search.value.trim()}).toString();
+      const current = new URLSearchParams({page:String(page),kind,content:content.value,q:search.value.trim(),server:server.value,country:country.value}).toString();
       if (current === key) paint(data); else pending = true;
     } catch (_) { el("message").textContent = "Bağlantı bilgisi alınamadı. Görünen veriler güncel olmayabilir."; }
     finally { busy = false; if (pending) { pending = false; refresh(); } }
   }
+  let distributionBusy = false, distributionSignature = "";
+  async function refreshDistribution() {
+    if (distributionBusy) return;
+    distributionBusy = true;
+    try {
+      const response = await fetch("{{ url_for('viewer_monitor.live_distribution') }}", {cache:"no-store"});
+      if (!response.ok) return;
+      const data = await response.json(), sig = JSON.stringify(data);
+      if (sig === distributionSignature) return;
+      distributionSignature = sig;
+      function list(target, entries, key, select) {
+        const node = el(target); node.replaceChildren();
+        const max = Math.max(1,...entries.map(item => item.connections));
+        if (!entries.length) { const p = document.createElement("p"); p.textContent = "Aktif bağlantı yok."; node.appendChild(p); }
+        for (const item of entries) {
+          const button = document.createElement("button"), name = document.createElement("span"),
+            track = document.createElement("div"), fill = document.createElement("div"), count = document.createElement("strong");
+          button.type = "button"; button.className = "viewer-distribution-row";
+          name.textContent = item.name; count.textContent = item.connections;
+          track.className = "viewer-distribution-track"; fill.className = "viewer-distribution-fill";
+          fill.style.width = (item.connections / max * 100) + "%"; track.appendChild(fill);
+          button.append(name,track,count);
+          button.onclick = () => { select.value = item[key]; page = 1; refresh(); };
+          node.appendChild(button);
+        }
+      }
+      list("server-list",data.servers,"id",server);
+      list("country-list",data.countries.slice(0,10),"code",country);
+      for (const [select, entries, key, label, all] of [
+        [server,data.servers,"id","name","Tüm sunucular"],
+        [country,data.countries,"code","name","Tüm ülkeler"]]) {
+        const selected = select.value;
+        select.replaceChildren(new Option(all,""));
+        for (const item of entries) select.add(new Option(item[label] + " · " + item.connections,item[key]));
+        if (selected && !Array.from(select.options).some(o => o.value === selected))
+          select.add(new Option(selected + " · 0",selected));
+        select.value = selected;
+      }
+    } catch (_) { /* Keep the last known options. */ }
+    finally { distributionBusy = false; }
+  }
+  server.onchange = country.onchange = () => { page = 1; refresh(); };
   content.onchange = () => { page = 1; refresh(); };
   search.oninput = () => { page = 1; clearTimeout(timer); timer = setTimeout(refresh,250); };
-  el("refresh").onclick = refresh;
+  el("refresh").onclick = () => { refresh(); refreshDistribution(); };
   el("prev").onclick = () => { if (page > 1) { page--; refresh(); } };
   el("next").onclick = () => { if (page < pages) { page++; refresh(); } };
-  setInterval(() => { if (el("auto").checked && !document.hidden) refresh(); },10000);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && el("auto").checked) refresh(); });
-  refresh();
+  setInterval(() => { if (el("auto").checked && !document.hidden) { refresh(); refreshDistribution(); } },10000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && el("auto").checked) { refresh(); refreshDistribution(); } });
+  refresh(); refreshDistribution();
 })();
 </script>
 <script>
