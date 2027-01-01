@@ -333,7 +333,7 @@ def customer_stream(user, cid, filename, server_id=None, segment_url=None):
         result = Response(re.sub(r"(?m)^seg_\d+\.ts$",
             lambda m: segment_url(sid, m.group()), result), mimetype="application/vnd.apple.mpegurl")
     try:
-        session_id = _reserve_stream_slot(user, "live", TV_ID_BASE + cid, row["name"])
+        session_id = _reserve_stream_slot(user, "live", TV_ID_BASE + cid, row["name"], sid)
     except Exception:
         result.close()
         raise
