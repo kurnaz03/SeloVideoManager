@@ -3,7 +3,7 @@
 {% block content %}
 <header class="page-intro">
   <div><h1>{{ profile.name }} · Videolar</h1><p>Bu profilin gizli Vod Channels kategorisindeki içerikler. Kategoriden kaldırmak medya dosyasını silmez.</p></div>
-  <a class="button button-secondary" href="{{ url_for('transcodes.profile_list') }}">Profillere dön</a>
+  <a class="button button-secondary" href="{{ url_for('transcodes.profile_list') }}">Back to profiles</a>
 </header>
 <style>
 .profile-empty{padding:1.4rem;border:1px dashed #cbd7e1;border-radius:14px;text-align:center;color:#63788a}
@@ -12,7 +12,7 @@
   {% if videos %}
   <div class="movie-table-wrap">
     <table class="movie-table">
-      <thead><tr><th>Video</th><th>Çözünürlük</th><th>Format</th><th>Süre</th><th>Boyut</th><th>İşlem</th></tr></thead>
+      <thead><tr><th>Video</th><th>Resolution</th><th>Format</th><th>Duration</th><th>Boyut</th><th>Action</th></tr></thead>
       <tbody>
       {% for video in videos %}
         <tr>

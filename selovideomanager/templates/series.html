@@ -8,23 +8,23 @@
 {% block content %}
 <header class="page-intro">
   <div><h1>{{ category.name }}</h1><p>TMDB’den bulup ekle; mevcut sezon bilgileri otomatik alınır.</p></div>
-  <div class="top-actions"><a class="action-link" href="#series-query">+ Dizi ekle</a><a class="action-link button-secondary" href="{{ url_for('series.categories') }}">Dizi kategorileri</a></div>
+  <div class="top-actions"><a class="action-link" href="#series-query">+ Add series</a><a class="action-link button-secondary" href="{{ url_for('series.categories') }}">Series categories</a></div>
 </header>
 
 <section class="card series-search-card" id="series-search-card">
   <form class="series-search-form" method="get" action="{{ url_for('series.category', category_id=category.id) }}" data-suggest-url="{{ url_for('series.suggestions', category_id=category.id) }}" data-add-url="{{ url_for('series.add_from_tmdb', category_id=category.id) }}" data-csrf="{{ csrf_token() }}" data-category-id="{{ category.id }}" data-detail-url="{{ url_for('series.detail', series_id=0) }}" data-move-url="{{ url_for('series.change_category', series_id=0) }}">
-    <label for="series-query">Dizi adını yaz</label>
-    <div class="series-search-controls"><input id="series-query" name="q" type="search" value="{{ query }}" placeholder="Örn. Kurtlar Vadisi"><button type="submit">Önerileri ara</button></div>
+    <label for="series-query">Enter series name</label>
+    <div class="series-search-controls"><input id="series-query" name="q" type="search" value="{{ query }}" placeholder="E.g. Valley of the Wolves"><button type="submit">Search suggestions</button></div>
     {{ fields(request.args.get('broadcast_channel', ''), request.args.getlist('air_days'), weekdays) }}
   </form>
   <div class="series-live-results" id="series-live-results" aria-live="polite"></div>
   {% if search_error %}<div class="notice error" role="status">{{ search_error }}</div>{% endif %}
   {% if query and search_results %}
     <div class="series-search-results">
-      <h2>Arama sonuçları</h2>
+      <h2>Search results</h2>
       {% for item in search_results %}
       <article class="series-result">
-        {% if item.poster_url %}<img src="{{ item.poster_url }}" alt="{{ item.name }} afişi" loading="lazy">{% else %}<div class="series-poster-placeholder">Dizi</div>{% endif %}
+        {% if item.poster_url %}<img src="{{ item.poster_url }}" alt="{{ item.name }} afişi" loading="lazy">{% else %}<div class="series-poster-placeholder">Series</div>{% endif %}
         <div class="series-result-info">
           <h3>{{ item.name or item.original_name }}</h3>
           {% if item.first_air_date %}<p class="muted">{{ item.first_air_date[:4] }} · {{ item.first_air_date }}</p>{% endif %}
@@ -33,13 +33,13 @@
         {% if item.existing %}
           <div class="series-result-actions">
             <p class="muted">Zaten kayıtlı · {{ item.existing.category_name or 'Kategorisiz' }}</p>
-            <a class="action-link" href="{{ url_for('series.detail', series_id=item.existing.id) }}">Kaydı aç</a>
+            <a class="action-link" href="{{ url_for('series.detail', series_id=item.existing.id) }}">Open record</a>
             {% if item.existing.category_id != category.id %}
             <form method="post" action="{{ url_for('series.change_category', series_id=item.existing.id) }}" onsubmit="return confirm('Mevcut dizi bu kategoriye taşınsın mı?')">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <input type="hidden" name="category_id" value="{{ category.id }}">
               <input type="hidden" name="return_to_category" value="1">
-              <button type="submit">Bu kategoriye taşı</button>
+              <button type="submit">Move to this category</button>
             </form>
             {% endif %}
           </div>
@@ -49,7 +49,7 @@
           <input type="hidden" name="tmdb_id" value="{{ item.id }}">
           <input type="hidden" name="broadcast_channel" value="{{ request.args.get('broadcast_channel', '') }}">
           {% for day in request.args.getlist('air_days') %}<input type="hidden" name="air_days" value="{{ day }}">{% endfor %}
-          <button type="submit">Dizi ekle</button>
+          <button type="submit">Add series</button>
         </form>
         {% endif %}
       </article>
@@ -68,13 +68,13 @@
     {% for item in series %}
       <div class="series-list-row">
         <a class="series-list-main" href="{{ url_for('series.detail', series_id=item.id) }}">
-          {% if item.poster_path %}<img src="https://image.tmdb.org/t/p/w185{{ item.poster_path }}" alt="" loading="lazy">{% else %}<span class="series-poster-placeholder">Dizi</span>{% endif %}
+          {% if item.poster_path %}<img src="https://image.tmdb.org/t/p/w185{{ item.poster_path }}" alt="" loading="lazy">{% else %}<span class="series-poster-placeholder">Series</span>{% endif %}
           <span class="series-list-name"><strong>{{ item.name }}</strong><small>{% if item.first_air_date %}{{ item.first_air_date[:4] }} · {% endif %}{{ item.season_count }} sezon</small></span>
           <span class="category-row-arrow" aria-hidden="true">›</span>
         </a>
         <form class="series-list-delete" method="post" action="{{ url_for('series.delete_series', series_id=item.id) }}" onsubmit="return confirm('Dizi, sezon kayıtları ve sunucudaki bağlı bölüm dosyaları kalıcı olarak silinsin mi?')">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button type="submit">Diziyi sil</button>
+          <button type="submit">Delete series</button>
         </form>
       </div>
     {% endfor %}
@@ -150,8 +150,8 @@
 
       if (item.existing) {
         const actions = make("div", "series-result-actions");
-        actions.append(make("p", "muted", "Zaten kayıtlı · " + (item.existing.category_name || "Kategorisiz")));
-        const link = make("a", "action-link", "Kaydı aç");
+        actions.append(make("p", "muted", "Zaten kayıtlı · " + (item.existing.category_name || "Uncategorized")));
+        const link = make("a", "action-link", "Open record");
         link.href = form.dataset.detailUrl.replace("/0", "/" + item.existing.id);
         actions.append(link);
         if (String(item.existing.category_id) !== form.dataset.categoryId) {
@@ -170,7 +170,7 @@
             field.value = value;
             move.append(field);
           }
-          const button = make("button", "", "Bu kategoriye taşı");
+          const button = make("button", "", "Move to this category");
           button.type = "submit";
           move.append(button);
           actions.append(move);

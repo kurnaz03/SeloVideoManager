@@ -2,18 +2,18 @@
 {% block title %}Radyo Live kanalları · SeloVideoManager{% endblock %}
 {% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/radio-ui.css', v='v1') }}">{% endblock %}
 {% block content %}
-<header class="page-intro"><div><h1>Radyo Live kanalları</h1><p>Loop video ve canlı radyo sesini HLS olarak birleştir.</p></div></header>
+<header class="page-intro"><div><h1>Radio Live channels</h1><p>Loop video ve canlı radyo sesini HLS olarak birleştir.</p></div></header>
 {% include "radio_nav.html" %}
 
 {% macro fields(item=none) %}
-  <label>Kanal adı<input name="name" maxlength="100" required value="{{ item.name if item else '' }}"></label>
-  <label>Radyo kategorisi<select name="category_id" required><option value="">Kategori seçin</option>
+  <label>Channel name<input name="name" maxlength="100" required value="{{ item.name if item else '' }}"></label>
+  <label>Radyo kategorisi<select name="category_id" required><option value="">Select category</option>
   {% for c in categories %}<option value="{{ c.id }}" {% if item and item.category_id == c.id %}selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></label>
-  <label>Loop şablonu<select name="template_id"><option value="">Kategori varsayılanı</option>
+  <label>Loop şablonu<select name="template_id"><option value="">Category default</option>
   {% for t in templates %}<option value="{{ t.id }}" {% if item and item.template_id == t.id %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></label>
-  <label>Radyo yayın adresi (M3U8 / MP3 / AAC)<input type="url" name="audio_url" required placeholder="https://radio.example/live.m3u8" value="{{ item.audio_url if item else '' }}"></label>
-  <label>Yayın sunucusu<select name="stream_server_id">
-    <option value="main" {% if not item or not item.stream_server_id %}selected{% endif %}>Ana sunucu</option>
+  <label>Radio stream URL (M3U8 / MP3 / AAC)<input type="url" name="audio_url" required placeholder="https://radio.example/live.m3u8" value="{{ item.audio_url if item else '' }}"></label>
+  <label>Streaming server<select name="stream_server_id">
+    <option value="main" {% if not item or not item.stream_server_id %}selected{% endif %}>Main server</option>
     {% for server in servers %}<option value="{{ server.id }}" {% if item and item.stream_server_id == server.id %}selected{% endif %}>{{ server.name }}</option>{% endfor %}
   </select></label>
 {% endmacro %}
@@ -22,24 +22,24 @@
   <summary>Yeni radyo kanalı</summary>
   <form method="post" action="{{ url_for('radio_live.create_channel') }}" class="radio-channel-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{{ fields() }}
-    <button class="button button-primary" {% if not categories or not templates %}disabled{% endif %}>Kanal oluştur</button>
+    <button class="button button-primary" {% if not categories or not templates %}disabled{% endif %}>Create channel</button>
   </form>
   <p>Önce kategori ve loop şablonu oluşturun. HTTP(S) M3U8 veya doğrudan MP3/AAC akış adresi kullanabilirsiniz. M3U/PLS dosyaları desteklenmez.</p>
   </details>
 </section>
 <section class="card radio-channel-card">
-  <div class="radio-section-head"><h2>Yayın kanalları</h2><span id="radio-count" class="radio-count"></span></div>
+  <div class="radio-section-head"><h2>Broadcast channels</h2><span id="radio-count" class="radio-count"></span></div>
   <div class="radio-filters">
-    <label>Kanal ara<input id="radio-search" type="search" placeholder="Kanal adı…"></label>
-    <label>Kategori<select id="radio-category"><option value="">Tüm kategoriler</option>
+    <label>Kanal ara<input id="radio-search" type="search" placeholder="Channel name…"></label>
+    <label>Kategori<select id="radio-category"><option value="">All categories</option>
       {% for cat in categories %}<option value="{{ cat.id }}">{{ cat.name }}</option>{% endfor %}</select></label>
-    <label>Sunucu<select id="radio-server"><option value="">Tüm sunucular</option><option value="main">Ana sunucu</option>
+    <label>Sunucu<select id="radio-server"><option value="">All servers</option><option value="main">Main server</option>
       {% for server in servers %}<option value="{{ server.id }}">{{ server.name }}</option>{% endfor %}</select></label>
-    <label>Durum<select id="radio-status"><option value="">Tüm durumlar</option><option value="live">Yayında</option>
-      <option value="starting">Hazırlanıyor</option><option value="stopped">Durduruldu</option>
-      <option value="stopping">Durduruluyor</option><option value="error">Hata</option></select></label>
+    <label>Status<select id="radio-status"><option value="">All statuses</option><option value="live">Live</option>
+      <option value="starting">Preparing</option><option value="stopped">Stopped</option>
+      <option value="stopping">Stopping</option><option value="error">Error</option></select></label>
   </div>
-  <button type="button" class="button button-secondary" id="radio-reset">Filtreleri temizle</button>
+  <button type="button" class="button button-secondary" id="radio-reset">Clear filters</button>
   <p id="radio-empty" hidden>Filtreye uyan kanal yok.</p>
   {% for c in channels %}
   <article class="radio-channel-row" data-channel="{{ c.id }}" data-enabled="{{ c.enabled }}" data-name="{{ c.name }}" data-category="{{ c.category_id }}" data-server="{{ c.stream_server_id or 'main' }}">
@@ -48,11 +48,11 @@
     <p class="radio-error" data-error>{{ c.last_error }}</p>
     <div class="radio-actions">
       {% if c.enabled %}
-      <form method="post" action="{{ url_for('radio_live.stop_channel',channel_id=c.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary">Durdur</button></form>
+      <form method="post" action="{{ url_for('radio_live.stop_channel',channel_id=c.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary">Stop</button></form>
       {% else %}
-      <form method="post" action="{{ url_for('radio_live.start_channel',channel_id=c.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary" {% if c.state != 'stopped' %}disabled{% endif %}>Başlat</button></form>
+      <form method="post" action="{{ url_for('radio_live.start_channel',channel_id=c.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary" {% if c.state != 'stopped' %}disabled{% endif %}>Start</button></form>
       {% endif %}
-      <button type="button" class="button button-secondary" data-preview="{{ url_for('radio_live.channel_hls',channel_id=c.id,filename='index.m3u8') }}" {% if c.state != 'live' %}disabled{% endif %}>Önizle</button>
+      <button type="button" class="button button-secondary" data-preview="{{ url_for('radio_live.channel_hls',channel_id=c.id,filename='index.m3u8') }}" {% if c.state != 'live' %}disabled{% endif %}>Preview</button>
       {% if not c.enabled and c.state == 'stopped' %}
       <form method="post" action="{{ url_for('radio_live.delete_channel',channel_id=c.id) }}" onsubmit="return confirm('Kanal ve üretilen HLS dosyaları silinsin mi?')">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary radio-danger">Sil</button>
@@ -60,21 +60,21 @@
       {% endif %}
     </div>
     {% if not c.enabled and c.state == 'stopped' %}
-    <details><summary>Kanalı düzenle</summary>
+    <details><summary>Edit channel</summary>
       <form method="post" action="{{ url_for('radio_live.edit_channel',channel_id=c.id) }}" class="radio-channel-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{{ fields(c) }}
-        <button class="button button-primary">Kaydet</button>
+        <button class="button button-primary">Save</button>
       </form>
     </details>
     {% endif %}
   </article>
   {% else %}<p>Henüz radyo kanalı yok.</p>{% endfor %}
 </section>
-<dialog id="radio-preview-dialog"><strong id="radio-preview-title">Radyo Live önizleme</strong>
+<dialog id="radio-preview-dialog"><strong id="radio-preview-title">Radio Live preview</strong>
   <video id="radio-preview-video" controls playsinline></video>
   <p id="radio-preview-message" role="status" aria-live="polite"></p>
-  <button id="radio-preview-retry" class="button button-secondary" type="button" hidden>Tekrar dene</button>
-  <button id="radio-preview-close" class="button button-secondary" type="button">Kapat</button>
+  <button id="radio-preview-retry" class="button button-secondary" type="button" hidden>Retry</button>
+  <button id="radio-preview-close" class="button button-secondary" type="button">Close</button>
 </dialog>
 <script src="{{ url_for('static', filename='vendor/hls-1.6.13/hls.light.min.js') }}"></script>
 <script>
@@ -119,7 +119,7 @@
   retry.onclick = connect;
   document.getElementById("radio-preview-close").onclick = () => dialog.close();
   dialog.addEventListener("close", () => { clearPlayer(); currentUrl = ""; message.textContent = ""; retry.hidden = true; });
-  const labels = {stopped:"Durduruldu",stopping:"Durduruluyor",starting:"Hazırlanıyor",live:"Yayında",error:"Hata"};
+  const labels = {stopped:"Stopped",stopping:"Stopping",starting:"Preparing",live:"Live",error:"Error"};
   const search = document.getElementById("radio-search"), category = document.getElementById("radio-category"),
     server = document.getElementById("radio-server"), status = document.getElementById("radio-status");
   function filterRows() {

@@ -2,8 +2,8 @@
 {% block title %}Yayın kontrolü · SeloVideoManager{% endblock %}
 {% block content %}
 <header class="page-intro">
-  <div><h1>Yayın kontrolü</h1><p>{{ channel.name }}</p></div>
-  <a class="button button-secondary" href="{{ url_for('vod_channels.index') }}">Kanallara dön</a>
+  <div><h1>Stream check</h1><p>{{ channel.name }}</p></div>
+  <a class="button button-secondary" href="{{ url_for('vod_channels.index') }}">Back to channels</a>
 </header>
 <section class="card">
   <h2>Kaynak video bütünlüğü</h2>
@@ -14,7 +14,7 @@
     <select id="source-video" name="movie_id">
       {% for video in videos %}<option value="{{ video.id }}">{{ video.title }}</option>{% endfor %}
     </select>
-    <button class="button button-primary" type="submit">Kaynağı doğrula</button>
+    <button class="button button-primary" type="submit">Verify source</button>
   </form>
   <p>Tüm paketler ve ilk 5 saniyenin video/ses çözülmesi kontrol edilir. Dosyalar değiştirilmez.</p>
   {% else %}<p>Kaynak video bulunamadı.</p>{% endif %}
@@ -31,7 +31,7 @@
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="action" value="origin">
-    <button class="button button-primary" type="submit">Balance bağlantısını test et</button>
+    <button class="button button-primary" type="submit">Test balance connection</button>
   </form>
   <p>Panelden balance sunucusuna TCP 18987 erişimi gerekir. Güvenlik duvarında yalnızca panel IP adresine izin verin.</p>
 </section>
@@ -41,12 +41,12 @@
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="action" value="playback">
-    <button class="button button-primary" type="submit">Yayını oynatarak doğrula</button>
+    <button class="button button-primary" type="submit">Verify by playing stream</button>
   </form>
   <p>HLS adresinden 3 saniyelik video çözülerek kontrol edilir.</p>
 </section>
 <section class="card">
-  <h2>HLS akışı</h2>
+  <h2>HLS stream</h2>
   {% if age is not none %}<p>Oynatma listesi {{ age }} saniye önce güncellendi.</p>{% endif %}
   {% if error %}<p role="alert">{{ error }}</p>{% endif %}
   {% if channel.last_error %}<p role="alert">{{ channel.last_error }}</p>{% endif %}
@@ -69,7 +69,7 @@
   {% else %}<p>Henüz ilerleme kaydı yok.</p>{% endif %}
 </section>
 <section class="card">
-  <h2>Yayın yöneticisi</h2>
+  <h2>Stream manager</h2>
   <p>Bu panel işçisindeki izleyici {{ 'çalışıyor' if monitor_alive else 'çalışmıyor' }} · {{ monitor_local.role }}</p>
   {% if monitor_local.error %}<p role="alert">{{ monitor_local.error }}</p>{% endif %}
   {% if monitor_status %}
@@ -78,7 +78,7 @@
   {% else %}<p>Yönetici durum kaydı bulunamadı.</p>{% endif %}
 </section>
 <section class="card">
-  <h2>FFmpeg günlüğü</h2>
+  <h2>FFmpeg log</h2>
   <pre style="white-space:pre-wrap;overflow-wrap:anywhere">{{ log_tail or 'Günlük henüz yok.' }}</pre>
 </section>
 {% endblock %}

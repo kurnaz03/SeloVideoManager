@@ -6,9 +6,9 @@
   <p class="muted">Yönetici hesabınızla giriş yapın.</p>
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <div class="field"><label for="username">Kullanıcı adı</label><input id="username" name="username" autocomplete="username" required></div>
+    <div class="field"><label for="username">Username</label><input id="username" name="username" autocomplete="username" required></div>
     <div class="field"><label for="password">Parola</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>
-    <button type="submit">Giriş yap</button>
+    <button type="submit">Log in</button>
   </form>
 </section>
 {% endblock %}

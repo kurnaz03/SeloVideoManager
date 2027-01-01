@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{% if profile %}Profili düzenle{% else %}Transcode profili oluştur{% endif %} · SeloVideoManager{% endblock %}
 {% block content %}
-<header class="page-intro"><div><h1>{% if profile %}Transcode profilini düzenle{% else %}Transcode profili oluştur{% endif %}</h1><p>Profil kaydedilince aynı isimle gizli Vod Channels kategorisi de hazırlanır. Sonradan profil ve kategori birlikte kullanılabilir.</p></div><a class="button button-secondary" href="{{ url_for('transcodes.profile_list') }}">Profillere dön</a></header>
+<header class="page-intro"><div><h1>{% if profile %}Transcode profilini düzenle{% else %}Transcode profili oluştur{% endif %}</h1><p>Profil kaydedilince aynı isimle gizli Vod Channels kategorisi de hazırlanır. Sonradan profil ve kategori birlikte kullanılabilir.</p></div><a class="button button-secondary" href="{{ url_for('transcodes.profile_list') }}">Back to profiles</a></header>
 <style>
 .profile-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}.profile-form .wide{grid-column:1/-1}.profile-form label{display:grid;gap:.35rem;font-weight:650}.profile-form input,.profile-form select{width:100%;box-sizing:border-box}.profile-help{padding:.75rem 1rem;border-radius:12px;background:#f1f8fb;color:#375563;font-size:.88rem}.profile-logo-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.8rem}.title-style{border:1px solid #d5e0e7;border-radius:12px;padding:1rem;margin:0}.title-style legend{font-weight:750;padding:0 .4rem}.title-style .check-row{display:flex;align-items:center;gap:.55rem}.title-style .check-row input{width:auto}.logo-preview{max-width:180px;max-height:100px;object-fit:contain;background:#111;border-radius:8px;padding:8px}@media(max-width:720px){.profile-form,.profile-logo-grid{grid-template-columns:1fr}.profile-form .wide{grid-column:auto}}
 </style>
@@ -11,7 +11,7 @@
   {% if profile %}<input type="hidden" name="profile_id" value="{{ profile.id }}">{% endif %}
   {% set cfg = profile.settings if profile else {} %}
   <label class="wide">Profil adı
-    <input name="name" maxlength="80" required value="{{ profile.name if profile else '' }}" placeholder="Örn. Selo 1080p NVIDIA">
+    <input name="name" maxlength="80" required value="{{ profile.name if profile else '' }}" placeholder="E.g. Selo 1080p NVIDIA">
   </label>
   <div class="profile-help wide">Bu adla <strong>gizli Vod Channels kategorisi</strong> otomatik hazırlanır; mevcut kategori sayfalarında görünmez.</div>
 
@@ -58,10 +58,10 @@
     <select name="fps">{% for value in ['source','24','25','30','50','60'] %}<option value="{{ value }}" {% if cfg.get('fps','source')==value %}selected{% endif %}>{% if value=='source' %}Kaynağı koru{% else %}{{ value }} FPS{% endif %}</option>{% endfor %}</select>
   </label>
   <label>Görüntü oranı
-    <select name="aspect"><option value="fit" {% if cfg.get('aspect','fit')=='fit' %}selected{% endif %}>Oranı koru, kadraja sığdır</option><option value="crop" {% if cfg.get('aspect','fit')=='crop' %}selected{% endif %}>Kırparak doldur</option></select>
+    <select name="aspect"><option value="fit" {% if cfg.get('aspect','fit')=='fit' %}selected{% endif %}>Preserve aspect ratio, fit frame</option><option value="crop" {% if cfg.get('aspect','fit')=='crop' %}selected{% endif %}>Crop to fill</option></select>
   </label>
   <label>Altyazı
-    <select name="subtitle_mode"><option value="drop" {% if cfg.get('subtitle_mode','drop')=='drop' %}selected{% endif %}>Çıktıya alma</option><option value="copy" {% if cfg.get('subtitle_mode')=='copy' %}selected{% endif %}>Kopyala (MKV)</option></select>
+    <select name="subtitle_mode"><option value="drop" {% if cfg.get('subtitle_mode','drop')=='drop' %}selected{% endif %}>Export</option><option value="copy" {% if cfg.get('subtitle_mode')=='copy' %}selected{% endif %}>Copy (MKV)</option></select>
   </label>
   <label class="check-row wide"><input type="checkbox" name="deinterlace" value="yes" {% if cfg.get('deinterlace') %}checked{% endif %}> Geçmeli görüntüyü deinterlace et (Yadif)</label>
 
@@ -82,11 +82,11 @@
   <fieldset class="title-style wide">
     <legend>Ekran yazısı görünümü</legend>
     <div class="profile-logo-grid">
-      <label>Yazı boyutu (px) <input name="overlay_title_font_size" type="number" min="16" max="96" value="{{ cfg.get('overlay_title_font_size',36) }}" required></label>
-      <label>Yazı rengi <input name="overlay_title_color" type="color" value="{{ cfg.get('overlay_title_color','#ffffff') }}" required></label>
-      <label class="check-row"><input type="checkbox" name="overlay_title_background_enabled" value="yes" {% if cfg.get('overlay_title_background_enabled',1) %}checked{% endif %}> Yazı arka planı açık</label>
+      <label>Text size (px) <input name="overlay_title_font_size" type="number" min="16" max="96" value="{{ cfg.get('overlay_title_font_size',36) }}" required></label>
+      <label>Text color <input name="overlay_title_color" type="color" value="{{ cfg.get('overlay_title_color','#ffffff') }}" required></label>
+      <label class="check-row"><input type="checkbox" name="overlay_title_background_enabled" value="yes" {% if cfg.get('overlay_title_background_enabled',1) %}checked{% endif %}> Text background enabled</label>
       <label>Arka plan rengi <input name="overlay_title_background_color" type="color" value="{{ cfg.get('overlay_title_background_color','#000000') }}" required></label>
-      <label>Arka plan saydamlığı (%) <input name="overlay_title_background_opacity" type="number" min="0" max="100" value="{{ cfg.get('overlay_title_background_opacity',65) }}" required></label>
+      <label>Background opacity (%) <input name="overlay_title_background_opacity" type="number" min="0" max="100" value="{{ cfg.get('overlay_title_background_opacity',65) }}" required></label>
     </div>
     <p class="profile-help">Bu görünüm, dönüştürme sayfasındaki film/dizi başlığına ve video çıktısına uygulanır. Arka planı kapatırsan yalnızca yazı görünür.</p>
   </fieldset>

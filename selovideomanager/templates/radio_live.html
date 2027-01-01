@@ -2,7 +2,7 @@
 {% block title %}Radyo Live · SeloVideoManager{% endblock %}
 {% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='css/radio-ui.css', v='v1') }}">{% endblock %}
 {% block content %}
-<header class="page-intro"><div><h1>Radyo Live</h1><p>Radyo kategorileri ve tekrar kullanılabilir loop video şablonları.</p></div></header>
+<header class="page-intro"><div><h1>Radio Live</h1><p>Radyo kategorileri ve tekrar kullanılabilir loop video şablonları.</p></div></header>
 {% include "radio_nav.html" %}
 
 <section class="card radio-section">
@@ -11,9 +11,9 @@
   <details class="radio-create"><summary>Yeni video veya resim yükle</summary>
   <form method="post" enctype="multipart/form-data" action="{{ url_for('radio_live.upload_template') }}" class="radio-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label>Şablon adı<input name="name" maxlength="100" required placeholder="Ör. Gece stüdyosu"></label>
+    <label>Template name<input name="name" maxlength="100" required placeholder="E.g. Night studio"></label>
     <label>Video veya resim<input type="file" name="video" accept=".mp4,.mkv,.webm,.mov,.jpg,.jpeg,.png,.webp" required></label>
-    <button class="button button-primary">Şablon yükle</button>
+    <button class="button button-primary">Upload template</button>
   </form>
   </details>
   <div class="radio-grid">
@@ -33,9 +33,9 @@
   </div>
 </section>
 {% macro category_fields(item=none) %}
-  <label>Kategori adı<input name="name" maxlength="100" required value="{{ item.name if item else '' }}" placeholder="Ör. Türkçe radyo"></label>
-  <label>Varsayılan loop şablonu<select name="template_id">
-    <option value="">Şablon seçilmedi</option>
+  <label>Category name<input name="name" maxlength="100" required value="{{ item.name if item else '' }}" placeholder="E.g. Turkish radio"></label>
+  <label>Default loop template<select name="template_id">
+    <option value="">No template selected</option>
     {% for t in templates %}<option value="{{ t.id }}" {% if item and item.default_template_id == t.id %}selected{% endif %}>{{ t.name }}</option>{% endfor %}
   </select></label>
   <fieldset><legend>Bouquet seçimi</legend>
@@ -48,7 +48,7 @@
   <details class="radio-create"><summary>Yeni kategori</summary>
   <form method="post" action="{{ url_for('radio_live.create_category') }}" class="radio-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{{ category_fields() }}
-    <button class="button button-primary">Kategori oluştur</button>
+    <button class="button button-primary">Create category</button>
   </form>
   </details>
   {% for item in categories %}
@@ -56,10 +56,10 @@
     <summary>{{ item.name }} · {{ links.get(item.id, [])|length }} Bouquet</summary>
     <form method="post" action="{{ url_for('radio_live.edit_category', category_id=item.id) }}" class="radio-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{{ category_fields(item) }}
-      <button class="button button-primary">Kaydet</button>
+      <button class="button button-primary">Save</button>
     </form>
     <form method="post" action="{{ url_for('radio_live.delete_category', category_id=item.id) }}" onsubmit="return confirm('Kategori ve Bouquet eşleştirmeleri silinsin mi?')">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary radio-delete">Kategoriyi sil</button>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary radio-delete">Delete category</button>
     </form>
   </details>
   {% else %}<p>Henüz radyo kategorisi yok.</p>{% endfor %}

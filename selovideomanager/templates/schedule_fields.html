@@ -1,10 +1,10 @@
 {% macro fields(channel, days, weekdays) %}
 <fieldset class="air-fields">
-  <legend>Yayın bilgileri</legend>
-  <label>Kanal adı
-    <input name="broadcast_channel" maxlength="100" value="{{ channel or '' }}" placeholder="Örn. TRT 1">
+  <legend>Stream details</legend>
+  <label>Channel name
+    <input name="broadcast_channel" maxlength="100" value="{{ channel or '' }}" placeholder="E.g. TRT 1">
   </label>
-  <div class="air-days" aria-label="Yayın günleri">
+  <div class="air-days" aria-label="Broadcast days">
     {% for day in weekdays %}
     <label><input type="checkbox" name="air_days" value="{{ loop.index0 }}" {% if (loop.index0|string) in days %}checked{% endif %}> {{ day }}</label>
     {% endfor %}

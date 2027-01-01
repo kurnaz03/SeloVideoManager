@@ -2,26 +2,26 @@
 {% block title %}Kullanıcılar · SeloVideoManager{% endblock %}
 {% block content %}
 <header class="page-intro users-intro">
-  <div><span class="eyebrow">IPTV HESAP YÖNETİMİ</span><h1>Kullanıcılar</h1><p>Hesapları, paket sürelerini, bağlantıları ve IPTV erişimini tek listeden yönetin.</p></div>
+  <div><span class="eyebrow">IPTV HESAP YÖNETİMİ</span><h1>Users</h1><p>Hesapları, paket sürelerini, bağlantıları ve IPTV erişimini tek listeden yönetin.</p></div>
   <div class="users-head-actions">
     <div class="users-summary"><strong>{{ users|length }}</strong><span>kayıtlı hesap</span></div>
-    <a class="button button-primary add-user-button" href="{{ url_for('customers.create') }}"><span aria-hidden="true">＋</span> Kullanıcı ekle</a>
+    <a class="button button-primary add-user-button" href="{{ url_for('customers.create') }}"><span aria-hidden="true">＋</span> Add user</a>
   </div>
 </header>
 
-<section class="user-overview" aria-label="Kullanıcı özeti">
+<section class="user-overview" aria-label="User summary">
   <article class="overview-card"><span class="overview-icon total-icon">U</span><div><small>Toplam kullanıcı</small><strong>{{ users|length }}</strong></div></article>
   <article class="overview-card"><span class="overview-icon active-icon">✓</span><div><small>Aktif hesap</small><strong>{{ active_user_count }}</strong></div></article>
-  <article class="overview-card"><span class="overview-icon online-icon">●</span><div><small>Şu an çevrimiçi</small><strong id="online-user-total">{{ online_user_count }}</strong></div></article>
+  <article class="overview-card"><span class="overview-icon online-icon">●</span><div><small>Online now</small><strong id="online-user-total">{{ online_user_count }}</strong></div></article>
 </section>
 
 <section class="card users-list-card">
   <div class="users-toolbar">
-    <label class="user-search"><span>Kullanıcı ara</span><input id="user-search" type="search" placeholder="Kullanıcı adı, isim veya yayın..." autocomplete="off"></label>
-    <label><span>Paket</span><select id="package-filter"><option value="">Tüm paketler</option>{% for package in packages %}<option value="{{ package.id }}">{{ package.name }}</option>{% endfor %}</select></label>
-    <label><span>Durum</span><select id="status-filter"><option value="">Tüm durumlar</option><option value="active">Aktif</option><option value="expired">Süresi dolmuş</option><option value="disabled">Devre dışı</option></select></label>
-    <label class="page-size"><span>Göster</span><select id="page-size"><option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="all">Tümü</option></select></label>
-    <button class="button button-secondary refresh-toggle" id="refresh-toggle" type="button" aria-pressed="true"><span class="refresh-dot"></span> Canlı yenileme açık</button>
+    <label class="user-search"><span>Kullanıcı ara</span><input id="user-search" type="search" placeholder="Username, name or stream..." autocomplete="off"></label>
+    <label><span>Paket</span><select id="package-filter"><option value="">All packages</option>{% for package in packages %}<option value="{{ package.id }}">{{ package.name }}</option>{% endfor %}</select></label>
+    <label><span>Status</span><select id="status-filter"><option value="">All statuses</option><option value="active">Active</option><option value="expired">Expired</option><option value="disabled">Disabled</option></select></label>
+    <label class="page-size"><span>Show</span><select id="page-size"><option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="all">All</option></select></label>
+    <button class="button button-secondary refresh-toggle" id="refresh-toggle" type="button" aria-pressed="true"><span class="refresh-dot"></span> Auto-refresh on</button>
   </div>
 
   <div class="users-list-meta"><strong id="filtered-count">{{ users|length }} kullanıcı</strong><span>Parolalar listede gizlidir. M3U bağlantısını satır işlemlerinden kopyalayabilirsiniz.</span></div>
@@ -29,7 +29,7 @@
   {% if users %}
   <div class="xtream-table-wrap">
     <table class="xtream-table">
-      <thead><tr><th>ID</th><th>Kullanıcı adı</th><th>Şifre</th><th>IP / ISS / Ülke</th><th>Durum</th><th>Bitiş</th><th>Bağlantı</th><th>Şu an izlenen</th><th>Bilgi</th><th>İşlemler</th></tr></thead>
+      <thead><tr><th>ID</th><th>Username</th><th>Password</th><th>IP / ISP / Country</th><th>Status</th><th>End</th><th>Connection</th><th>Currently watched</th><th>Bilgi</th><th>Actions</th></tr></thead>
       <tbody id="users-table-body">
       {% for user in users %}
         {% set status = user_statuses[user.id] %}
@@ -42,64 +42,64 @@
               <div class="network-primary"><span class="country-flag" title="{{ stream.country_name or 'Ülke bilgisi yok' }}" aria-label="{{ stream.country_name or 'Ülke bilgisi yok' }}">{% if stream.country_flag_url %}<img src="{{ stream.country_flag_url }}" alt="{{ stream.country_code }} bayrağı" loading="lazy">{% endif %}<span class="country-code">{{ stream.country_code or '—' }}</span></span><code>{{ stream.ip_address or '—' }}</code></div>
               <small class="user-isp">{{ stream.isp_name or 'ISS bilgisi alınamadı' }}</small>
               {% if user_streams[user.id]|length > 1 %}<small class="network-extra">+{{ user_streams[user.id]|length - 1 }} bağlantı daha</small>{% endif %}
-            {% else %}<span class="online-status is-offline">○ Çevrimdışı</span><small class="user-isp">Aktif bağlantı yok</small>{% endif %}
+            {% else %}<span class="online-status is-offline">○ Offline</span><small class="user-isp">No active connections</small>{% endif %}
           </td>
           <td><span class="account-status status-{{ status }}">{{ {'active':'Aktif','expired':'Süresi doldu','disabled':'Kapalı'}[status] }}</span></td>
           <td class="expiry-cell">{{ user.expires_at or 'Sınırsız' }}</td>
           <td><span class="connection-count"><span class="user-connection-count">{{ user_streams[user.id]|length }}</span><i>/</i>{{ user.max_connections }}</span></td>
           <td class="now-playing-cell">
-            {% if user_streams[user.id] %}<span class="online-status is-online">● Çevrimiçi</span><small class="user-now-playing">{{ user_streams[user.id][0].media_title or 'Yayın bilgisi yok' }}</small>
-            {% else %}<span class="online-status is-offline">○ Çevrimdışı</span><small class="user-now-playing">Şu an yayın yok</small>{% endif %}
+            {% if user_streams[user.id] %}<span class="online-status is-online">● Online</span><small class="user-now-playing">{{ user_streams[user.id][0].media_title or 'Yayın bilgisi yok' }}</small>
+            {% else %}<span class="online-status is-offline">○ Offline</span><small class="user-now-playing">No stream currently</small>{% endif %}
           </td>
           <td><strong>{{ user.extra_bouquet_count + user.package_bouquet_count }} bouquet</strong><small class="m3u-status {{ 'm3u-on' if user.m3u_enabled else 'm3u-off' }}">{{ 'M3U açık' if user.m3u_enabled else 'M3U kapalı' }}</small></td>
           <td class="actions-cell">
             <details class="user-actions">
-              <summary class="manage-trigger"><span>Yönet</span><small>{{ user_streams[user.id]|length }} aktif</small></summary>
+              <summary class="manage-trigger"><span>Manage</span><small>{{ user_streams[user.id]|length }} aktif</small></summary>
               <div class="user-action-panel">
                 <div class="quick-user-actions">
                   {% if user_statuses[user.id] == 'active' %}
                     <a class="button button-primary button-small" href="{{ links[user.id] }}">M3U indir</a>
-                    <button class="button button-secondary button-small copy-m3u" type="button" data-copy-url="{{ links[user.id] }}">M3U bağlantısını kopyala</button>
+                    <button class="button button-secondary button-small copy-m3u" type="button" data-copy-url="{{ links[user.id] }}">Copy M3U link</button>
                   {% else %}<span class="access-disabled">Hesap erişimi kapalı</span>{% endif %}
                   {% if xtream_ready[user.id] %}
                   <details class="xtream-credentials"><summary>Xtream giriş bilgileri</summary>
                     <label>Sunucu adresi</label><input value="{{ server_url }}" readonly onclick="this.select()">
-                    <label>Kullanıcı adı</label><input value="{{ user.username }}" readonly onclick="this.select()">
-                    <label>Şifre</label><div class="password-line"><input id="saved-password-{{ user.id }}" type="password" value="{{ passwords[user.id] }}" readonly><button type="button" class="button-secondary reveal-password" data-password-target="saved-password-{{ user.id }}">Göster</button></div>
+                    <label>Username</label><input value="{{ user.username }}" readonly onclick="this.select()">
+                    <label>Password</label><div class="password-line"><input id="saved-password-{{ user.id }}" type="password" value="{{ passwords[user.id] }}" readonly><button type="button" class="button-secondary reveal-password" data-password-target="saved-password-{{ user.id }}">Show</button></div>
                     <small class="muted">Bu bilgileri kullanıcıyla güvenli şekilde paylaşın.</small>
                   </details>
                   {% endif %}
                 </div>
 
-                <section class="live-viewers" aria-label="Aktif izleme oturumları">
+                <section class="live-viewers" aria-label="Active viewing sessions">
                   <div class="live-viewers-heading"><strong>Aktif izleme</strong><span class="viewer-count">{{ user_streams[user.id]|length }}</span></div>
                   {% if user_streams[user.id] %}
                     <div class="viewer-list">{% for stream in user_streams[user.id] %}
                       <article class="viewer-card">
                         <div class="viewer-title"><span class="viewer-type">{{ 'Film' if stream.media_type == 'movie' else 'Dizi' }}</span><strong>{{ stream.media_title or 'Medya bilgisi yok' }}</strong></div>
-                        <div class="viewer-meta"><span><small>IP adresi</small><code>{{ stream.ip_address or '—' }}</code></span><span><small>Şirket / ISS</small><strong>{{ stream.isp_name or 'Bulunamadı' }}</strong></span><span><small>Başlangıç</small><time>{{ stream.started_at }}</time></span></div>
+                        <div class="viewer-meta"><span><small>IP adresi</small><code>{{ stream.ip_address or '—' }}</code></span><span><small>Company / ISP</small><strong>{{ stream.isp_name or 'Bulunamadı' }}</strong></span><span><small>Start</small><time>{{ stream.started_at }}</time></span></div>
                       </article>
                     {% endfor %}</div>
-                  {% else %}<p class="no-viewers">Şu anda aktif izleme oturumu yok.</p>{% endif %}
+                  {% else %}<p class="no-viewers">No active viewing sessions.</p>{% endif %}
                 </section>
 
                 <form method="post" action="{{ url_for('bouquets.edit_user', user_id=user.id) }}" class="settings-form edit-user-form">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <div class="edit-grid">
-                    <div><label for="edit-name-{{ user.id }}">Görünen ad</label><input id="edit-name-{{ user.id }}" name="name" maxlength="100" value="{{ user.name }}" required></div>
-                    <div><label for="edit-notes-{{ user.id }}">Yönetici notu</label><input id="edit-notes-{{ user.id }}" name="notes" maxlength="500" value="{{ user.notes }}"></div>
-                    <div><label for="edit-package-{{ user.id }}">Paket</label><select id="edit-package-{{ user.id }}" name="package_id"><option value="">Paket yok</option>{% for package in packages %}<option value="{{ package.id }}" {% if package.id == user.package_id %}selected{% endif %}>{{ package.name }} · {{ package.duration_value }} {{ {'day':'gün','month':'ay','year':'yıl'}[package.duration_unit] }}{% if not package.active %} · Pasif{% endif %}</option>{% endfor %}</select></div>
-                    <div><label for="edit-connections-{{ user.id }}">Maksimum bağlantı</label><select id="edit-connections-{{ user.id }}" name="max_connections">{% for value in range(1, 11) %}<option value="{{ value }}" {% if value == user.max_connections %}selected{% endif %}>{{ value }} bağlantı</option>{% endfor %}</select></div>
-                    <div class="edit-password-field"><label for="edit-password-{{ user.id }}">Yeni şifre <small>(boş bırakılırsa değişmez)</small></label><div class="password-line"><input id="edit-password-{{ user.id }}" name="password" type="password" minlength="8" maxlength="64" pattern="[A-Za-z0-9._-]{8,64}" autocomplete="new-password" placeholder="Yeni şifre"><button type="button" class="button-secondary reveal-password" data-password-target="edit-password-{{ user.id }}">Göster</button><button type="button" class="button-secondary generate-password" data-password-target="edit-password-{{ user.id }}">Üret</button></div></div>
+                    <div><label for="edit-name-{{ user.id }}">Display name</label><input id="edit-name-{{ user.id }}" name="name" maxlength="100" value="{{ user.name }}" required></div>
+                    <div><label for="edit-notes-{{ user.id }}">Administrator note</label><input id="edit-notes-{{ user.id }}" name="notes" maxlength="500" value="{{ user.notes }}"></div>
+                    <div><label for="edit-package-{{ user.id }}">Paket</label><select id="edit-package-{{ user.id }}" name="package_id"><option value="">No packages</option>{% for package in packages %}<option value="{{ package.id }}" {% if package.id == user.package_id %}selected{% endif %}>{{ package.name }} · {{ package.duration_value }} {{ {'day':'gün','month':'ay','year':'yıl'}[package.duration_unit] }}{% if not package.active %} · Pasif{% endif %}</option>{% endfor %}</select></div>
+                    <div><label for="edit-connections-{{ user.id }}">Maximum connections</label><select id="edit-connections-{{ user.id }}" name="max_connections">{% for value in range(1, 11) %}<option value="{{ value }}" {% if value == user.max_connections %}selected{% endif %}>{{ value }} bağlantı</option>{% endfor %}</select></div>
+                    <div class="edit-password-field"><label for="edit-password-{{ user.id }}">New password <small>(boş bırakılırsa değişmez)</small></label><div class="password-line"><input id="edit-password-{{ user.id }}" name="password" type="password" minlength="8" maxlength="64" pattern="[A-Za-z0-9._-]{8,64}" autocomplete="new-password" placeholder="New password"><button type="button" class="button-secondary reveal-password" data-password-target="edit-password-{{ user.id }}">Show</button><button type="button" class="button-secondary generate-password" data-password-target="edit-password-{{ user.id }}">Generate</button></div></div>
                   </div>
                   <fieldset class="customer-bouquets"><legend>Ek bouquet erişimi</legend>{% for bouquet in bouquets %}<label><input type="checkbox" name="bouquet_ids" value="{{ bouquet.id }}" {% if bouquet.id in user_bouquets[user.id] %}checked{% endif %}><span>{{ bouquet.name }}</span></label>{% else %}<p class="muted">Ek bouquet bulunmuyor.</p>{% endfor %}</fieldset>
-                  <label class="customer-active"><input type="checkbox" name="active" value="1" {% if user.active %}checked{% endif %}><span>Kullanıcı aktif</span></label>
-                  <button type="submit">Değişiklikleri kaydet</button>
+                  <label class="customer-active"><input type="checkbox" name="active" value="1" {% if user.active %}checked{% endif %}><span>User enabled</span></label>
+                  <button type="submit">Save changes</button>
                 </form>
 
                 <div class="customer-actions">
-                  <form method="post" action="{{ url_for('customers.rotate_token', user_id=user.id) }}" onsubmit="return confirm('Eski M3U bağlantısı iptal edilecek. Devam edilsin mi?');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button-secondary" type="submit">M3U anahtarını yenile</button></form>
-                  <form method="post" action="{{ url_for('bouquets.delete_user', user_id=user.id) }}" onsubmit="return confirm('“{{ user.name }}” hesabı ve erişim bilgileri silinsin mi?');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button-secondary danger-button" type="submit">Kullanıcıyı sil</button></form>
+                  <form method="post" action="{{ url_for('customers.rotate_token', user_id=user.id) }}" onsubmit="return confirm('Eski M3U bağlantısı iptal edilecek. Devam edilsin mi?');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button-secondary" type="submit">Renew M3U key</button></form>
+                  <form method="post" action="{{ url_for('bouquets.delete_user', user_id=user.id) }}" onsubmit="return confirm('“{{ user.name }}” hesabı ve erişim bilgileri silinsin mi?');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button-secondary danger-button" type="submit">Delete user</button></form>
                 </div>
               </div>
             </details>
@@ -110,9 +110,9 @@
       <tbody id="no-results-row" hidden><tr><td colspan="10" class="no-results-cell">Filtreyle eşleşen kullanıcı bulunamadı.</td></tr></tbody>
     </table>
   </div>
-  <div class="users-pagination"><span id="pagination-summary"></span><div><button class="button button-secondary button-small" type="button" id="page-previous">Önceki</button><span id="page-indicator"></span><button class="button button-secondary button-small" type="button" id="page-next">Sonraki</button></div></div>
+  <div class="users-pagination"><span id="pagination-summary"></span><div><button class="button button-secondary button-small" type="button" id="page-previous">Previous</button><span id="page-indicator"></span><button class="button button-secondary button-small" type="button" id="page-next">Next</button></div></div>
   {% else %}
-    <div class="card category-empty"><span aria-hidden="true">♙</span><h3>Henüz kullanıcı yok</h3><p>İlk Xtream hesabını oluşturmak için kullanıcı ekleme formunu aç.</p><a class="button button-primary" href="{{ url_for('customers.create') }}">Kullanıcı ekle</a></div>
+    <div class="card category-empty"><span aria-hidden="true">♙</span><h3>No users yet</h3><p>İlk Xtream hesabını oluşturmak için kullanıcı ekleme formunu aç.</p><a class="button button-primary" href="{{ url_for('customers.create') }}">Add user</a></div>
   {% endif %}
 </section>
 
@@ -166,10 +166,10 @@
     if (!streams.length) {
       const offline = document.createElement('span');
       offline.className = 'online-status is-offline';
-      offline.textContent = '○ Çevrimdışı';
+      offline.textContent = '○ Offline';
       const note = document.createElement('small');
       note.className = 'user-isp';
-      note.textContent = 'Aktif bağlantı yok';
+      note.textContent = 'No active connections';
       cell.append(offline, note);
       return;
     }
@@ -209,7 +209,7 @@
   document.querySelectorAll('.reveal-password').forEach(button => button.addEventListener('click', () => {
     const target = document.getElementById(button.dataset.passwordTarget);
     target.type = target.type === 'password' ? 'text' : 'password';
-    button.textContent = target.type === 'password' ? 'Göster' : 'Gizle';
+    button.textContent = target.type === 'password' ? "Show" : 'Gizle';
   }));
   document.querySelectorAll('.generate-password').forEach(button => button.addEventListener('click', () => {
     const target = document.getElementById(button.dataset.passwordTarget);
@@ -284,9 +284,9 @@
         if (status) {
           status.classList.toggle('is-online', streams.length > 0);
           status.classList.toggle('is-offline', streams.length === 0);
-          status.textContent = streams.length ? '● Çevrimiçi' : '○ Çevrimdışı';
+          status.textContent = streams.length ? "● Online" : "○ Offline";
         }
-        if (title) title.textContent = streams.length ? (streams[0].media_title || 'Yayın bilgisi yok') : 'Şu an yayın yok';
+        if (title) title.textContent = streams.length ? (streams[0].media_title || 'Yayın bilgisi yok') : "No stream currently";
         const manageBadge = row.querySelector('.manage-trigger small');
         if (manageBadge) manageBadge.textContent = streams.length + ' aktif';
         const panel = row.querySelector('.live-viewers');
@@ -300,7 +300,7 @@
           if (!empty) {
             empty = document.createElement('p');
             empty.className = 'no-viewers';
-            empty.textContent = 'Şu anda aktif izleme oturumu yok.';
+            empty.textContent = 'No active viewing sessions.';
             panel.appendChild(empty);
           }
           return;
@@ -324,7 +324,7 @@
           titleRow.append(type, name);
           const meta = document.createElement('div');
           meta.className = 'viewer-meta';
-          [['IP adresi', stream.ip_address || '—', 'code'], ['Şirket / ISS', stream.isp_name || 'Bulunamadı', 'strong'], ['Başlangıç', stream.started_at || '—', 'time']].forEach(item => {
+          [['IP adresi', stream.ip_address || '—', 'code'], ["Company / ISP", stream.isp_name || 'Bulunamadı', 'strong'], ["Start", stream.started_at || '—', 'time']].forEach(item => {
             const wrapper = document.createElement('span');
             const caption = document.createElement('small');
             caption.textContent = item[0];

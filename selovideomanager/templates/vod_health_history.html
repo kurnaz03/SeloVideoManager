@@ -2,14 +2,14 @@
 {% block title %}VOD yayın geçmişi · SeloVideoManager{% endblock %}
 {% block content %}
 <header class="page-intro">
-  <div><h1>VOD yayın geçmişi</h1><p>Kesinti, yeniden hazırlama ve yayın işlemlerini incele.</p></div>
-  <a class="button button-secondary" href="{{ url_for('vod_channels.index') }}">VOD kanallarına dön</a>
+  <div><h1>VOD stream history</h1><p>Kesinti, yeniden hazırlama ve yayın işlemlerini incele.</p></div>
+  <a class="button button-secondary" href="{{ url_for('vod_channels.index') }}">Back to VOD channels</a>
 </header>
 <section class="card history-card">
   <form method="get" class="history-filters">
     <label>Kanal
       <select name="channel_id">
-        <option value="">Tüm kanallar</option>
+        <option value="">All channels</option>
         {% for channel in channels %}<option value="{{ channel.id }}" {% if channel_id == channel.id %}selected{% endif %}>{{ channel.name }}</option>{% endfor %}
       </select>
     </label>
@@ -20,18 +20,18 @@
         {% endfor %}
       </select>
     </label>
-    <label>Dönem
+    <label>Period
       <select name="period">
         {% for key, label in [('7','Son 7 gün'),('30','Son 30 gün'),('all','Tümü')] %}<option value="{{ key }}" {% if period == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
       </select>
     </label>
-    <button class="button button-primary" type="submit">Filtrele</button>
-    <a class="button button-secondary" href="{{ url_for('vod_channels.health_history') }}">Temizle</a>
+    <button class="button button-primary" type="submit">Filter</button>
+    <a class="button button-secondary" href="{{ url_for('vod_channels.health_history') }}">Clear</a>
   </form>
   <p class="history-count">{{ total }} kayıt · Saatler UTC</p>
   <div class="history-table-wrap">
     <table class="history-table">
-      <thead><tr><th>Tarih</th><th>Kanal</th><th>Olay</th><th>Açıklama</th><th>Günlük</th></tr></thead>
+      <thead><tr><th>Tarih</th><th>Kanal</th><th>Olay</th><th>Description</th><th>Daily</th></tr></thead>
       <tbody>
       {% set labels = {'error':'Hata','healthy':'Sağlıklı','preparing':'Hazırlanıyor','recovery':'Yeniden hazırlama','started':'Başlatıldı','stopped':'Durduruldu'} %}
       {% for event in events %}
@@ -40,7 +40,7 @@
           <td><a href="{{ url_for('vod_channels.edit', channel_id=event.channel_id) }}#vod-health-section">{{ event.channel_name }}</a></td>
           <td><span class="history-state" data-state="{{ event.state }}">{{ labels.get(event.state, event.state) }}</span></td>
           <td>{{ event.detail }}</td>
-          <td>{% if event.log_tail %}<details><summary>FFmpeg kaydı</summary><pre>{{ event.log_tail }}</pre></details>{% else %}—{% endif %}</td>
+          <td>{% if event.log_tail %}<details><summary>FFmpeg log</summary><pre>{{ event.log_tail }}</pre></details>{% else %}—{% endif %}</td>
         </tr>
       {% else %}
         <tr><td colspan="5">Bu filtrelerle kayıt bulunamadı.</td></tr>
@@ -49,9 +49,9 @@
     </table>
   </div>
   <nav class="history-pages" aria-label="Sayfalama">
-    {% if page > 1 %}<a class="button button-secondary" href="{{ url_for('vod_channels.health_history', channel_id=channel_id, state=state, period=period, page=page-1) }}">‹ Önceki</a>{% endif %}
+    {% if page > 1 %}<a class="button button-secondary" href="{{ url_for('vod_channels.health_history', channel_id=channel_id, state=state, period=period, page=page-1) }}">‹ Previous</a>{% endif %}
     <span>{{ page }} / {{ pages }}</span>
-    {% if page < pages %}<a class="button button-secondary" href="{{ url_for('vod_channels.health_history', channel_id=channel_id, state=state, period=period, page=page+1) }}">Sonraki ›</a>{% endif %}
+    {% if page < pages %}<a class="button button-secondary" href="{{ url_for('vod_channels.health_history', channel_id=channel_id, state=state, period=period, page=page+1) }}">Next ›</a>{% endif %}
   </nav>
 </section>
 <style>

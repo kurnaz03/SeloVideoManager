@@ -7,13 +7,13 @@
     <p>Bu sezona eklediğin bölümler ve medya dosyaları</p>
   </div>
   <div class="top-actions">
-    <a class="action-link button-secondary" href="{{ url_for('series.detail', series_id=series.parent_series_id) }}">Diziye dön</a>
+    <a class="action-link button-secondary" href="{{ url_for('series.detail', series_id=series.parent_series_id) }}">Back to series</a>
   </div>
 </header>
 
 <section class="card episode-add-card">
   <details class="episode-add" open>
-    <summary><span>Bölüm ekle</span><small>Eklenen bölüm dosyası bölüm tablosunda görünür.</small></summary>
+    <summary><span>Add episode</span><small>Eklenen bölüm dosyası bölüm tablosunda görünür.</small></summary>
     {% if not media_files %}
       <div class="notice info episode-no-files">
         Medya kütüphanesinde eklenebilir video yok. Video dosyasını medya klasörüne koyup Filmler sayfasındaki otomatik eşitlemenin bitmesini bekle.
@@ -27,24 +27,24 @@
       <div class="episode-add-grid">
         <label>TMDB bölüm önerisi
           <select id="tmdb-episode-select">
-            <option value="">Elle gir veya listeden seç</option>
+            <option value="">Enter manually or select from list</option>
             {% for item in available_episodes %}
             <option value="{{ item.number }}" data-name="{{ item.name }}" data-air-date="{{ item.air_date }}" data-tmdb-id="{{ item.id or '' }}" data-still-path="{{ item.still_path or '' }}">{{ "%02d"|format(item.number) }} · {{ item.name }}{% if item.air_date %} · {{ item.air_date }}{% endif %}</option>
             {% endfor %}
           </select>
         </label>
-        <label>Bölüm numarası
+        <label>Episode number
           <input type="number" name="episode_number" min="1" max="10000" required placeholder="1">
         </label>
-        <label>Bölüm adı
-          <input type="text" name="name" maxlength="250" required placeholder="10. Bölüm">
+        <label>Episode name
+          <input type="text" name="name" maxlength="250" required placeholder="Episode 10">
         </label>
-        <label>Yayın tarihi
+        <label>Air date
           <input type="date" name="air_date">
         </label>
         <label class="episode-file-field">Video dosyası
           <select name="media_id" required>
-            <option value="">Medya kütüphanesinden dosya seç</option>
+            <option value="">Select file from media library</option>
             {% for media in media_files %}
             <option value="{{ media.id }}">{{ media.title }} · {{ media.relative_path }} · {{ media.size_label }}</option>
             {% endfor %}
@@ -52,7 +52,7 @@
         </label>
       </div>
       <p class="episode-add-hint">Dosya boyutu, çözünürlük, video ve ses bitrate’i, uzantı ve süre dosyadan otomatik okunur. Kaynak video taşınmaz veya silinmez.</p>
-      <button type="submit">Bölümü sezona ekle</button>
+      <button type="submit">Add episode to season</button>
     </form>
     {% endif %}
   </details>
@@ -61,7 +61,7 @@
 <section class="card episode-library-card">
   <div class="section-heading episode-heading">
     <div>
-      <h2>Bölüm listesi</h2>
+      <h2>Episode list</h2>
       <p class="muted">{% if season.air_date %}{{ season.air_date[:4] }} · {% endif %}<span id="episode-total">{{ episodes|length }}</span> ekli bölüm</p>
     </div>
     <span class="tag">Sezon {{ "%02d"|format(season.season_number) }}</span>
@@ -72,22 +72,22 @@
   {% endif %}
 
   <div class="episode-table-toolbar">
-    <label class="episode-search">Ara
-      <input id="episode-search" type="search" placeholder="Bölüm veya dosya adı">
+    <label class="episode-search">Search
+      <input id="episode-search" type="search" placeholder="Episode or filename">
     </label>
     <label>Dosya durumu
       <select id="episode-status-filter">
-        <option value="all">Tümü</option>
-        <option value="ready">Mevcut dosyalar</option>
-        <option value="missing">Eksik dosyalar</option>
+        <option value="all">All</option>
+        <option value="ready">Existing files</option>
+        <option value="missing">Missing files</option>
       </select>
     </label>
-    <label>Göster
+    <label>Show
       <select id="episode-page-size">
         <option value="10">10</option>
         <option value="25">25</option>
         <option value="50">50</option>
-        <option value="all">Tümü</option>
+        <option value="all">All</option>
       </select>
     </label>
     <span class="episode-result-count" id="episode-result-count">{{ episodes|length }} kayıt</span>
@@ -127,18 +127,18 @@
             <strong>{{ series.series_name }} - S{{ "%02d"|format(season.season_number) }}E{{ "%02d"|format(episode.episode_number) }} - {{ episode.name }}</strong>
             <small>{{ season.name }}</small>
           </td>
-          <td class="episode-server">Ana sunucu</td>
+          <td class="episode-server">Main server</td>
           <td class="episode-clients">—</td>
           <td><span class="episode-state {{ 'is-ready' if ready else 'is-missing' }}">{{ 'Hazır' if ready else 'Eksik' }}</span></td>
           <td>
             <form method="post" action="{{ url_for('series.delete_episode', series_id=series.parent_series_id, season_id=season.id, episode_id=episode.id) }}" onsubmit="return confirm('Bölüm kaydı listeden kaldırılsın mı? Video dosyası silinmez.')">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <button class="episode-remove" type="submit" title="Bölümü listeden kaldır" aria-label="Bölümü listeden kaldır">×</button>
+              <button class="episode-remove" type="submit" title="Remove episode from list" aria-label="Remove episode from list">×</button>
             </form>
           </td>
           <td>
             {% if ready %}
-            <a class="episode-player" href="{{ url_for('series.play_episode', episode_id=episode.id) }}" target="_blank" rel="noopener" title="Bölümü oynat" aria-label="Bölümü oynat">▶</a>
+            <a class="episode-player" href="{{ url_for('series.play_episode', episode_id=episode.id) }}" target="_blank" rel="noopener" title="Play episode" aria-label="Play episode">▶</a>
             {% else %}<span class="episode-player is-disabled">—</span>{% endif %}
           </td>
           <td class="episode-added">{{ episode.added_at }}</td>
@@ -152,7 +152,7 @@
       </tbody>
     </table>
   </div>
-  <p class="episode-mobile-hint">Tabloyu yana kaydırarak tüm bilgileri görebilirsin.</p>
+  <p class="episode-mobile-hint">Scroll horizontally to see all details.</p>
   <div class="episode-empty-filter" id="episode-empty-filter" hidden>Aramana uygun bölüm bulunamadı.</div>
   {% else %}
   <div class="category-empty">

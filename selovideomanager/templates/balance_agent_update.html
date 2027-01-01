@@ -6,17 +6,17 @@
     <h1>Denge sunucusu ajanını güncelle</h1>
     <span class="tag">{{ server_name }} · v{{ app_version }}</span>
   </div>
-  <div class="top-actions"><a class="button-link" href="{{ url_for('main.servers', _anchor='balance-servers') }}">Sunuculara dön</a></div>
+  <div class="top-actions"><a class="button-link" href="{{ url_for('main.servers', _anchor='balance-servers') }}">Back to servers</a></div>
 </header>
 <section class="card">
-  <h2>Panel üzerinden güncelle</h2>
+  <h2>Update from panel</h2>
   <p class="muted"><strong>{{ server_name }}</strong> sunucusuna panel, kayıtlı SSH adresini kullanarak bağlanır. SSH parolasını bir kez gir; parola yalnızca bu işlem belleğinde kullanılır ve veritabanına kaydedilmez.</p>
   <form method="post" action="{{ url_for('balance.server_agent_update', server_id=server_id) }}" class="balance-form" style="grid-template-columns:minmax(220px,1fr) auto">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label class="field">SSH parolası
       <input name="ssh_password" type="password" autocomplete="new-password" maxlength="4096" required autofocus>
     </label>
-    <button class="balance-submit" type="submit">Panelden güncelle</button>
+    <button class="balance-submit" type="submit">Update from panel</button>
   </form>
   <div class="notice info">Panel resmi GitHub v{{ app_version }} ajan dosyasını sunucuya günceller ve servisi yeniden başlatır. Medya dosyaları ve sunucu eşleşmesi korunur; GPU sürücüleri yeniden kurulmaz. Güncelleme sırasında sunucuda aktif iş olmamalı.</div>
 </section>

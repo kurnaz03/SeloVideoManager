@@ -13,26 +13,26 @@
 {% endif %}</svg>
 {%- endmacro %}
 <header class="page-intro"><div><h1>TV Channels</h1><p>TV kanallarını ve yayın sunucularını yönet.</p></div>
-<div class="top-actions"><a class="button button-secondary" href="{{ url_for('tv_channels.categories') }}">Kategoriler</a></div></header>
+<div class="top-actions"><a class="button button-secondary" href="{{ url_for('tv_channels.categories') }}">Categories</a></div></header>
 {% include "tv_nav.html" %}
 <section class="card tv-list">
   <div class="tv-toolbar">
-    <button type="button" class="tv-btn" id="tv-filter-toggle" aria-expanded="true" aria-controls="tv-filters">Filtrele ▾</button>
+    <button type="button" class="tv-btn" id="tv-filter-toggle" aria-expanded="true" aria-controls="tv-filters">Filter ▾</button>
     <button type="button" class="tv-btn" id="tv-auto" aria-pressed="false">{{ icon('refresh') }} Auto-Refresh</button>
-    <a class="tv-add" href="{{ url_for('tv_channels.channel_form') }}">+ Kanal ekle</a>
+    <a class="tv-add" href="{{ url_for('tv_channels.channel_form') }}">+ Add channel</a>
   </div>
   <div class="tv-filters" id="tv-filters">
     <input id="tv-search" type="search" placeholder="Kanal ara…" aria-label="Kanal ara">
-    <select id="tv-server" aria-label="Sunucu"><option value="">Tüm sunucular</option><option value="0">Ana sunucu</option>
+    <select id="tv-server" aria-label="Sunucu"><option value="">All servers</option><option value="0">Main server</option>
       {% for s in servers %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select>
-    <select id="tv-category" aria-label="Kategori"><option value="">Tüm kategoriler</option>
+    <select id="tv-category" aria-label="Kategori"><option value="">All categories</option>
       {% for cat in channels|map(attribute='category_name')|unique|list %}<option value="{{ cat }}">{{ cat }}</option>{% endfor %}</select>
-    <select id="tv-status" aria-label="Durum"><option value="">Tüm durumlar</option><option value="live">Yayında</option>
-      <option value="starting">Hazırlanıyor</option><option value="error">Hata</option><option value="off">Kapalı</option></select>
-    <label>Göster <select id="tv-size"><option>10</option><option>25</option><option>50</option><option>100</option></select></label>
+    <select id="tv-status" aria-label="Status"><option value="">All statuses</option><option value="live">Live</option>
+      <option value="starting">Preparing</option><option value="error">Error</option><option value="off">Off</option></select>
+    <label>Show <select id="tv-size"><option>10</option><option>25</option><option>50</option><option>100</option></select></label>
   </div>
   <div class="tv-wrap"><table class="tv-table">
-    <thead><tr><th><button data-sort="id">ID ↕</button></th><th>İkon</th><th><button data-sort="name">Name ↕</button></th>
+    <thead><tr><th><button data-sort="id">ID ↕</button></th><th>Icon</th><th><button data-sort="name">Name ↕</button></th>
       <th>Source</th><th><button data-sort="clients">Clients ↕</button></th><th>Uptime</th><th>Actions</th><th>Player</th><th>EPG</th><th>Stream info</th></tr></thead>
     <tbody>
       {% for c in channels %}{% set m = metrics[c.id] %}
@@ -47,16 +47,16 @@
         <td><span class="tv-badge {{ m.state }}" data-badge>{{ {'live':'UP','starting':'WAIT','error':'ERROR','off':'DOWN'}.get(m.state) }}</span>
           <small data-uptime="{{ m.uptime if m.uptime is not none else '' }}"></small></td>
         <td><div class="tv-actions">
-          {% if not c.enabled %}<a href="{{ url_for('tv_channels.channel_form', channel_id=c.id) }}" title="Düzenle" aria-label="Düzenle">{{ icon('edit') }}</a>
-          {% else %}<span class="tv-action-disabled" title="Düzenlemek için yayını durdurun">{{ icon('edit') }}</span>{% endif %}
+          {% if not c.enabled %}<a href="{{ url_for('tv_channels.channel_form', channel_id=c.id) }}" title="Edit" aria-label="Edit">{{ icon('edit') }}</a>
+          {% else %}<span class="tv-action-disabled" title="Stop stream to edit">{{ icon('edit') }}</span>{% endif %}
           <form method="post" action="{{ url_for('tv_channels.stop' if c.enabled else 'tv_channels.start', channel_id=c.id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button title="{{ 'Durdur' if c.enabled else 'Başlat' }}" aria-label="{{ 'Durdur' if c.enabled else 'Başlat' }}">{{ icon('stop' if c.enabled else 'start') }}</button></form>
-          <button type="button" data-details="{{ c.id }}" title="Sunucu ayrıntıları" aria-label="Sunucu ayrıntıları">{{ icon('info') }}</button>
+          <button type="button" data-details="{{ c.id }}" title="Server details" aria-label="Server details">{{ icon('info') }}</button>
           {% if not c.enabled %}<form method="post" action="{{ url_for('tv_channels.channel_delete', channel_id=c.id) }}" onsubmit="return confirm('Kanal silinsin mi?')">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="tv-delete" title="Sil" aria-label="Sil">{{ icon('delete') }}</button></form>
-          {% else %}<span class="tv-action-disabled" title="Silmek için yayını durdurun">{{ icon('delete') }}</span>{% endif %}
+          {% else %}<span class="tv-action-disabled" title="Stop stream to delete">{{ icon('delete') }}</span>{% endif %}
         </div></td>
-        <td><button class="tv-play" type="button" data-preview="{{ url_for('tv_runtime.balanced_stream', cid=c.id) }}" {% if m.state != 'live' %}disabled{% endif %} title="Önizleme" aria-label="Önizleme">▶</button></td>
+        <td><button class="tv-play" type="button" data-preview="{{ url_for('tv_runtime.balanced_stream', cid=c.id) }}" {% if m.state != 'live' %}disabled{% endif %} title="Preview" aria-label="Preview">▶</button></td>
         <td><a href="{{ url_for('tv_channels.epg', q=c.epg_id) }}" title="{{ c.epg_id or 'EPG rehberi' }}" class="tv-epg">{{ icon('epg') }}</a></td>
         <td><strong>{{ {'copy':'Stream Copy','profile':'Profil','manual':'Manuel'}.get(c.mode) }}</strong>
           <small data-stream-info>{% if m.info %}{{ m.info.encoder }}{% if m.info.height %} · {{ m.info.height }}p{% endif %}
@@ -67,9 +67,9 @@
   </table></div>
   <div class="tv-footer"><span id="tv-count-label" role="status"></span><div><button class="tv-btn" id="tv-prev">‹</button> <button class="tv-btn" id="tv-next">›</button></div></div>
 </section>
-<dialog id="tv-player-dialog"><header><strong>Kanal önizleme</strong><button class="tv-btn" data-close>Kapat</button></header>
+<dialog id="tv-player-dialog"><header><strong>Channel preview</strong><button class="tv-btn" data-close>Close</button></header>
   <video controls playsinline></video><p role="status" id="tv-player-message"></p></dialog>
-<dialog id="tv-detail-dialog"><header><strong>Sunucu ayrıntıları</strong><button class="tv-btn" data-close>Kapat</button></header><div id="tv-detail-content"></div></dialog>
+<dialog id="tv-detail-dialog"><header><strong>Server details</strong><button class="tv-btn" data-close>Close</button></header><div id="tv-detail-content"></div></dialog>
 <style>
 .tv-list{padding:18px!important}.tv-toolbar,.tv-filters,.tv-footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .tv-toolbar{justify-content:flex-end;margin-bottom:16px}.tv-filters{margin-bottom:14px}.tv-filters[hidden],.tv-table tr[hidden]{display:none!important}

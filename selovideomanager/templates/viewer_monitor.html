@@ -1,61 +1,61 @@
 {% extends "base.html" %}
 {% block title %}Canlı izleyiciler · SeloVideoManager{% endblock %}
 {% block content %}
-<header class="page-intro"><div><h1>Canlı izleyiciler</h1><p>VOD, film, dizi, radyo ve TV bağlantıları.</p></div></header>
+<header class="page-intro"><div><h1>Live viewers</h1><p>VOD, film, dizi, radyo ve TV bağlantıları.</p></div></header>
 <section class="card viewer-monitor">
   <div class="viewer-toolbar">
     <strong id="viewer-total" role="status">Bağlantılar yükleniyor…</strong>
     <label><input id="viewer-auto" type="checkbox" checked> Otomatik yenile</label>
-    <button class="button button-secondary" id="viewer-refresh" type="button">Yenile</button>
+    <button class="button button-secondary" id="viewer-refresh" type="button">Refresh</button>
   </div>
   <div id="viewer-kinds" class="viewer-kinds"></div>
   <div class="viewer-toolbar viewer-geo-filters">
-    <label>Sunucu <select id="viewer-server"><option value="">Tüm sunucular</option></select></label>
-    <label>Ülke <select id="viewer-country"><option value="">Tüm ülkeler</option></select></label>
+    <label>Sunucu <select id="viewer-server"><option value="">All servers</option></select></label>
+    <label>Ülke <select id="viewer-country"><option value="">All countries</option></select></label>
   </div>
   <div class="viewer-toolbar">
-    <label>İçerik <select id="viewer-content"><option value="">Tüm içerikler</option></select></label>
-    <label>Arama <input id="viewer-search" type="search" maxlength="100" placeholder="İçerik, kullanıcı veya IP"></label>
+    <label>Content <select id="viewer-content"><option value="">All content</option></select></label>
+    <label>Arama <input id="viewer-search" type="search" maxlength="100" placeholder="Content, user or IP"></label>
     <span id="viewer-count"></span>
   </div>
   <p id="viewer-message" role="status"></p>
   <div class="viewer-table-wrap"><table class="viewer-table">
-    <thead><tr><th>Tür</th><th>İçerik</th><th>Kullanıcı</th><th>IP adresi</th><th>Ülke</th><th>Kaynak sunucu</th><th>Başlangıç</th><th>Son erişim</th><th>İşlem</th></tr></thead>
+    <thead><tr><th>Type</th><th>Content</th><th>User</th><th>IP adresi</th><th>Ülke</th><th>Kaynak sunucu</th><th>Start</th><th>Last access</th><th>Action</th></tr></thead>
     <tbody id="viewer-rows"></tbody>
   </table></div>
-  <div class="viewer-pages"><button class="button button-secondary" id="viewer-prev" type="button">‹ Önceki</button>
-    <span id="viewer-page">1 / 1</span><button class="button button-secondary" id="viewer-next" type="button">Sonraki ›</button></div>
+  <div class="viewer-pages"><button class="button button-secondary" id="viewer-prev" type="button">‹ Previous</button>
+    <span id="viewer-page">1 / 1</span><button class="button button-secondary" id="viewer-next" type="button">Next ›</button></div>
   <p class="viewer-note">Ülke bilgisi mevcut IP önbelleğinden alınır; önbellekte bulunmayanlar bilinmeyen olarak gösterilir. Kaynak sunucu yayın originini gösterir. Son erişimden sonra en fazla 2 dakika çevrimiçi sayılır. Panelin kaydetmediği doğrudan yayın bağlantıları görünmez.</p>
 </section>
 <section class="card viewer-distribution">
-  <h2>Canlı dağılım</h2>
+  <h2>Live distribution</h2>
   <div class="viewer-analytics-grid">
     <article class="viewer-analysis-panel"><h3>Kaynak sunucular</h3><div id="viewer-server-list"></div></article>
     <article class="viewer-analysis-panel"><h3>İlk 10 ülke</h3><div id="viewer-country-list"></div></article>
   </div>
 </section>
-<section class="card viewer-network" aria-label="Sunucu ağ trafiği">
-  <header class="viewer-network-head"><div><h2>Sunucu ağ trafiği</h2><p>Sunucuların toplam ağ giriş ve çıkış hızları.</p></div>
-    <button class="button button-secondary" id="viewer-network-refresh" type="button">Yenile</button></header>
+<section class="card viewer-network" aria-label="Server network traffic">
+  <header class="viewer-network-head"><div><h2>Server network traffic</h2><p>Sunucuların toplam ağ giriş ve çıkış hızları.</p></div>
+    <button class="button button-secondary" id="viewer-network-refresh" type="button">Refresh</button></header>
   <div class="viewer-network-summary"><span>Toplam giriş <strong id="viewer-net-in">—</strong></span>
     <span>Toplam çıkış <strong id="viewer-net-out">—</strong></span></div>
   <div class="viewer-table-wrap"><table class="viewer-table">
-    <thead><tr><th>Sunucu</th><th>Giriş (Input)</th><th>Çıkış (Output)</th></tr></thead>
+    <thead><tr><th>Sunucu</th><th>Input</th><th>Output</th></tr></thead>
     <tbody id="viewer-network-rows"></tbody>
   </table></div>
   <p id="viewer-network-status" class="viewer-note" role="status">Ağ verileri yükleniyor…</p>
 </section>
-<section class="card viewer-analytics" aria-label="İzleyici analizi">
-  <header><h2>İzleyici analizi</h2><p>Kaydedilen izleme oturumları</p></header>
+<section class="card viewer-analytics" aria-label="Viewer analytics">
+  <header><h2>Viewer analytics</h2><p>Kaydedilen izleme oturumları</p></header>
   <div class="viewer-analysis-tools">
-    <label>Dönem <select id="viewer-period"><option value="24h">Son 24 saat</option><option value="7d">Son 7 gün</option></select></label>
+    <label>Period <select id="viewer-period"><option value="24h">Last 24 hours</option><option value="7d">Last 7 days</option></select></label>
     <a class="button button-secondary" id="viewer-csv" href="{{ url_for('viewer_monitor.analytics_csv', period='24h') }}">CSV indir</a>
   </div>
   <div class="viewer-analysis-summary"><strong id="viewer-peak">En yoğun saat —</strong><div id="viewer-ratios"></div></div>
   <div class="viewer-analytics-grid">
     <article class="viewer-analysis-panel">
       <h3 id="viewer-chart-title">Saatlik izleme</h3><p>Aralık içinde erişim kaydedilen oturum sayısı.</p>
-      <div id="viewer-chart" class="viewer-chart" role="img" aria-label="Saatlik izleme oturumları"></div>
+      <div id="viewer-chart" class="viewer-chart" role="img" aria-label="Hourly viewing sessions"></div>
       <p id="viewer-analytics-status" role="status">Analiz yükleniyor…</p>
     </article>
     <article class="viewer-analysis-panel">
@@ -134,7 +134,7 @@
   function paint(data) {
     el("total").textContent = data.all_connections + " aktif bağlantı";
     kinds.replaceChildren();
-    for (const [key,label] of [["","Tümü"], ...["vod","movie","series","radio","tv"].map(key => [key,data.kinds[key]])]) {
+    for (const [key,label] of [["","All"], ...["vod","movie","series","radio","tv"].map(key => [key,data.kinds[key]])]) {
       const button = document.createElement("button");
       button.type = "button";
       const labelEl = document.createElement("span"), count = document.createElement("span");
@@ -149,7 +149,7 @@
     if (signature !== nextSignature) {
       signature = nextSignature;
       const selected = content.value;
-      content.replaceChildren(new Option("Tüm içerikler",""));
+      content.replaceChildren(new Option("All content",""));
       for (const item of data.contents) {
         if (kind && item.kind !== kind) continue;
         content.add(new Option(data.kinds[item.kind] + " · " + item.title, item.kind + ":" + item.media_id));
@@ -230,8 +230,8 @@
       list("server-list",data.servers,"id",server);
       list("country-list",data.countries.slice(0,10),"code",country);
       for (const [select, entries, key, label, all] of [
-        [server,data.servers,"id","name","Tüm sunucular"],
-        [country,data.countries,"code","name","Tüm ülkeler"]]) {
+        [server,data.servers,"id","name","All servers"],
+        [country,data.countries,"code","name","All countries"]]) {
         const selected = select.value;
         select.replaceChildren(new Option(all,""));
         for (const item of entries) select.add(new Option(item[label] + " · " + item.connections,item[key]));

@@ -2,8 +2,8 @@
 {% block title %}{{ series.name }} · Player{% endblock %}
 {% block content %}
 <header class="page-intro">
-  <div><h1>{{ series.name }}</h1><p>Bölüm oynatıcı</p></div>
-  <a class="action-link button-secondary" href="{{ url_for('series.library') }}">Dizilere dön</a>
+  <div><h1>{{ series.name }}</h1><p>Episode player</p></div>
+  <a class="action-link button-secondary" href="{{ url_for('series.library') }}">Back to series</a>
 </header>
 <section class="card">
   {% if current %}
@@ -13,7 +13,7 @@
   </video>
   <h2>S{{ "%02d"|format(current.season_number) }}E{{ "%02d"|format(current.episode_number) }} · {{ current.name }}</h2>
   {% else %}<p>Oynatılabilir bölüm dosyası bulunamadı.</p>{% endif %}
-  <h2>Bölümler</h2>
+  <h2>Episodes</h2>
   <ul>
     {% for ep in episodes %}
     <li><a href="{{ url_for('series.library_player', series_id=series.id, episode=ep.id) }}">S{{ "%02d"|format(ep.season_number) }}E{{ "%02d"|format(ep.episode_number) }} · {{ ep.name }}</a></li>

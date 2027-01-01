@@ -6,10 +6,10 @@
   <p class="muted">Paneli kullanmaya başlamak için yönetici hesabınızı oluşturun. Parolanız en az 12 karakter olmalıdır.</p>
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <div class="field"><label for="username">Yönetici kullanıcı adı</label><input id="username" name="username" minlength="3" maxlength="32" autocomplete="username" required></div>
+    <div class="field"><label for="username">Administrator username</label><input id="username" name="username" minlength="3" maxlength="32" autocomplete="username" required></div>
     <div class="field"><label for="password">Parola</label><input id="password" name="password" type="password" minlength="12" autocomplete="new-password" required></div>
-    <div class="field"><label for="password_confirmation">Parola tekrarı</label><input id="password_confirmation" name="password_confirmation" type="password" minlength="12" autocomplete="new-password" required></div>
-    <button type="submit">Yönetici hesabını oluştur</button>
+    <div class="field"><label for="password_confirmation">Confirm password</label><input id="password_confirmation" name="password_confirmation" type="password" minlength="12" autocomplete="new-password" required></div>
+    <button type="submit">Create administrator account</button>
   </form>
 </section>
 {% endblock %}

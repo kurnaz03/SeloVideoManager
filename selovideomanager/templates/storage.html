@@ -2,35 +2,35 @@
 {% block title %}Depolama · SeloVideoManager{% endblock %}
 {% block content %}
 <header class="top">
-  <div><h1>Depolama</h1><span class="tag">Medya klasörü ve disk kullanımı</span></div>
+  <div><h1>Storage</h1><span class="tag">Medya klasörü ve disk kullanımı</span></div>
   <div class="top-actions">
-    <a class="button-link" href="{{ url_for('main.dashboard') }}">Panele dön</a>
-    <a class="button-link" href="{{ url_for('main.servers') }}">Sunucular</a>
+    <a class="button-link" href="{{ url_for('main.dashboard') }}">Back to panel</a>
+    <a class="button-link" href="{{ url_for('main.servers') }}">Servers</a>
   </div>
 </header>
 
 <section class="card">
-  <h2>Medya klasörü</h2>
+  <h2>Media folder</h2>
   <p class="muted">Video dosyalarının kaydedileceği klasörün mutlak yolunu gir. Kaydederken klasör oluşturulur ve uygulamanın yazma izni kontrol edilir. Varsayılan yol: <code>/var/lib/selovideomanager/media</code></p>
   <form method="post" action="{{ url_for('main.storage') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label class="field">Medya klasörü yolu
       <input name="media_path" type="text" value="{{ media_path }}" placeholder="/var/lib/selovideomanager/media" autocomplete="off" maxlength="1024" required>
     </label>
-    <button type="submit">Klasörü kaydet ve izinleri kontrol et</button>
+    <button type="submit">Save folder and check permissions</button>
   </form>
 </section>
 
 <section class="card">
   <h2>Depolama durumu</h2>
   <div class="grid">
-    <div class="tile"><strong>Klasör</strong>{{ media_path }}</div>
-    <div class="tile"><strong>Klasör durumu</strong>{% if media_info.exists %}Hazır{% else %}Henüz oluşturulmadı{% endif %}</div>
+    <div class="tile"><strong>Folder</strong>{{ media_path }}</div>
+    <div class="tile"><strong>Folder status</strong>{% if media_info.exists %}Ready{% else %}Henüz oluşturulmadı{% endif %}</div>
     <div class="tile"><strong>Yazma izni</strong>{% if media_info.writable %}Var{% else %}Yok veya klasör mevcut değil{% endif %}</div>
     {% if media_info.total_gib is not none %}
-      <div class="tile"><strong>Disk toplamı</strong>{{ media_info.total_gib }} GiB</div>
-      <div class="tile"><strong>Disk kullanımı</strong>%{{ media_info.used_percent }}</div>
-      <div class="tile"><strong>Boş alan</strong>{{ media_info.free_gib }} GiB</div>
+      <div class="tile"><strong>Total disk</strong>{{ media_info.total_gib }} GiB</div>
+      <div class="tile"><strong>Disk usage</strong>%{{ media_info.used_percent }}</div>
+      <div class="tile"><strong>Free space</strong>{{ media_info.free_gib }} GiB</div>
     {% elif media_info.error %}
       <div class="tile"><strong>Disk bilgisi</strong>{{ media_info.error }}</div>
     {% endif %}

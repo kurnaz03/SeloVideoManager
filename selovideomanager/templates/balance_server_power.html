@@ -3,7 +3,7 @@
 {% block content %}
 <header class="top">
   <div><h1>{{ server_name }}</h1><span class="tag">Panelden {{ action_label }}</span></div>
-  <a class="button-link" href="{{ url_for('main.servers', _anchor='balance-servers') }}">Sunuculara dön</a>
+  <a class="button-link" href="{{ url_for('main.servers', _anchor='balance-servers') }}">Back to servers</a>
 </header>
 <section class="card">
   <h2>{% if action == 'restart' %}Sunucuyu yeniden başlat{% else %}Sunucuyu kapat{% endif %}</h2>

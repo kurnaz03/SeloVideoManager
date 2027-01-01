@@ -26,7 +26,7 @@
     const value = Math.max(0, Math.min(100, Number(state.progress) || 0));
     progress.value = value;
     percent.textContent = value + "%";
-    syncMessage.textContent = state.message || "Aktarım bekleniyor.";
+    syncMessage.textContent = state.message || "Waiting for transfer.";
     progress.closest(".cookie-transfer").dataset.state = state.state || "idle";
     syncButton.disabled = syncing || remoteSync;
     if (result.last_sync) {
@@ -37,7 +37,7 @@
       }
     } else {
       lastSync.removeAttribute("datetime");
-      lastSync.textContent = "Henüz aktarılmadı";
+      lastSync.textContent = "Not transferred yet";
     }
   }
   const api = async (path, data) => {
@@ -49,8 +49,8 @@
     });
     let result;
     try { result = await response.json(); }
-    catch (_) { throw new Error("Panel oturumunu kontrol edip sayfayı yenile."); }
-    if (!response.ok) throw new Error(result.message || result.error || "İşlem tamamlanamadı.");
+    catch (_) { throw new Error("Check your panel session and refresh the page."); }
+    if (!response.ok) throw new Error(result.message || result.error || "Could not complete operation.");
     return result;
   };
   async function status() {
@@ -59,7 +59,7 @@
     try {
       const result = await api("status");
       message.textContent = result.message;
-      tag.textContent = result.has_cookies ? "Oturum kayıtlı" : "Giriş bekleniyor";
+      tag.textContent = result.has_cookies ? "Session saved" : "Waiting for login";
       tag.classList.toggle("success", result.has_cookies);
       showTransfer(result);
     } catch (error) {
@@ -72,7 +72,7 @@
     syncButton.disabled = true;
     progress.value = 5;
     percent.textContent = "5%";
-    syncMessage.textContent = "Aktarım başlatılıyor…";
+    syncMessage.textContent = "Starting transfer…";
     try {
       const result = await api("sync", {});
       if (!result.ok) message.textContent = result.message;
@@ -101,14 +101,14 @@
     if (opening) return false;
     opening = true;
     openButton.disabled = true;
-    browserMessage.textContent = "Tarayıcı başlatılıyor…";
+    browserMessage.textContent = "Starting browser…";
     try {
       let state = await api("start", {});
       for (let attempt = 0; !state.ready && attempt < 30 && !closed; attempt++) {
         await new Promise(resolve => setTimeout(resolve, 1500));
         state = await api("browser-status");
       }
-      if (!state.ready) throw new Error("Tarayıcıya bağlanılamadı. Kurulum ve günlük bölümünü kontrol et.");
+      if (!state.ready) throw new Error("Could not connect to browser. Check installation and logs.");
       if (closed) return false;
       opened = true;
       controls.hidden = false;
@@ -126,7 +126,7 @@
   });
   syncButton.addEventListener("click", sync);
   root.querySelector("[data-session-clear]").addEventListener("click", async () => {
-    if (!window.confirm("Sunucuda kayıtlı YouTube oturum çerezleri silinsin mi?")) return;
+    if (!window.confirm("Delete the YouTube session cookies stored on the server?")) return;
     try {
       await api("clear", {});
       await status();

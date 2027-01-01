@@ -2,19 +2,19 @@
 {% block title %}Paketler · SeloVideoManager{% endblock %}
 {% block content %}
 <header class="page-intro">
-  <div><h1>Paketler</h1><p>Bouquetleri paketlerde birleştir ve her paket için geçerlilik süresi belirle.</p></div>
-  <a class="button-link" href="{{ url_for('packages.new') }}">+ Paket Ekle</a>
+  <div><h1>Packages</h1><p>Bouquetleri paketlerde birleştir ve her paket için geçerlilik süresi belirle.</p></div>
+  <a class="button-link" href="{{ url_for('packages.new') }}">+ Add package</a>
 </header>
 
 <section class="package-list-section">
   <div class="section-heading"><div><h2>Tanımlı paketler</h2><p class="muted">{{ packages|length }} paket</p></div></div>
   {% if packages %}
     <div class="package-table-tools">
-      <label>Paket ara <input type="search" id="package-search" placeholder="Paket adı veya açıklama"></label>
+      <label>Paket ara <input type="search" id="package-search" placeholder="Package name or description"></label>
     </div>
     <div class="package-table-wrap">
       <table class="package-table">
-        <thead><tr><th>ID</th><th>Paket adı</th><th>Geçerlilik süresi</th><th>Bouquet</th><th>Açıklama</th><th>Durum</th><th>İşlemler</th></tr></thead>
+        <thead><tr><th>ID</th><th>Package name</th><th>Validity period</th><th>Bouquet</th><th>Description</th><th>Status</th><th>Actions</th></tr></thead>
         <tbody>
         {% for package in packages %}
           <tr data-package-row>
@@ -25,7 +25,7 @@
             <td>{{ package.description or '—' }}</td>
             <td><span class="package-status {{ 'is-active' if package.active else 'is-inactive' }}">{{ 'Aktif' if package.active else 'Pasif' }}</span></td>
             <td><div class="package-row-actions">
-              <button type="button" class="package-edit" data-edit-package="package-dialog-{{ package.id }}">Düzenle</button>
+              <button type="button" class="package-edit" data-edit-package="package-dialog-{{ package.id }}">Edit</button>
               <form method="post" action="{{ url_for('packages.delete', package_id=package.id) }}" onsubmit="return confirm('Paket silinsin mi? Kullanıcı profilleri korunur, bu paket atamaları kaldırılır.');">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button class="package-delete" type="submit">Sil</button>
@@ -43,10 +43,10 @@
         <form method="post" action="{{ url_for('packages.edit', package_id=package.id) }}" class="settings-form">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <div class="package-fields">
-            <div><label for="package-name-{{ package.id }}">Paket adı</label><input id="package-name-{{ package.id }}" name="name" maxlength="80" value="{{ package.name }}" required></div>
-            <div><label for="package-duration-{{ package.id }}">Geçerlilik süresi</label><div class="package-duration"><input id="package-duration-{{ package.id }}" name="duration_value" type="number" min="1" max="1200" value="{{ package.duration_value }}" required><select name="duration_unit" aria-label="Süre birimi"><option value="day" {% if package.duration_unit == 'day' %}selected{% endif %}>Gün</option><option value="month" {% if package.duration_unit == 'month' %}selected{% endif %}>Ay</option><option value="year" {% if package.duration_unit == 'year' %}selected{% endif %}>Yıl</option></select></div></div>
+            <div><label for="package-name-{{ package.id }}">Package name</label><input id="package-name-{{ package.id }}" name="name" maxlength="80" value="{{ package.name }}" required></div>
+            <div><label for="package-duration-{{ package.id }}">Validity period</label><div class="package-duration"><input id="package-duration-{{ package.id }}" name="duration_value" type="number" min="1" max="1200" value="{{ package.duration_value }}" required><select name="duration_unit" aria-label="Duration unit"><option value="day" {% if package.duration_unit == 'day' %}selected{% endif %}>Day</option><option value="month" {% if package.duration_unit == 'month' %}selected{% endif %}>Month</option><option value="year" {% if package.duration_unit == 'year' %}selected{% endif %}>Year</option></select></div></div>
           </div>
-          <label for="package-description-{{ package.id }}">Açıklama</label>
+          <label for="package-description-{{ package.id }}">Description</label>
           <input id="package-description-{{ package.id }}" name="description" maxlength="500" value="{{ package.description }}">
           <fieldset class="package-bouquets">
             <legend>Paketteki bouquetler</legend>
@@ -55,12 +55,12 @@
             {% else %}<p class="muted">Kayıtlı bouquet yok.</p>{% endfor %}
           </fieldset>
           <label class="package-active"><input type="checkbox" name="active" value="1" {% if package.active %}checked{% endif %}> <span>Paket satışa/atamaya açık</span></label>
-          <div class="package-actions"><button type="button" class="package-cancel" data-close-package>Vazgeç</button><button type="submit">Değişiklikleri kaydet</button></div>
+          <div class="package-actions"><button type="button" class="package-cancel" data-close-package>Cancel</button><button type="submit">Save changes</button></div>
         </form>
       </dialog>
     {% endfor %}
   {% else %}
-    <div class="card category-empty"><span aria-hidden="true">▤</span><h3>Henüz paket yok</h3><p>Yeni bir paket oluşturmak için Paket Ekle düğmesini kullan.</p></div>
+    <div class="card category-empty"><span aria-hidden="true">▤</span><h3>No packages yet</h3><p>Yeni bir paket oluşturmak için Paket Ekle düğmesini kullan.</p></div>
   {% endif %}
   <p class="muted package-note">Paket süresi kullanıcıya atandığı tarihten hesaplanır. Paket süresini sonradan değiştirmen, mevcut kullanıcıların bitiş tarihini geriye dönük değiştirmez.</p>
 </section>
