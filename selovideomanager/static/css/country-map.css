@@ -29,3 +29,6 @@
 .cm-bar i {display:block;height:100%;background:#13a589;border-radius:8px}
 .cm-status:empty {display:none}
 @media(max-width:850px) {.country-map{grid-template-columns:1fr}.cm-side{border-left:0;border-top:1px solid #e0e8ed}}
+
+.cm-viewers-link{display:inline-flex;margin-top:12px}
+.cm-viewers-link[hidden]{display:none!important}
