@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}İşlem Geçmişi · SeloVideoManager{% endblock %}
+{% block content %}
+<section class="panel audit-panel">
+  <h1>Selo İşlem Geçmişi</h1>
+  <p>Yönetici işlemleri, güvenli alan değişiklikleri ve işlem sonuçları.</p>
+  <p><a class="button button-secondary" href="{{ url_for('audit.jobs') }}">İndirme ve dönüştürme geçmişi →</a></p>
+  <form method="get" class="audit-filters">
+    <label>Kullanıcı <input name="actor" value="{{ actor }}" placeholder="Kullanıcı adı"></label>
+    <label>Modül <select name="module"><option value="">Tümü</option>
+      {% for key, label in modules.items() %}<option value="{{ key }}" {{ 'selected' if module == key else '' }}>{{ label }}</option>{% endfor %}
+    </select></label>
+    <label>İşlem kodu <input name="action" value="{{ action }}" placeholder="Örn. edit"></label>
+    <label>Tarih (UTC) <input type="date" name="day" value="{{ day }}"></label>
+    <button class="button button-secondary">Filtrele</button>
+    <a href="{{ url_for('audit.index') }}">Temizle</a>
+  </form>
+  <div class="audit-scroll"><table class="data-table"><thead><tr>
+    <th>Zaman (UTC)</th><th>Kullanıcı</th><th>Modül</th><th>İşlem</th><th>Kayıt</th><th>Sonuç</th><th>Değişiklik</th>
+  </tr></thead><tbody>
+  {% for entry in entries %}<tr>
+    <td>{{ entry.created_at }}</td><td>{{ entry.actor }}</td><td>{{ entry.module_label }}</td>
+    <td title="{{ entry.action }}">{{ entry.action_label }}</td><td>{{ entry.resource or '—' }}</td><td>{{ entry.outcome }}</td>
+    <td>{% if entry.changes %}<details><summary>Önce / sonra</summary><pre>{{ entry.changes|tojson(indent=2) }}</pre></details>{% else %}—{% endif %}</td>
+  </tr>{% else %}<tr><td colspan="7">İşlem kaydı bulunamadı.</td></tr>{% endfor %}
+  </tbody></table></div>
+  <p>{{ total }} kayıt · Sayfa {{ page }} / {{ pages }}</p>
+  <div class="audit-filters">
+    {% if page > 1 %}<a href="{{ url_for('audit.index',actor=actor,module=module,action=action,day=day,page=page-1) }}">← Önceki</a>{% endif %}
+    {% if page < pages %}<a href="{{ url_for('audit.index',actor=actor,module=module,action=action,day=day,page=page+1) }}">Sonraki →</a>{% endif %}
+  </div>
+</section>
+<style>
+.audit-filters{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin:14px 0}
+.audit-filters label{display:grid;gap:4px}.audit-scroll{overflow:auto}
+.audit-scroll pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:350px;font-size:.8rem}
+</style>
+{% endblock %}
