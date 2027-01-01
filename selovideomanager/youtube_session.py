@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet, InvalidToken
-from flask import Blueprint, abort, current_app, jsonify, render_template, request, redirect, url_for, flash
+from flask import Blueprint, current_app, jsonify, render_template, request, redirect, url_for, flash
 from flask_login import login_required
 import websocket
 
@@ -182,8 +182,14 @@ def connection():
 @bp.before_request
 @login_required
 def require_login():
-    if not current_app.testing and request.headers.get("X-Forwarded-Proto", request.scheme) != "https":
-        abort(400)
+    if not current_app.testing and not request.is_secure:
+        message = ("YouTube oturumu için HTTPS bağlantısı gerekiyor. Paneli HTTPS alan adından açın. "
+                   "HTTPS kullanıyorsanız ters proxy'nin X-Forwarded-Proto başlığını kontrol edin.")
+        if request.is_json or request.path.rstrip("/").endswith(("/start", "/screen", "/action", "/sync", "/clear")):
+            return jsonify(ok=False, error=message), 403
+        response = current_app.make_response((render_template("youtube_https_required.html", message=message), 403))
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
 
 @bp.get("/")
