@@ -90,6 +90,14 @@ def init_db(app):
             db.execute("ALTER TABLE media_user_isp_cache ADD COLUMN country_code TEXT NOT NULL DEFAULT ''")
         if "country_flag_url" not in cache_columns:
             db.execute("ALTER TABLE media_user_isp_cache ADD COLUMN country_flag_url TEXT NOT NULL DEFAULT ''")
+        db.execute("""CREATE TABLE IF NOT EXISTS viewer_activity (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL,
+            user_id INTEGER NOT NULL, media_type TEXT NOT NULL, media_id INTEGER NOT NULL,
+            title TEXT NOT NULL, started_at TEXT NOT NULL, last_seen_at TEXT NOT NULL
+        )""")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_viewer_activity_session ON viewer_activity(session_id, id DESC)")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_viewer_activity_start ON viewer_activity(started_at)")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_viewer_activity_seen ON viewer_activity(last_seen_at)")
         db.execute("""CREATE TABLE IF NOT EXISTS stream_disconnect (
             user_id INTEGER NOT NULL, client_key TEXT NOT NULL, media_type TEXT NOT NULL,
             media_id INTEGER NOT NULL, until_at TEXT NOT NULL,
@@ -768,6 +776,27 @@ def xtream_playlist():
     return _playlist_response(user, "xtream", password=password)
 
 
+def _record_viewer_activity(db, session_id, user_id, media_type, media_id, title, stamp, new=False):
+    if not new:
+        latest = db.execute(
+            """SELECT id,media_type,media_id,last_seen_at FROM viewer_activity
+               WHERE session_id=? ORDER BY id DESC LIMIT 1""", (session_id,)
+        ).fetchone()
+        if latest and latest["media_type"] == media_type and latest["media_id"] == media_id:
+            threshold = (datetime.fromisoformat(stamp) - timedelta(seconds=15)).isoformat()
+            if latest["last_seen_at"] <= threshold:
+                db.execute("UPDATE viewer_activity SET last_seen_at=? WHERE id=?", (stamp, latest["id"]))
+            return
+    db.execute(
+        """INSERT INTO viewer_activity
+           (session_id,user_id,media_type,media_id,title,started_at,last_seen_at)
+           VALUES (?,?,?,?,?,?,?)""",
+        (session_id, user_id, media_type, media_id, (title or "")[:300], stamp, stamp),
+    )
+    cutoff = (datetime.fromisoformat(stamp) - timedelta(days=30)).isoformat()
+    db.execute("DELETE FROM viewer_activity WHERE last_seen_at < ?", (cutoff,))
+
+
 def _reserve_stream_slot(user, media_type, media_id, media_title):
     db = get_db()
     now = datetime.now(timezone.utc).replace(microsecond=0)
@@ -806,6 +835,8 @@ def _reserve_stream_slot(user, media_type, media_id, media_title):
                WHERE id = ?""",
             (now_text, started_at, ip_address, media_type, media_id, media_title[:300], existing["id"]),
         )
+        _record_viewer_activity(db, existing["id"], user["id"], media_type, media_id,
+                                media_title, now_text, new=media_changed)
         db.commit()
         return existing["id"]
 
@@ -827,6 +858,7 @@ def _reserve_stream_slot(user, media_type, media_id, media_title):
             media_id, media_title[:300], client_key,
         ),
     )
+    _record_viewer_activity(db, session_id, user["id"], media_type, media_id, media_title, now_text, new=True)
     db.commit()
     return session_id
 
@@ -847,9 +879,15 @@ def _track_stream_activity(app, session_id, iterable):
                     ).fetchone()
                     if not _user_is_active(user):
                         break
+                    stamp = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
                     db.execute(
                         "UPDATE media_user_stream_session SET last_seen_at = ? WHERE id = ?",
-                        (datetime.now(timezone.utc).isoformat(), session_id),
+                        (stamp, session_id),
+                    )
+                    db.execute(
+                        """UPDATE viewer_activity SET last_seen_at=?
+                           WHERE id=(SELECT id FROM viewer_activity WHERE session_id=? ORDER BY id DESC LIMIT 1)""",
+                        (stamp, session_id),
                     )
                     db.commit()
                 last_update = now
@@ -869,6 +907,11 @@ def _release_stream_slot(app, session_id):
                    last_seen_at = ?
                WHERE id = ?""",
             (datetime.now(timezone.utc).isoformat(), session_id),
+        )
+        db.execute(
+            """UPDATE viewer_activity SET last_seen_at=?
+               WHERE id=(SELECT id FROM viewer_activity WHERE session_id=? ORDER BY id DESC LIMIT 1)""",
+            (datetime.now(timezone.utc).replace(microsecond=0).isoformat(), session_id),
         )
         db.execute(
             "DELETE FROM media_user_stream_session WHERE id = ? AND active_requests <= 0",
