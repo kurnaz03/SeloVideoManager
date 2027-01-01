@@ -266,11 +266,11 @@ def dashboard_countries():
 def dashboard_network():
     cutoff = (datetime.now(timezone.utc) - timedelta(seconds=45)).strftime("%Y-%m-%d %H:%M:%S")
     rows = get_db().execute(
-        """SELECT id, network_rx_mbps, network_tx_mbps FROM balance_server
+        """SELECT id, name, network_rx_mbps, network_tx_mbps FROM balance_server
            WHERE agent_enabled = 1 AND last_status = 'online' AND last_seen_at >= ?
            ORDER BY id""", (cutoff,)
     ).fetchall()
-    servers = [{"id": 0, **_network_io_metrics(sample_seconds=0.5)}]
+    servers = [{"id": 0, "name": "Ana sunucu", **_network_io_metrics(sample_seconds=0.5)}]
     servers.extend(dict(row) for row in rows)
     response = jsonify(
         servers=servers,
