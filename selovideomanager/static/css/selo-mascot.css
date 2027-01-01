@@ -59,3 +59,8 @@
 .selo-error-retry{background:#087b70!important;color:white!important}
 .selo-error-retry[hidden]{display:none!important}
 .selo-error-feedback:empty{display:none}
+
+.selo-mascot-update-link[hidden]{display:none!important}
+.selo-mascot-update-link{display:inline-block;margin-top:7px;color:#08776e;font-weight:700;text-decoration:underline}
+.selo-mascot[data-state="update"] .selo-wave{animation:selo-wave .75s ease-in-out 4}
+.selo-mascot[data-state="update"] .selo-mascot-bubble{border-color:#85c9bf}
