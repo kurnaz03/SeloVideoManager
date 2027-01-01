@@ -24,12 +24,17 @@
   <p class="viewer-note">Son erişimden sonra en fazla 2 dakika çevrimiçi sayılır. Panelin kaydetmediği doğrudan yayın bağlantıları görünmez.</p>
 </section>
 <style>
-.viewer-toolbar,.viewer-pages,.viewer-kinds{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.viewer-toolbar{justify-content:space-between;margin-bottom:12px}
-.viewer-toolbar label{display:flex;align-items:center;gap:8px}
-.viewer-kinds{margin:12px 0 18px;gap:8px}
-.viewer-kinds button{border:1px solid #d5dfe6;background:#fff;color:#354657;border-radius:7px;padding:8px 12px;cursor:pointer}
-.viewer-kinds button[aria-pressed="true"]{background:#d9f1ed;border-color:#228a80;color:#175d55}
+.viewer-toolbar,.viewer-pages,.viewer-kinds{display:flex;align-items:stretch;gap:4px;flex-wrap:nowrap;overflow-x:auto;margin:14px 0 20px;border-bottom:1px solid #dce4eb;padding:0 2px}
+.viewer-kinds button{display:inline-flex!important;align-items:center;justify-content:center;gap:8px;flex:0 0 auto;
+  background:transparent!important;background-image:none!important;border:0!important;border-bottom:3px solid transparent!important;
+  border-radius:6px 6px 0 0!important;box-shadow:none!important;transform:none!important;
+  color:#526174!important;padding:10px 12px 9px!important;font:inherit;font-weight:600;cursor:pointer;white-space:nowrap}
+.viewer-kinds button:hover{background:#edf5f5!important;color:#215d59!important}
+.viewer-kinds button[aria-pressed="true"]{background:#e8f5f2!important;color:#12695f!important;border-bottom-color:#169b8b!important}
+.viewer-kinds button:focus-visible{outline:2px solid #169b8b!important;outline-offset:-2px}
+.viewer-kinds .viewer-kind-count{display:inline-block;min-width:22px;padding:2px 6px;border-radius:20px;
+  background:#e8edf2;color:#536273;font-size:.75rem;line-height:1.35;text-align:center;font-weight:700}
+.viewer-kinds button[aria-pressed="true"] .viewer-kind-count{background:#c9eae3;color:#12695f}
 .viewer-table-wrap{overflow-x:auto}.viewer-table{width:100%;border-collapse:collapse;font-size:.88rem}
 .viewer-table th,.viewer-table td{border:1px solid var(--border,#d9e1ea);padding:8px;text-align:left}
 .viewer-table th{background:#eef1f4;color:#475467}
@@ -45,9 +50,13 @@
   function paint(data) {
     el("total").textContent = data.all_connections + " aktif bağlantı";
     kinds.replaceChildren();
-    for (const [key,label] of [["","Tümü"], ...Object.entries(data.kinds)]) {
+    for (const [key,label] of [["","Tümü"], ...["vod","movie","series","radio","tv"].map(key => [key,data.kinds[key]])]) {
       const button = document.createElement("button");
-      button.type = "button"; button.textContent = label + " · " + (key ? data.counts[key] : data.all_connections);
+      button.type = "button";
+      const labelEl = document.createElement("span"), count = document.createElement("span");
+      labelEl.textContent = label; count.className = "viewer-kind-count";
+      count.textContent = key ? data.counts[key] : data.all_connections;
+      button.append(labelEl, count);
       button.setAttribute("aria-pressed", String(key === kind));
       button.onclick = () => { kind = key; content.value = ""; page = 1; refresh(); };
       kinds.appendChild(button);
