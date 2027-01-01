@@ -3,7 +3,7 @@
 <section class="panel">
   <h1>Yayın Kontrol Merkezi</h1>
   <p class="muted">Yerel medya ve HLS çıktılarını sırayla kontrol eder. Uzak sunucu çıktıları doğrulanamadı olarak gösterilir.</p>
-  <form method="post" action="{{ url_for('stream_checks.queue') }}" id="scan-form">
+  <form method="post" action="{{ url_for('stream_checks.queue') }}" id="scan-form" class="sc-toolbar">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>Tür
       <select id="check-kind" name="kind">
@@ -14,15 +14,42 @@
     <button class="button" type="submit">Seçili türü kontrol et</button>
   </form>
   <p class="muted" id="check-summary" role="status" aria-live="polite"></p>
-  <label>İsim ara <input type="search" id="check-search" placeholder="Film veya kanal adı"></label>
-  <div style="overflow:auto">
-    <table class="table">
+  <label class="sc-search">İsim ara <input type="search" id="check-search" placeholder="Film veya kanal adı"></label>
+  <div class="sc-table-wrap">
+    <table class="sc-table">
       <thead><tr><th>Tür</th><th>Ad</th><th>Durum</th><th>Açıklama</th><th>Kontrol süresi</th><th>Son kontrol</th><th>İşlem</th></tr></thead>
       <tbody id="check-rows"></tbody>
     </table>
   </div>
-  <div><button type="button" id="check-prev">Önceki</button> <span id="check-page"></span> <button type="button" id="check-next">Sonraki</button></div>
+  <div class="sc-pagination"><button type="button" id="check-prev">Önceki</button> <span id="check-page"></span> <button type="button" id="check-next">Sonraki</button></div>
 </section>
+<style>
+.sc-toolbar{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin:16px 0}
+.sc-toolbar label,.sc-search{display:grid;gap:5px;font-size:.86rem;font-weight:600}
+.sc-toolbar select,.sc-search input{min-height:36px;border:1px solid #d5dee3;border-radius:6px;padding:6px 10px;background:#fff;color:#233345}
+.sc-search{max-width:320px;margin:12px 0}
+#check-summary{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}
+.sc-table-wrap{overflow:auto;border:1px solid #dce3e7;border-radius:7px}
+.sc-table{width:100%;border-collapse:collapse;font-size:.87rem;color:#263746;background:#fff}
+.sc-table th,.sc-table td{text-align:left;padding:9px 11px;border-bottom:1px solid #e1e6e9;vertical-align:middle}
+.sc-table th{background:#edf1f3;color:#465561;font-weight:600;white-space:nowrap}
+.sc-table tbody tr:last-child td{border-bottom:0}
+.sc-table tbody tr:hover{background:#f5f8f9}
+.sc-table .sc-name{font-weight:600;min-width:135px}
+.sc-table .sc-kind{color:#536574;white-space:nowrap}
+.sc-table .sc-detail{color:#586875;min-width:145px;max-width:330px}
+.sc-badge{display:inline-block;padding:3px 8px;border-radius:5px;font-size:.78rem;font-weight:600;white-space:nowrap;background:#edf1f3;color:#485965}
+.sc-healthy{background:#e3f3eb;color:#17633e}
+.sc-error{background:#fce8e6;color:#a52c24}
+.sc-pending,.sc-running{background:#e5effb;color:#245a92}
+.sc-unknown{background:#fff1d9;color:#855619}
+.sc-table form{margin:0}
+.sc-action,.sc-pagination button{border:1px solid #cbd6db;background:#fff;color:#304653;border-radius:5px;padding:5px 10px;font-size:.82rem;white-space:nowrap;cursor:pointer}
+.sc-action:hover,.sc-pagination button:hover{background:#edf4f5}
+.sc-action:disabled,.sc-pagination button:disabled{opacity:.5;cursor:default}
+.sc-pagination{display:flex;gap:10px;align-items:center;justify-content:flex-end;margin-top:12px;font-size:.85rem}
+@media(max-width:700px){.sc-table th,.sc-table td{padding:7px 8px}.sc-pagination{justify-content:center}}
+</style>
 <script>
 (() => {
   const endpoint = {{ url_for('stream_checks.status')|tojson }};
@@ -53,10 +80,15 @@
     rows.replaceChildren();
     for (const item of data.items) {
       const tr = document.createElement("tr");
-      cell(tr, kinds[item.kind] || item.kind); cell(tr, item.name);
+      const type = cell(tr, kinds[item.kind] || item.kind);
+      type.className = "sc-kind";
+      cell(tr, item.name).className = "sc-name";
       const state = cell(tr, labels[item.state] || item.state);
-      state.style.color = item.state === "healthy" ? "#16804a" : item.state === "error" ? "#c0392b" : "";
-      cell(tr, item.detail || "—");
+      const badge = document.createElement("span");
+      badge.className = "sc-badge sc-" + (Object.hasOwn(labels, item.state) ? item.state : "unknown");
+      badge.textContent = labels[item.state] || item.state;
+      state.replaceChildren(badge);
+      cell(tr, item.detail || "—").className = "sc-detail";
       cell(tr, item.elapsed_ms == null ? "—" : item.elapsed_ms + " ms");
       cell(tr, item.checked_at ? item.checked_at + " UTC" : "—");
       const action = cell(tr, "");
@@ -64,14 +96,18 @@
       form.method = "post"; form.action = queueUrl;
       hidden(form, "csrf_token", csrf); hidden(form, "kind", item.kind); hidden(form, "item_id", item.id);
       const button = document.createElement("button");
-      button.type = "submit"; button.textContent = "Kontrol et";
+      button.type = "submit"; button.className = "sc-action"; button.textContent = "Kontrol et";
       button.disabled = ["pending","running"].includes(item.state);
       form.appendChild(button); action.appendChild(form); rows.appendChild(tr);
     }
     const c = data.counts;
-    summary.textContent = "Sağlıklı: " + (c.healthy || 0) + " · Hatalı: " + (c.error || 0)
-      + " · Doğrulanamadı: " + (c.unknown || 0) + " · Sırada: " + (c.pending || 0)
-      + " · Kontrol ediliyor: " + (c.running || 0);
+    summary.replaceChildren();
+    for (const [key, label] of [["healthy","Sağlıklı"],["error","Hatalı"],["unknown","Doğrulanamadı"],["pending","Sırada"],["running","Kontrol ediliyor"]]) {
+      const chip = document.createElement("span");
+      chip.className = "sc-badge sc-" + key;
+      chip.textContent = label + " · " + (c[key] || 0);
+      summary.appendChild(chip);
+    }
     document.getElementById("check-page").textContent = page + " / " + Math.max(1, Math.ceil(total / 100));
     prev.disabled = page <= 1; next.disabled = page * 100 >= total;
   }
