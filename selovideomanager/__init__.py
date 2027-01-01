@@ -293,6 +293,7 @@ def create_app(test_config=None):
     from .tv_channels import bp as tv_channels_bp, init_db as init_tv_channels_db
     from .radio_live import bp as radio_live_bp, init_db as init_radio_live_db
     from .radio_engine import ensure_worker as ensure_radio_worker
+    from .stream_checks import bp as stream_checks_bp, init_db as init_stream_checks_db, ensure_worker as ensure_stream_checks_worker
     from .viewer_monitor import bp as viewer_monitor_bp
     from .transcodes import bp as transcodes_bp, ensure_worker as ensure_transcode_worker, init_db as init_transcodes_db
     from .vod_channels import bp as vod_channels_bp, ensure_worker as ensure_vod_channels_worker, init_db as init_vod_channels_db
@@ -321,6 +322,7 @@ def create_app(test_config=None):
     app.register_blueprint(tv_channels_bp)
     app.register_blueprint(tv_runtime_bp)
     app.register_blueprint(viewer_monitor_bp)
+    app.register_blueprint(stream_checks_bp)
     app.register_blueprint(transcodes_bp)
     app.register_blueprint(vod_channels_bp)
 
@@ -339,7 +341,9 @@ def create_app(test_config=None):
     init_tv_channels_db(app)
     init_tv_runtime_db(app)
     init_vod_channels_db(app)
+    init_stream_checks_db(app)
     if not app.testing:
+        ensure_stream_checks_worker(app)
         ensure_backup_worker(app)
         ensure_notifications_worker(app)
         ensure_health_worker(app)
