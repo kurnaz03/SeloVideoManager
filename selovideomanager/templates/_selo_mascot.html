@@ -23,6 +23,13 @@
       </g>
     </g>
   </svg>
-  <div class="selo-mascot-bubble"><strong class="selo-mascot-title">Selo</strong><span class="selo-mascot-message"></span></div>
+  <div class="selo-mascot-bubble"><strong class="selo-mascot-title">Selo</strong><span class="selo-mascot-message"></span><button type="button" class="selo-mascot-detail" hidden>Neden? Ayrıntıları gör →</button></div>
   <button type="button" class="selo-mascot-close" aria-label="Maskotu kapat">×</button>
 </aside>
+<dialog id="selo-error-dialog" class="selo-error-dialog" aria-labelledby="selo-error-title">
+  <header><h2 id="selo-error-title">Hata ayrıntıları</h2><button type="button" class="selo-error-close" aria-label="Kapat">×</button></header>
+  <p>Selo’nun uyarı nedeni</p>
+  <pre class="selo-error-text"></pre>
+  <div class="selo-error-hint"><strong>Kontrol önerisi</strong><p></p></div>
+  <button type="button" class="selo-error-done">Kapat</button>
+</dialog>
