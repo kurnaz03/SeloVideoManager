@@ -164,6 +164,10 @@
                 <label class="field">M3U yayın portu
                   <input type="number" name="m3u_port" min="1024" max="65535" value="{{ public_ports.m3u }}" placeholder="Otomatik">
                 </label>
+                <label class="field">M3U HTTPS yayın adresi
+                  <input type="url" name="m3u_base_url" value="{{ public_m3u_base }}" placeholder="https://m3u.example.com">
+                </label>
+                <p class="muted">HTTPS adresi girildiğinde M3U bağlantıları bu adresi kullanır. Boş bırakılırsa port ayarı kullanılır. TLS ve Nginx ayrıca yapılandırılmalıdır.</p>
                 <p class="muted">Yeni HTTP portları açılır. Eski panel adresi korunur. Güvenlik duvarında yeni portlara izin verin.</p>
                 <p class="muted">Panel adresi · {{ public_panel_url }}</p>
                 {% if ports_apply_status.message %}<p role="status" class="muted">{{ ports_apply_status.message }}</p>{% endif %}
