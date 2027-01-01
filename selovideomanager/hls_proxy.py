@@ -11,8 +11,9 @@ URI = re.compile(r'URI="([^"]*)"')
 
 
 @contextmanager
-def relay(urls, validate, redirect_handler):
+def relay(urls, validate, redirect_handler, info=None):
     targets = {}
+    video_playlists = {urls[0]}
     keys = {}
     lock = threading.Lock()
 
@@ -30,9 +31,17 @@ def relay(urls, validate, redirect_handler):
         suffix = next((ext for ext in (".m3u8", ".m4s", ".mp4", ".aac", ".ts", ".vtt", ".key") if path.endswith(ext)), ".ts")
         return f"http://127.0.0.1:{server.server_port}/{key}/resource{suffix}"
 
-    def rewrite(data, base):
+    def rewrite(data, base, target):
+        text = data.decode("utf-8-sig")
+        with lock:
+            video = target in video_playlists
+        if info is not None and video and "#EXT-X-ENDLIST" in text:
+            durations = re.findall(r"^#EXTINF:([0-9]+(?:\.[0-9]+)?)", text, re.M)
+            if durations:
+                info["duration_seconds"] = sum(float(value) for value in durations)
         lines = []
-        for line in data.decode("utf-8-sig").splitlines():
+        variant = False
+        for line in text.splitlines():
             line = line.strip()
             if "{$" in line or line.startswith("#EXT-X-DEFINE"):
                 raise ValueError("HLS variables are unsupported")
@@ -41,8 +50,15 @@ def relay(urls, validate, redirect_handler):
                 keyformat = re.search(r'(?:[:,])KEYFORMAT="([^"]+)"', line)
                 if (method and method.group(1) not in {"NONE", "AES-128"}) or (keyformat and keyformat.group(1) != "identity"):
                     raise ValueError("DRM HLS is unsupported")
+            if line.startswith("#EXT-X-STREAM-INF:"):
+                variant = True
             if line and not line.startswith("#"):
-                line = register(urljoin(base, line.strip()))
+                absolute = urljoin(base, line)
+                if video and variant:
+                    with lock:
+                        video_playlists.add(absolute)
+                variant = False
+                line = register(absolute)
             elif 'URI="' in line:
                 line = URI.sub(lambda match: 'URI="' + register(urljoin(base, match.group(1))) + '"', line)
                 if len(re.findall(r"URI=", line)) != len(URI.findall(line)):
@@ -74,7 +90,7 @@ def relay(urls, validate, redirect_handler):
                         body = first + response.read(4 * 1024 * 1024 + 1)
                         if len(body) > 4 * 1024 * 1024:
                             raise ValueError("Playlist too large")
-                        body = rewrite(body, response.geturl())
+                        body = rewrite(body, response.geturl(), target)
                         self.send_response(200)
                         self.send_header("Content-Type", "application/vnd.apple.mpegurl")
                         self.send_header("Content-Length", str(len(body)))
