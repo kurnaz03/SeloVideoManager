@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel"><h1>İş Geçmişi</h1>
+<p>Son 100 indirme ve dönüştürme işinin kayıtlı durumları.</p>
+<p><a href="{{ url_for('audit.index') }}">← İşlem geçmişi</a></p>
+<h2>İndirmeler</h2><div style="overflow:auto"><table class="data-table"><thead><tr><th>ID</th><th>İçerik</th><th>Durum</th><th>Oluşturuldu (UTC)</th><th>Son değişiklik (UTC)</th></tr></thead>
+<tbody>{% for job in downloads %}<tr><td>{{ job.id }}</td><td>{{ job.movie_title or '—' }}</td><td>{{ job.status }}</td><td>{{ job.created_at }}</td><td>{{ job.updated_at }}</td></tr>{% else %}<tr><td colspan="5">Kayıt yok.</td></tr>{% endfor %}</tbody></table></div>
+<h2>Dönüştürmeler</h2><div style="overflow:auto"><table class="data-table"><thead><tr><th>ID</th><th>Durum</th><th>Oluşturuldu (UTC)</th><th>Son değişiklik (UTC)</th></tr></thead>
+<tbody>{% for job in transcodes %}<tr><td>{{ job.id }}</td><td>{{ job.status }}</td><td>{{ job.created_at }}</td><td>{{ job.updated_at }}</td></tr>{% else %}<tr><td colspan="4">Kayıt yok.</td></tr>{% endfor %}</tbody></table></div>
+</section>
+{% endblock %}
