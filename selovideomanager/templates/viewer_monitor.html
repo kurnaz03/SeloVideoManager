@@ -34,6 +34,17 @@
     <article class="viewer-analysis-panel"><h3>İlk 10 ülke</h3><div id="viewer-country-list"></div></article>
   </div>
 </section>
+<section class="card viewer-network" aria-label="Sunucu ağ trafiği">
+  <header class="viewer-network-head"><div><h2>Sunucu ağ trafiği</h2><p>Sunucuların toplam ağ giriş ve çıkış hızları.</p></div>
+    <button class="button button-secondary" id="viewer-network-refresh" type="button">Yenile</button></header>
+  <div class="viewer-network-summary"><span>Toplam giriş <strong id="viewer-net-in">—</strong></span>
+    <span>Toplam çıkış <strong id="viewer-net-out">—</strong></span></div>
+  <div class="viewer-table-wrap"><table class="viewer-table">
+    <thead><tr><th>Sunucu</th><th>Giriş (Input)</th><th>Çıkış (Output)</th></tr></thead>
+    <tbody id="viewer-network-rows"></tbody>
+  </table></div>
+  <p id="viewer-network-status" class="viewer-note" role="status">Ağ verileri yükleniyor…</p>
+</section>
 <section class="card viewer-analytics" aria-label="İzleyici analizi">
   <header><h2>İzleyici analizi</h2><p>Kaydedilen izleme oturumları</p></header>
   <div class="viewer-analysis-tools">
@@ -54,6 +65,15 @@
   </div>
 </section>
 <style>
+.viewer-network{margin-top:20px}
+.viewer-network-head,.viewer-network-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.viewer-network-head h2{margin:0}.viewer-network-head p{color:#667085;font-size:.85rem;margin:4px 0}
+.viewer-network-summary{justify-content:flex-start;margin:14px 0}
+.viewer-network-summary span{display:flex;gap:8px;align-items:center;background:#edf6f4;border:1px solid #d6e8e4;color:#195953;border-radius:8px;padding:8px 12px}
+.viewer-network-summary strong{font-variant-numeric:tabular-nums}
+.viewer-network-rate{font-variant-numeric:tabular-nums;white-space:nowrap}
+.viewer-network-rate input{width:80px}
+
 .viewer-analytics,.viewer-distribution{margin-top:20px}
 .viewer-distribution h2{margin:0 0 12px}
 .viewer-distribution-row{display:flex!important;align-items:center;gap:8px;width:100%;padding:7px 4px!important;
@@ -287,6 +307,49 @@
   };
   load();
   setInterval(() => { if (!document.hidden && el("auto").checked) load(); },60000);
+})();
+</script>
+<script>
+(() => {
+  const el = id => document.getElementById("viewer-" + id);
+  const rows = el("network-rows"), status = el("network-status");
+  let busy = false;
+  const format = value => value == null || !Number.isFinite(Number(value)) ? "—"
+    : Number(value).toLocaleString("tr-TR",{minimumFractionDigits:2,maximumFractionDigits:2}) + " Mbps";
+  async function refreshNetwork() {
+    if (busy) return;
+    busy = true;
+    try {
+      const response = await fetch("{{ url_for('main.dashboard_network') }}", {cache:"no-store"});
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      rows.replaceChildren();
+      let input = 0, output = 0, hasInput = false, hasOutput = false;
+      for (const server of data.servers || []) {
+        const row = document.createElement("tr");
+        const values = [server.name || ("Sunucu #" + server.id), format(server.network_rx_mbps), format(server.network_tx_mbps)];
+        for (const value of values) {
+          const cell = document.createElement("td"); cell.textContent = value; row.appendChild(cell);
+        }
+        rows.appendChild(row);
+        if (server.network_rx_mbps != null && Number.isFinite(Number(server.network_rx_mbps))) {
+          input += Number(server.network_rx_mbps); hasInput = true;
+        }
+        if (server.network_tx_mbps != null && Number.isFinite(Number(server.network_tx_mbps))) {
+          output += Number(server.network_tx_mbps); hasOutput = true;
+        }
+      }
+      el("net-in").textContent = format(hasInput ? input : null);
+      el("net-out").textContent = format(hasOutput ? output : null);
+      status.textContent = "Son ölçüm " + new Date().toLocaleTimeString("tr-TR") + " · 30 saniyede yenilenir.";
+    } catch (_) {
+      status.textContent = "Ağ ölçümü alınamadı. Görünen değerler güncel olmayabilir.";
+    } finally { busy = false; }
+  }
+  el("network-refresh").onclick = refreshNetwork;
+  refreshNetwork();
+  setInterval(() => { if (!document.hidden && el("auto").checked) refreshNetwork(); },30000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && el("auto").checked) refreshNetwork(); });
 })();
 </script>
 {% endblock %}
