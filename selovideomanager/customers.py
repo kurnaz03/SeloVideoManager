@@ -14,7 +14,7 @@ from pathlib import Path
 from cryptography.fernet import Fernet, InvalidToken
 from flask import Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, send_file, url_for
 from werkzeug.security import check_password_hash
-from flask_login import login_required
+from flask_login import current_user, login_required
 
 from . import get_db
 from .movies import _media_root
@@ -90,6 +90,13 @@ def init_db(app):
             db.execute("ALTER TABLE media_user_isp_cache ADD COLUMN country_code TEXT NOT NULL DEFAULT ''")
         if "country_flag_url" not in cache_columns:
             db.execute("ALTER TABLE media_user_isp_cache ADD COLUMN country_flag_url TEXT NOT NULL DEFAULT ''")
+        db.execute("""CREATE TABLE IF NOT EXISTS subscription_renewal (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
+            user_name TEXT NOT NULL, days INTEGER NOT NULL,
+            previous_expiry TEXT NOT NULL, new_expiry TEXT NOT NULL,
+            renewed_at TEXT NOT NULL, renewed_by TEXT NOT NULL
+        )""")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_subscription_renewal_user ON subscription_renewal(user_id, id)")
         users = db.execute("SELECT id FROM media_user WHERE m3u_token IS NULL OR m3u_token = ''").fetchall()
         for user in users:
             db.execute(
@@ -317,13 +324,12 @@ def subscription_overview(days=7):
     """Return active accounts grouped by their subscription expiry."""
     now = datetime.now(timezone.utc)
     horizon = now + timedelta(days=days)
-    recent = now - timedelta(days=30)
     rows = get_db().execute(
         """SELECT u.id, u.name, u.username, u.expires_at, p.name AS package_name
            FROM media_user u LEFT JOIN service_package p ON p.id = u.package_id
            WHERE u.active = 1 AND (u.expires_at IS NULL OR u.expires_at = ''
-              OR julianday(u.expires_at) BETWEEN julianday(?) AND julianday(?))
-           ORDER BY u.id""", (recent.isoformat(), horizon.isoformat())
+              OR julianday(u.expires_at) <= julianday(?))
+           ORDER BY u.id""", (horizon.isoformat(),)
     ).fetchall()
     upcoming, expired = [], []
     unlimited = 0
@@ -350,7 +356,7 @@ def subscription_overview(days=7):
         }
         if now < expiry <= horizon:
             upcoming.append(item)
-        elif recent <= expiry <= now:
+        elif expiry <= now:
             expired.append(item)
     upcoming.sort(key=lambda item: item["expires_at"])
     expired.sort(key=lambda item: item["expires_at"], reverse=True)
@@ -367,10 +373,60 @@ def subscriptions():
     if days not in {3, 7, 14, 30}:
         days = 7
     view = request.args.get("view", "upcoming")
-    if view not in {"upcoming", "expired"}:
+    if view not in {"upcoming", "today", "expired", "history"}:
         view = "upcoming"
     overview = subscription_overview(days)
-    return render_template("subscriptions.html", days=days, view=view, **overview)
+    today = datetime.now().astimezone().date()
+    overview["today"] = [item for item in overview["upcoming"]
+                         if datetime.fromisoformat(item["expires_at"]).astimezone().date() == today]
+    history = get_db().execute(
+        "SELECT * FROM subscription_renewal ORDER BY id DESC LIMIT 100"
+    ).fetchall() if view == "history" else []
+    return render_template("subscriptions.html", days=days, view=view, history=history, **overview)
+
+
+@bp.post("/subscriptions/<int:user_id>/renew")
+@login_required
+def renew_subscription(user_id):
+    try:
+        days = int(request.form.get("days", "0"))
+    except (ValueError, TypeError):
+        days = 0
+    if days not in {30, 90, 180, 365}:
+        flash("Yenileme süresi geçersiz.", "error")
+        return redirect(url_for("customers.subscriptions"))
+    db = get_db()
+    try:
+        db.execute("BEGIN IMMEDIATE")
+        user = db.execute("SELECT id, name, expires_at FROM media_user WHERE id = ?", (user_id,)).fetchone()
+        if not user or not user["expires_at"]:
+            raise ValueError("Kullanıcı bulunamadı veya abonelik süresiz.")
+        try:
+            old = datetime.fromisoformat(user["expires_at"].replace("Z", "+00:00"))
+        except (ValueError, TypeError):
+            raise ValueError("Abonelik bitiş tarihi geçersiz.")
+        if old.tzinfo is None:
+            old = old.replace(tzinfo=timezone.utc)
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        new_expiry = max(now, old.astimezone(timezone.utc)) + timedelta(days=days)
+        db.execute("UPDATE media_user SET expires_at = ? WHERE id = ?", (new_expiry.isoformat(), user_id))
+        db.execute(
+            """INSERT INTO subscription_renewal
+               (user_id, user_name, days, previous_expiry, new_expiry, renewed_at, renewed_by)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (user_id, user["name"], days, old.isoformat(), new_expiry.isoformat(),
+             now.isoformat(), str(current_user.username)),
+        )
+        db.commit()
+        flash(f"Abonelik {days} gün uzatıldı.", "success")
+    except ValueError as error:
+        db.rollback()
+        flash(str(error), "error")
+    except Exception:
+        db.rollback()
+        current_app.logger.exception("Abonelik yenileme başarısız")
+        flash("Abonelik yenilenemedi.", "error")
+    return redirect(url_for("customers.subscriptions", view="history"))
 
 
 @bp.get("/users/active-streams")
@@ -769,6 +825,14 @@ def _track_stream_activity(app, session_id, iterable):
             if now - last_update >= 15:
                 with app.app_context():
                     db = get_db()
+                    user = db.execute(
+                        """SELECT u.*, p.active AS package_active FROM media_user_stream_session s
+                           JOIN media_user u ON u.id=s.user_id
+                           LEFT JOIN service_package p ON p.id=u.package_id
+                           WHERE s.id=? AND u.active=1 AND u.m3u_enabled=1""", (session_id,)
+                    ).fetchone()
+                    if not _user_is_active(user):
+                        break
                     db.execute(
                         "UPDATE media_user_stream_session SET last_seen_at = ? WHERE id = ?",
                         (datetime.now(timezone.utc).isoformat(), session_id),
