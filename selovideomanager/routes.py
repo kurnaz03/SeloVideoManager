@@ -839,14 +839,16 @@ def servers():
     if request.method == "POST" and request.form.get("settings_action") == "save_public_ports":
         action = "save_public_ports"
         if action == "save_public_ports":
-            from .public_ports import validate_port
+            from .public_ports import validate_port, validate_m3u_base
             try:
                 panel_port = validate_port(request.form.get("panel_port", ""))
                 m3u_port = validate_port(request.form.get("m3u_port", ""))
+                m3u_base = validate_m3u_base(request.form.get("m3u_base_url", ""))
             except ValueError as error:
                 flash(str(error), "error")
             else:
-                for key, value in (("public_panel_port", panel_port), ("public_m3u_port", m3u_port)):
+                for key, value in (("public_panel_port", panel_port), ("public_m3u_port", m3u_port),
+                                   ("public_m3u_base_url", m3u_base)):
                     db.execute(
                         """INSERT INTO app_setting (key, value, updated_at)
                            VALUES (?, ?, CURRENT_TIMESTAMP)
@@ -914,11 +916,12 @@ def servers():
         for server in balance_servers
     )
     install_command = "bash /opt/selovideomanager/selovideomanager/deploy/install_https_helper.sh"
-    from .public_ports import get_ports, with_port, apply_status
+    from .public_ports import get_ports, get_m3u_base, with_port, apply_status
     ports = get_ports(db)
     return render_template(
         "servers.html",
         public_ports=ports,
+        public_m3u_base=get_m3u_base(db),
         ports_apply_status=apply_status(),
         public_panel_url=with_port(request.url_root.rstrip("/"), ports["panel"]),
         version=current_app.config["APP_VERSION"],
