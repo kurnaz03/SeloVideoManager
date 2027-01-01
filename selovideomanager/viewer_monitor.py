@@ -108,3 +108,38 @@ def disconnect():
     response = jsonify(ok=True, retry_after=LEASE_SECONDS)
     response.headers["Cache-Control"] = "private, no-store"
     return response
+
+@bp.get("/analytics")
+@login_required
+def analytics():
+    db = get_db()
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    hour = now.replace(minute=0, second=0)
+    first = hour - timedelta(hours=23)
+    buckets = []
+    for i in range(24):
+        start = first + timedelta(hours=i)
+        end = start + timedelta(hours=1)
+        count = db.execute(
+            """SELECT COUNT(*) FROM viewer_activity
+               WHERE started_at < ? AND last_seen_at >= ?""",
+            (end.isoformat(), start.isoformat()),
+        ).fetchone()[0]
+        buckets.append({"hour": start.isoformat(), "sessions": count})
+    since = (now - timedelta(hours=24)).isoformat()
+    top = db.execute(
+        """SELECT media_type,media_id,title,COUNT(*) AS starts
+           FROM viewer_activity WHERE started_at >= ?
+           GROUP BY media_type,media_id,title ORDER BY starts DESC,title COLLATE NOCASE LIMIT 10""",
+        (since,),
+    ).fetchall()
+    items = []
+    for row in top:
+        kind = {"movie": "movie", "episode": "series", "radio": "radio"}.get(row["media_type"])
+        if row["media_type"] == "live":
+            kind = "tv" if row["media_id"] >= TV_ID_BASE else "vod"
+        items.append({"title": row["title"], "kind": KINDS.get(kind, "Diğer"), "starts": row["starts"]})
+    first_seen = db.execute("SELECT MIN(started_at) FROM viewer_activity").fetchone()[0]
+    response = jsonify(hours=buckets, top=items, first_seen=first_seen)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
