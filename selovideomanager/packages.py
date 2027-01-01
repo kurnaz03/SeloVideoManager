@@ -110,6 +110,13 @@ def index():
     )
 
 
+@bp.get("/packages/new")
+@login_required
+def new():
+    bouquets = get_db().execute("SELECT id, name FROM bouquet ORDER BY name COLLATE NOCASE").fetchall()
+    return render_template("package_new.html", bouquets=bouquets)
+
+
 @bp.post("/packages")
 @login_required
 def create():
@@ -128,9 +135,11 @@ def create():
     except ValueError as error:
         db.rollback()
         flash(str(error), "error")
+        return redirect(url_for("packages.new"))
     except Exception:
         db.rollback()
         flash("Bu adla paket zaten var veya kayıt sırasında hata oluştu.", "error")
+        return redirect(url_for("packages.new"))
     return redirect(url_for("packages.index"))
 
 

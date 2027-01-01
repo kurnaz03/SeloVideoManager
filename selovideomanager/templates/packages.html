@@ -3,27 +3,8 @@
 {% block content %}
 <header class="page-intro">
   <div><h1>Paketler</h1><p>Bouquetleri paketlerde birleştir ve her paket için geçerlilik süresi belirle.</p></div>
+  <a class="button-link" href="{{ url_for('packages.new') }}">+ Paket Ekle</a>
 </header>
-
-<section class="card settings-card">
-  <div class="section-heading"><div><h2>Yeni paket oluştur</h2><p class="muted">Örneğin bouquet seçip süreyi 1 yıl olarak ayarlayabilirsin.</p></div></div>
-  <form method="post" action="{{ url_for('packages.create') }}" class="settings-form">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <div class="package-fields">
-      <div><label for="package-name">Paket adı</label><input id="package-name" name="name" maxlength="80" placeholder="Örn. Yıllık Premium" required></div>
-      <div><label for="package-duration">Geçerlilik süresi</label><div class="package-duration"><input id="package-duration" name="duration_value" type="number" min="1" max="1200" value="1" required><select name="duration_unit" aria-label="Süre birimi"><option value="day">Gün</option><option value="month">Ay</option><option value="year" selected>Yıl</option></select></div></div>
-    </div>
-    <label for="package-description">Açıklama</label>
-    <input id="package-description" name="description" maxlength="500" placeholder="İsteğe bağlı">
-    <fieldset class="package-bouquets">
-      <legend>Pakete eklenecek bouquetler</legend>
-      {% for bouquet in bouquets %}
-        <label><input type="checkbox" name="bouquet_ids" value="{{ bouquet.id }}"> <span>{{ bouquet.name }}</span></label>
-      {% else %}<p class="muted">Önce Bouquetler sayfasından bouquet oluştur.</p>{% endfor %}
-    </fieldset>
-    <button type="submit" {% if not bouquets %}disabled{% endif %}>Paketi oluştur</button>
-  </form>
-</section>
 
 <section class="package-list-section">
   <div class="section-heading"><div><h2>Tanımlı paketler</h2><p class="muted">{{ packages|length }} paket</p></div></div>
@@ -79,7 +60,7 @@
       </dialog>
     {% endfor %}
   {% else %}
-    <div class="card category-empty"><span aria-hidden="true">▤</span><h3>Henüz paket yok</h3><p>İlk paketi yukarıdaki formdan oluştur.</p></div>
+    <div class="card category-empty"><span aria-hidden="true">▤</span><h3>Henüz paket yok</h3><p>Yeni bir paket oluşturmak için Paket Ekle düğmesini kullan.</p></div>
   {% endif %}
   <p class="muted package-note">Paket süresi kullanıcıya atandığı tarihten hesaplanır. Paket süresini sonradan değiştirmen, mevcut kullanıcıların bitiş tarihini geriye dönük değiştirmez.</p>
 </section>
