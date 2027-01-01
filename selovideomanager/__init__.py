@@ -272,6 +272,7 @@ def create_app(test_config=None):
     csrf.init_app(app)
     login_manager.init_app(app)
 
+    from .security import bp as security_bp, install as install_security
     from .backups import bp as backups_bp, ensure_worker as ensure_backup_worker
     from .audit import bp as audit_bp, install as install_audit
     from .notifications import bp as notifications_bp, init_db as init_notifications_db, ensure_worker as ensure_notifications_worker
@@ -296,6 +297,8 @@ def create_app(test_config=None):
     from .transcodes import bp as transcodes_bp, ensure_worker as ensure_transcode_worker, init_db as init_transcodes_db
     from .vod_channels import bp as vod_channels_bp, ensure_worker as ensure_vod_channels_worker, init_db as init_vod_channels_db
 
+    app.register_blueprint(security_bp)
+    install_security(app)
     app.register_blueprint(backups_bp)
     app.register_blueprint(audit_bp)
     install_audit(app)
