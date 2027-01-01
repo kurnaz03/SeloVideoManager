@@ -8,6 +8,7 @@ from flask_login import login_required
 
 from . import get_db
 from .tv_runtime import TV_ID_BASE
+from .viewer_distribution import register_ip_key, distribution
 
 bp = Blueprint("viewer_monitor", __name__, url_prefix="/viewers")
 LEASE_SECONDS = 120
@@ -15,8 +16,9 @@ PAGE_SIZE = 50
 KINDS = {"vod": "VOD Kanal", "movie": "Film", "series": "Dizi", "radio": "Radyo", "tv": "TV"}
 
 
-def _snapshot(kind="", content="", page=1, query=""):
+def _snapshot(kind="", content="", page=1, query="", server="", country=""):
     db = get_db()
+    register_ip_key(db)
     cutoff = (datetime.now(timezone.utc) - timedelta(seconds=LEASE_SECONDS)).replace(microsecond=0).isoformat()
     source = f"""WITH sessions AS (
         SELECT s.id AS connection_id, s.media_id,
@@ -26,9 +28,15 @@ def _snapshot(kind="", content="", page=1, query=""):
                WHEN s.media_type='episode' THEN 'series'
                WHEN s.media_type='radio' THEN 'radio' END AS kind,
           coalesce(nullif(s.media_title,''), ch.name, 'İçerik #' || s.media_id) AS title,
-          u.username, s.ip_address, s.started_at, s.last_seen_at
+          u.username, s.ip_address, s.started_at, s.last_seen_at,
+          coalesce(cast(s.server_id AS TEXT),'unknown') AS server_key,
+          CASE WHEN s.server_id=0 THEN 'Ana sunucu' ELSE coalesce(b.name,'Bilinmeyen sunucu') END AS server_name,
+          coalesce(nullif(g.country_code,''),'unknown') AS country_code,
+          coalesce(nullif(g.country_name,''),'Bilinmeyen ülke') AS country_name
         FROM media_user_stream_session s JOIN media_user u ON u.id=s.user_id
         LEFT JOIN vod_live_channel ch ON s.media_type='live' AND s.media_id < {TV_ID_BASE} AND ch.id=s.media_id
+        LEFT JOIN balance_server b ON b.id=s.server_id
+        LEFT JOIN media_user_isp_cache g ON g.ip_address=viewer_ip_key(s.ip_address)
         WHERE s.last_seen_at >= ? AND s.media_id IS NOT NULL
           AND s.media_type IN ('live','movie','episode','radio')
     ) """
@@ -46,6 +54,12 @@ def _snapshot(kind="", content="", page=1, query=""):
     if content:
         where += " AND kind || ':' || media_id = ?"
         params.append(content)
+    if server:
+        where += " AND server_key=?"
+        params.append(server)
+    if country:
+        where += " AND country_code=?"
+        params.append(country)
     if query:
         where += " AND (instr(lower(title),lower(?))>0 OR instr(lower(username),lower(?))>0 OR instr(lower(coalesce(ip_address,'')),lower(?))>0)"
         params.extend([query, query, query])
@@ -73,7 +87,9 @@ def status():
     content = request.args.get("content", "")[:80]
     page = request.args.get("page", 1, type=int) or 1
     query = request.args.get("q", "").strip()[:100]
-    response = jsonify(_snapshot(kind if kind in KINDS else "", content, page, query))
+    server = request.args.get("server", "")[:20]
+    country = request.args.get("country", "")[:7]
+    response = jsonify(_snapshot(kind if kind in KINDS else "", content, page, query, server, country))
     response.headers["Cache-Control"] = "private, no-store"
     return response
 
@@ -197,5 +213,12 @@ def analytics_csv():
         writer.writerow([_csv_safe(item["kind"]), _csv_safe(item["title"]), item["starts"]])
     response = Response(chr(0xfeff) + output.getvalue(), mimetype="text/csv")
     response.headers["Content-Disposition"] = f'attachment; filename="izleyici-analizi-{period}.csv"'
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+@bp.get("/distribution")
+@login_required
+def live_distribution():
+    response = jsonify(distribution())
     response.headers["Cache-Control"] = "private, no-store"
     return response
