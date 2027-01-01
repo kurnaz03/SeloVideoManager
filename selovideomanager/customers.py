@@ -852,7 +852,7 @@ def _reserve_stream_slot(user, media_type, media_id, media_title, server_id=0):
         """INSERT INTO media_user_stream_session
            (id, user_id, started_at, last_seen_at, ip_address, media_type, media_id,
             media_title, client_key, server_id, active_requests)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
         (
             session_id, user["id"], now_text, now_text, ip_address, media_type,
             media_id, media_title[:300], client_key, server_id,
