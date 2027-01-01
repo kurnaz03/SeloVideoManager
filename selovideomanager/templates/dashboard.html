@@ -8,12 +8,11 @@
 
 {% set update_notice_hide_complete = true %}
 {% include "_update_notice.html" %}
-{% if expiring_count %}
-<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;background:#fff0c2;color:#684a00;border-radius:8px;padding:12px;margin:12px 0" role="status">
-  <span>Önümüzdeki 7 gün içinde {{ expiring_count }} aboneliğin süresi dolacak.</span>
-  <a class="button" href="{{ url_for('customers.subscriptions', days=7) }}">Abonelikleri gör</a>
-</div>
-{% endif %}
+<section aria-label="Abonelik özeti" style="display:flex;gap:12px;flex-wrap:wrap;margin:12px 0">
+  <a href="{{ url_for('customers.subscriptions', view='today') }}" style="flex:1;background:#fce0dd;color:#9e2920;border-radius:8px;padding:12px;text-decoration:none">Bugün dolacak <strong>{{ subscription_today }}</strong></a>
+  <a href="{{ url_for('customers.subscriptions', days=7) }}" style="flex:1;background:#fff0c2;color:#684a00;border-radius:8px;padding:12px;text-decoration:none">7 gün içinde dolacak <strong>{{ expiring_count }}</strong></a>
+  <a href="{{ url_for('customers.subscriptions', view='expired') }}" style="flex:1;background:#e4e9ef;color:#394657;border-radius:8px;padding:12px;text-decoration:none">Süresi dolmuş <strong>{{ subscription_expired }}</strong></a>
+</section>
 
 <section id="dashboard-vod-alerts" class="dashboard-vod-alerts" aria-label="VOD yayın uyarıları" hidden>
   <div class="dashboard-vod-alert-head">
