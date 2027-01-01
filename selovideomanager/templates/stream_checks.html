@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel">
+  <h1>Yayın Kontrol Merkezi</h1>
+  <p class="muted">Yerel medya ve HLS çıktılarını sırayla kontrol eder. Uzak sunucu çıktıları doğrulanamadı olarak gösterilir.</p>
+  <form method="post" action="{{ url_for('stream_checks.queue') }}" id="scan-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Tür
+      <select id="check-kind" name="kind">
+        <option value="">Tüm türler</option>
+        {% for key, label in kinds.items() %}<option value="{{ key }}" {% if request.args.get('kind') == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+    <button class="button" type="submit">Seçili türü kontrol et</button>
+  </form>
+  <p class="muted" id="check-summary" role="status" aria-live="polite"></p>
+  <label>İsim ara <input type="search" id="check-search" placeholder="Film veya kanal adı"></label>
+  <div style="overflow:auto">
+    <table class="table">
+      <thead><tr><th>Tür</th><th>Ad</th><th>Durum</th><th>Açıklama</th><th>Kontrol süresi</th><th>Son kontrol</th><th>İşlem</th></tr></thead>
+      <tbody id="check-rows"></tbody>
+    </table>
+  </div>
+  <div><button type="button" id="check-prev">Önceki</button> <span id="check-page"></span> <button type="button" id="check-next">Sonraki</button></div>
+</section>
+<script>
+(() => {
+  const endpoint = {{ url_for('stream_checks.status')|tojson }};
+  const queueUrl = {{ url_for('stream_checks.queue')|tojson }};
+  const csrf = {{ csrf_token()|tojson }};
+  const kinds = {{ kinds|tojson }};
+  const labels = {unchecked:"Kontrol edilmedi", pending:"Sırada", running:"Kontrol ediliyor",
+    healthy:"Sağlıklı", error:"Hatalı", unknown:"Doğrulanamadı"};
+  const kind = document.getElementById("check-kind");
+  const search = document.getElementById("check-search");
+  const rows = document.getElementById("check-rows");
+  const prev = document.getElementById("check-prev");
+  const next = document.getElementById("check-next");
+  const summary = document.getElementById("check-summary");
+  let page = 1, total = 0, serial = 0, timer;
+  function cell(tr, value) {
+    const td = document.createElement("td");
+    td.textContent = value == null ? "—" : String(value);
+    tr.appendChild(td);
+    return td;
+  }
+  function hidden(form, name, value) {
+    const el = document.createElement("input");
+    el.type = "hidden"; el.name = name; el.value = value; form.appendChild(el);
+  }
+  function render(data) {
+    total = data.total;
+    rows.replaceChildren();
+    for (const item of data.items) {
+      const tr = document.createElement("tr");
+      cell(tr, kinds[item.kind] || item.kind); cell(tr, item.name);
+      const state = cell(tr, labels[item.state] || item.state);
+      state.style.color = item.state === "healthy" ? "#16804a" : item.state === "error" ? "#c0392b" : "";
+      cell(tr, item.detail || "—");
+      cell(tr, item.elapsed_ms == null ? "—" : item.elapsed_ms + " ms");
+      cell(tr, item.checked_at ? item.checked_at + " UTC" : "—");
+      const action = cell(tr, "");
+      const form = document.createElement("form");
+      form.method = "post"; form.action = queueUrl;
+      hidden(form, "csrf_token", csrf); hidden(form, "kind", item.kind); hidden(form, "item_id", item.id);
+      const button = document.createElement("button");
+      button.type = "submit"; button.textContent = "Kontrol et";
+      button.disabled = ["pending","running"].includes(item.state);
+      form.appendChild(button); action.appendChild(form); rows.appendChild(tr);
+    }
+    const c = data.counts;
+    summary.textContent = "Sağlıklı: " + (c.healthy || 0) + " · Hatalı: " + (c.error || 0)
+      + " · Doğrulanamadı: " + (c.unknown || 0) + " · Sırada: " + (c.pending || 0)
+      + " · Kontrol ediliyor: " + (c.running || 0);
+    document.getElementById("check-page").textContent = page + " / " + Math.max(1, Math.ceil(total / 100));
+    prev.disabled = page <= 1; next.disabled = page * 100 >= total;
+  }
+  async function load() {
+    const id = ++serial;
+    const params = new URLSearchParams({kind:kind.value, q:search.value, page:String(page)});
+    try {
+      const response = await fetch(endpoint + "?" + params, {cache:"no-store"});
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (id === serial) render(data);
+    } catch (_error) {
+      if (id === serial) summary.textContent = "Kontrol bilgileri alınamadı.";
+    }
+  }
+  kind.addEventListener("change", () => { page = 1; load(); });
+  search.addEventListener("input", () => { page = 1; clearTimeout(timer); timer = setTimeout(load, 300); });
+  prev.addEventListener("click", () => { if (page > 1) { page--; load(); } });
+  next.addEventListener("click", () => { if (page * 100 < total) { page++; load(); } });
+  load(); setInterval(load, 5000);
+})();
+</script>
+{% endblock %}
