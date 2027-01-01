@@ -76,35 +76,35 @@
 {% macro page_url(p, order=sort, way=direction) %}{{ url_for('series.library', q=query, series=selected_series or '', status=status, size=size, page=p, sort=order, direction=way) }}{% endmacro %}
 {% block content %}
 <header class="ep-head">
-  <h1>Bölümler</h1>
+  <h1>Episodes</h1>
   <div class="ep-tools">
-    <button class="ep-filter-btn" type="button" id="toggle-filters" aria-label="Filtreleri göster veya gizle" aria-expanded="true">{{ icon('filter') }} Filtreler</button>
-    <button class="ep-search-btn" type="button" id="focus-search" aria-label="Arama alanına git">{{ icon('search') }} Ara</button>
+    <button class="ep-filter-btn" type="button" id="toggle-filters" aria-label="Show or hide filters" aria-expanded="true">{{ icon('filter') }} Filtreler</button>
+    <button class="ep-search-btn" type="button" id="focus-search" aria-label="Go to search">{{ icon('search') }} Ara</button>
     <button type="button" id="auto-refresh" aria-pressed="false">{{ icon('refresh') }} Otomatik yenile</button>
-    <a class="ep-add" href="{{ url_for('series.library_add') }}"><span aria-hidden="true">＋</span> Bölüm ekle</a>
+    <a class="ep-add" href="{{ url_for('series.library_add') }}"><span aria-hidden="true">＋</span> Add episode</a>
   </div>
 </header>
 <section class="card">
   <form class="ep-filters" id="ep-filters" method="get" action="{{ url_for('series.library') }}">
-    <input id="ep-query" name="q" type="search" value="{{ query }}" placeholder="Search Episodes..." aria-label="Bölüm ara">
+    <input id="ep-query" name="q" type="search" value="{{ query }}" placeholder="Search Episodes..." aria-label="Search episodes">
     <select name="server" aria-label="Sunucu" onchange="this.form.submit()">
       <option value="all">All Servers</option><option value="local" {% if server_filter == 'local' %}selected{% endif %}>{{ server_name }}</option>
     </select>
-    <select name="series" aria-label="Dizi" onchange="this.form.submit()">
+    <select name="series" aria-label="Series" onchange="this.form.submit()">
       <option value="">All Series</option>
       {% for show in shows %}<option value="{{ show.id }}" {% if selected_series == show.id %}selected{% endif %}>{{ show.name }}</option>{% endfor %}
     </select>
-    <select name="status" aria-label="Durum" onchange="this.form.submit()">
+    <select name="status" aria-label="Status" onchange="this.form.submit()">
       <option value="all" {% if status == 'all' %}selected{% endif %}>No Filter</option>
-      <option value="ready" {% if status == 'ready' %}selected{% endif %}>Hazır</option>
-      <option value="missing" {% if status == 'missing' %}selected{% endif %}>Eksik</option>
+      <option value="ready" {% if status == 'ready' %}selected{% endif %}>Ready</option>
+      <option value="missing" {% if status == 'missing' %}selected{% endif %}>Missing</option>
     </select>
     <label class="ep-size">Show
       <select name="size" onchange="this.form.submit()">
         {% for n in [10,25,50,100] %}<option value="{{ n }}" {% if size == n %}selected{% endif %}>{{ n }}</option>{% endfor %}
       </select>
     </label>
-    <button type="submit" hidden>Uygula</button>
+    <button type="submit" hidden>Apply</button>
   </form>
   <div class="ep-wrap">
     <table class="ep-grid">
@@ -126,11 +126,11 @@
         <td>{{ server_name }}</td><td>{{ ep.clients }}</td>
         <td><span class="{{ 'ep-ready' if ep.ready else 'ep-missing' }}" title="{{ 'Hazır' if ep.ready else 'Eksik' }}" aria-label="{{ 'Hazır' if ep.ready else 'Eksik' }}">{% if ep.ready %}✓{% else %}×{% endif %}</span></td>
         <td><div class="ep-actions">
-          <button type="button" class="ep-action" data-info="episode-info-{{ ep.id }}" title="Bölüm bilgileri" aria-label="Bölüm bilgileri">{{ icon('file') }}</button>
+          <button type="button" class="ep-action" data-info="episode-info-{{ ep.id }}" title="Episode details" aria-label="Episode details">{{ icon('file') }}</button>
           <form method="post" action="{{ url_for('series.library_refresh_episode', episode_id=ep.id) }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="ep-action ep-refresh" title="Akış bilgisini yenile" aria-label="Akış bilgisini yenile">{{ icon('refresh') }}</button>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="ep-action ep-refresh" title="Refresh stream info" aria-label="Refresh stream info">{{ icon('refresh') }}</button>
           </form>
-          <a class="ep-action ep-edit" href="{{ url_for('series.library_edit_episode', episode_id=ep.id) }}" title="Düzenle" aria-label="Düzenle">{{ icon('edit') }}</a>
+          <a class="ep-action ep-edit" href="{{ url_for('series.library_edit_episode', episode_id=ep.id) }}" title="Edit" aria-label="Edit">{{ icon('edit') }}</a>
           <form method="post" action="{{ url_for('series.library_delete_episode', episode_id=ep.id) }}" onsubmit="return confirm('Bu bölüm ve sunucudaki bağlı video dosyası kalıcı olarak silinsin mi?')">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="ep-action ep-delete" title="Sunucudan sil" aria-label="Sunucudan sil">{{ icon('delete') }} Sil</button>
           </form>
@@ -139,11 +139,11 @@
             <p>{{ ep.relative_path }}</p>
             <p>{{ ep.width or '—' }} × {{ ep.height or '—' }} · {{ ep.video_codec or '—' }} · {{ ep.audio_codec or '—' }}</p>
             <p>{{ ep.video_rate }} video · {{ ep.audio_rate }} ses · {{ ep.duration_label }}</p>
-            {% if ep.ready %}<a href="{{ url_for('series.play_episode', episode_id=ep.id) }}">Yönetici akışını aç</a>{% endif %}
-            <form method="dialog"><button>Kapat</button></form>
+            {% if ep.ready %}<a href="{{ url_for('series.play_episode', episode_id=ep.id) }}">Open administrator stream</a>{% endif %}
+            <form method="dialog"><button>Close</button></form>
           </dialog>
         </div></td>
-        <td>{% if ep.ready %}<a class="ep-play" href="{{ url_for('series.library_player', series_id=ep.series_id, episode=ep.id) }}" title="Oynat" aria-label="Bölümü oynat">▶</a>{% else %}—{% endif %}</td>
+        <td>{% if ep.ready %}<a class="ep-play" href="{{ url_for('series.library_player', series_id=ep.series_id, episode=ep.id) }}" title="Oynat" aria-label="Play episode">▶</a>{% else %}—{% endif %}</td>
         <td>{{ ep.added_at }}</td>
         <td>◷ {{ ep.duration_label }}</td>
         <td class="ep-stream">{{ ep.video_rate }} {{ ep.width or '—' }}×{{ ep.height or '—' }}
@@ -156,8 +156,8 @@
   </div>
   <nav class="ep-pages" aria-label="Sayfalar">
     <span>{{ total }} bölüm · Sayfa {{ page }}</span>
-    {% if page > 1 %}<a href="{{ page_url(page-1) }}">← Önceki</a>{% endif %}
-    {% if page * size < total %}<a href="{{ page_url(page+1) }}">Sonraki →</a>{% endif %}
+    {% if page > 1 %}<a href="{{ page_url(page-1) }}">← Previous</a>{% endif %}
+    {% if page * size < total %}<a href="{{ page_url(page+1) }}">Next →</a>{% endif %}
   </nav>
 </section>
 <script>

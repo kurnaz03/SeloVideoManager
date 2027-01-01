@@ -3,7 +3,7 @@
 {% block content %}
 <header class="page-intro">
   <div><h1>YouTube oturumu</h1><p>YouTube hesabını sunucudaki özel tarayıcıda aç. Giriş parolan panele kaydedilmez. Oturum çerezleri şifrelenerek sunucuya aktarılır.</p></div>
-  <a class="button button-light" href="{{ url_for('main.settings') }}">Ayarlar’a dön</a>
+  <a class="button button-light" href="{{ url_for('main.settings') }}">Back to settings</a>
 </header>
 <section class="card" id="pot" data-pot-status-url="{{ url_for('youtube_session.pot_status') }}">
   <div class="section-heading"><div><h2>PO Token sağlayıcısı</h2>
@@ -12,24 +12,24 @@
   <p class="muted">yt-dlp: <span data-pot-ytdlp>{{ pot.packages.yt_dlp or 'Yok' }}</span> · Eklenti: <span data-pot-plugin>{{ pot.packages.plugin or 'Yok' }}</span></p>
   <form method="post" action="{{ url_for('youtube_session.pot_install') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <button type="submit">PO Token sağlayıcısını kur</button>
+    <button type="submit">Install PO Token provider</button>
   </form>
   <p class="muted">Kurulum Deno ile sunucuya yapılır. Sağlayıcı etkinleştiğinde YouTube indirmeleri ana sunucuda çalışır. YouTube erişim kısıtlamalarının kalkması garanti değildir.</p>
 </section>
 <section class="card youtube-session-card" data-youtube-session data-base="{{ url_for('youtube_session.page') }}" data-csrf="{{ csrf_token() }}">
-  <div class="section-heading"><div><h2>Sunucu tarayıcısı</h2><p class="muted">Google girişini bu ekranda tamamla. YouTube hesabına giriş yaptıktan sonra “Çerezleri şimdi aktar” düğmesine bir kez bas. Aktarım sekmeyi boş sayfaya alır ve çerezleri indiriciye kaydeder. YouTube çerezleri geçersizleşirse yeniden giriş yapıp bu adımı tekrarla.</p></div><span class="tag {{ 'success' if has_cookies else '' }}" data-session-tag>{{ 'Oturum kayıtlı' if has_cookies else 'Giriş bekleniyor' }}</span></div>
+  <div class="section-heading"><div><h2>Server browser</h2><p class="muted">Google girişini bu ekranda tamamla. YouTube hesabına giriş yaptıktan sonra “Çerezleri şimdi aktar” düğmesine bir kez bas. Aktarım sekmeyi boş sayfaya alır ve çerezleri indiriciye kaydeder. YouTube çerezleri geçersizleşirse yeniden giriş yapıp bu adımı tekrarla.</p></div><span class="tag {{ 'success' if has_cookies else '' }}" data-session-tag>{{ 'Oturum kayıtlı' if has_cookies else 'Giriş bekleniyor' }}</span></div>
   <div class="session-toolbar">
-    <button type="button" data-session-open>Tarayıcıyı göster</button>
-    <button type="button" class="button button-light" data-session-youtube>YouTube’u aç</button>
-    <button type="button" class="button button-light" data-session-sync>Çerezleri şimdi aktar</button>
+    <button type="button" data-session-open>Show browser</button>
+    <button type="button" class="button button-light" data-session-youtube>Open YouTube</button>
+    <button type="button" class="button button-light" data-session-sync>Transfer cookies now</button>
     <button type="button" class="button button-danger" data-session-clear>Oturumu sil</button>
   </div>
   <p class="notice" data-session-message role="status">Sunucu tarayıcısı kontrol ediliyor…</p>
   <div class="cookie-transfer" aria-live="polite">
-    <label for="cookie-transfer-progress">Çerez aktarımı <span data-sync-percent>0%</span></label>
+    <label for="cookie-transfer-progress">Cookie transfer <span data-sync-percent>0%</span></label>
     <progress id="cookie-transfer-progress" data-sync-progress max="100" value="0">0%</progress>
-    <p data-sync-message>Aktarım bekleniyor.</p>
-    <p class="muted">Son başarılı aktarım <time data-last-sync>Henüz aktarılmadı</time></p>
+    <p data-sync-message>Waiting for transfer.</p>
+    <p class="muted">Last successful transfer <time data-last-sync>Not transferred yet</time></p>
   </div>
   <p class="notice" data-browser-message role="status" aria-live="polite"></p>
   <details>
@@ -44,12 +44,12 @@
     <div class="session-keyboard">
       <button type="button" data-session-key="Tab">Tab</button><button type="button" data-session-key="Enter">Enter</button>
       <button type="button" data-session-key="Backspace">Sil</button><button type="button" data-session-key="Escape">Esc</button>
-      <button type="button" data-session-scroll="up">Yukarı kaydır</button><button type="button" data-session-scroll="down">Aşağı kaydır</button>
+      <button type="button" data-session-scroll="up">Scroll up</button><button type="button" data-session-scroll="down">Scroll down</button>
     </div>
     <form data-session-text-form class="session-text-form">
       <label for="session-text">Sunucu tarayıcısındaki seçili alana yaz</label>
       <input id="session-text" type="password" maxlength="2000" autocomplete="off" placeholder="Metin bu alanda tutulmaz">
-      <button type="submit">Yaz</button>
+      <button type="submit">Write</button>
     </form>
     <p class="muted">Yaz düğmesine basınca metin sunucu tarayıcısına iletilir ve giriş alanı hemen temizlenir. Parolanı başka yerde paylaşma.</p>
     <img data-session-screen alt="Sunucudaki YouTube tarayıcısı" class="youtube-session-screen">

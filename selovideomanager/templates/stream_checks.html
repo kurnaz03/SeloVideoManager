@@ -1,27 +1,27 @@
 {% extends "base.html" %}
 {% block content %}
 <section class="panel">
-  <h1>Yayın Kontrol Merkezi</h1>
+  <h1>Stream Check Center</h1>
   <p class="muted">Yerel medya ve HLS çıktılarını sırayla kontrol eder. Uzak sunucu çıktıları doğrulanamadı olarak gösterilir.</p>
   <form method="post" action="{{ url_for('stream_checks.queue') }}" id="scan-form" class="sc-toolbar">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label>Tür
+    <label>Type
       <select id="check-kind" name="kind">
-        <option value="">Tüm türler</option>
+        <option value="">All types</option>
         {% for key, label in kinds.items() %}<option value="{{ key }}" {% if request.args.get('kind') == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
       </select>
     </label>
-    <button class="button" type="submit">Seçili türü kontrol et</button>
+    <button class="button" type="submit">Check selected type</button>
   </form>
   <p class="muted" id="check-summary" role="status" aria-live="polite"></p>
-  <label class="sc-search">İsim ara <input type="search" id="check-search" placeholder="Film veya kanal adı"></label>
+  <label class="sc-search">Search by name <input type="search" id="check-search" placeholder="Movie or channel name"></label>
   <div class="sc-table-wrap">
     <table class="sc-table">
-      <thead><tr><th>Tür</th><th>Ad</th><th>Durum</th><th>Açıklama</th><th>Kontrol süresi</th><th>Son kontrol</th><th>İşlem</th></tr></thead>
+      <thead><tr><th>Type</th><th>Name</th><th>Status</th><th>Description</th><th>Check duration</th><th>Last checked</th><th>Action</th></tr></thead>
       <tbody id="check-rows"></tbody>
     </table>
   </div>
-  <div class="sc-pagination"><button type="button" id="check-prev">Önceki</button> <span id="check-page"></span> <button type="button" id="check-next">Sonraki</button></div>
+  <div class="sc-pagination"><button type="button" id="check-prev">Previous</button> <span id="check-page"></span> <button type="button" id="check-next">Next</button></div>
 </section>
 <style>
 .sc-toolbar{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin:16px 0}
@@ -56,8 +56,8 @@
   const queueUrl = {{ url_for('stream_checks.queue')|tojson }};
   const csrf = {{ csrf_token()|tojson }};
   const kinds = {{ kinds|tojson }};
-  const labels = {unchecked:"Kontrol edilmedi", pending:"Sırada", running:"Kontrol ediliyor",
-    healthy:"Sağlıklı", error:"Hatalı", unknown:"Doğrulanamadı"};
+  const labels = {unchecked:"Not checked", pending:"Queued", running:"Checking",
+    healthy:"Healthy", error:"Failed", unknown:"Unverified"};
   const kind = document.getElementById("check-kind");
   const search = document.getElementById("check-search");
   const rows = document.getElementById("check-rows");
@@ -96,13 +96,13 @@
       form.method = "post"; form.action = queueUrl;
       hidden(form, "csrf_token", csrf); hidden(form, "kind", item.kind); hidden(form, "item_id", item.id);
       const button = document.createElement("button");
-      button.type = "submit"; button.className = "sc-action"; button.textContent = "Kontrol et";
+      button.type = "submit"; button.className = "sc-action"; button.textContent = "Check";
       button.disabled = ["pending","running"].includes(item.state);
       form.appendChild(button); action.appendChild(form); rows.appendChild(tr);
     }
     const c = data.counts;
     summary.replaceChildren();
-    for (const [key, label] of [["healthy","Sağlıklı"],["error","Hatalı"],["unknown","Doğrulanamadı"],["pending","Sırada"],["running","Kontrol ediliyor"]]) {
+    for (const [key, label] of [["healthy","Healthy"],["error","Failed"],["unknown","Unverified"],["pending","Queued"],["running","Checking"]]) {
       const chip = document.createElement("span");
       chip.className = "sc-badge sc-" + key;
       chip.textContent = label + " · " + (c[key] || 0);

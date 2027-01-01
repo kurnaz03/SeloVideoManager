@@ -21,7 +21,7 @@
     try {
       const response = await fetch("/downloader/m3u/items?" + params, {cache: "no-store"});
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Liste okunamadı.");
+      if (!response.ok) throw new Error(data.error || "Could not read list.");
       if (current !== sequence) return;
       clearTimeout(poll);
       page = data.page;
@@ -41,19 +41,19 @@
         const title = document.createElement("strong");
         title.textContent = item.name;
         const detail = document.createElement("small");
-        detail.textContent = ({movie: "Film", series: "Dizi", unknown: "Tür belirlenemedi"})[item.kind] +
+        detail.textContent = ({movie: "Film", series: "Dizi", unknown: "Unknown type"})[item.kind] +
           (item.group_name ? " · " + item.group_name : "");
         text.append(title, detail);
         const button = document.createElement("button");
         button.type = "button";
         button.className = "button button-light";
-        button.textContent = "Seç";
+        button.textContent = "Select";
         button.addEventListener("click", async () => {
           button.disabled = true;
           try {
             const response = await fetch("/downloader/m3u/items/" + item.id, {cache: "no-store"});
             const selected = await response.json();
-            if (!response.ok) throw new Error(selected.error || "İçerik seçilemedi.");
+            if (!response.ok) throw new Error(selected.error || "Could not select content.");
             const source = form.querySelector("[data-download-source]");
             const target = form.querySelector("[data-download-target]");
             source.value = selected.source_type;
@@ -85,7 +85,7 @@
       next.disabled = page >= pages;
     } catch (error) {
       if (current === sequence) {
-        status.textContent = error.message || "Liste okunamadı.";
+        status.textContent = error.message || "Could not read list.";
         poll = setTimeout(load, 5000);
       }
     }
@@ -101,9 +101,9 @@
         body: JSON.stringify({url: panel.querySelector("input").value.trim()})
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Liste yüklenemedi.");
+      if (!response.ok) throw new Error(data.error || "Could not load list.");
       page = 1;
-      status.textContent = "Liste yükleniyor…";
+      status.textContent = "Loading list…";
       await load();
     } catch (error) {
       status.textContent = error.message;

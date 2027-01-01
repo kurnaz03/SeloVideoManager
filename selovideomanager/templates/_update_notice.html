@@ -5,7 +5,7 @@
   data-check-url="{{ url_for('main.update_status', availability=1) }}"
   data-latest="{{ latest_version|default('', true) }}"
   data-reload="{{ '1' if update_notice_reload|default(false) else '0' }}"
-  {% if not update_available|default(false) %}hidden{% endif %} aria-label="Güncelleme bildirimi">
+  {% if not update_available|default(false) %}hidden{% endif %} aria-label="Update notification">
   <div class="update-card-icon" aria-hidden="true">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9A7 7 0 0 1 18 6l2 2M4 16l2 2a7 7 0 0 0 12.5-3"/></svg>
   </div>
@@ -17,7 +17,7 @@
       <small id="update-card-detail"></small>
     </div>
   </div>
-  <a class="update-card-link" href="{{ url_for('main.updates') }}">Güncellemeleri aç <span aria-hidden="true">→</span></a>
+  <a class="update-card-link" href="{{ url_for('main.updates') }}">Open updates <span aria-hidden="true">→</span></a>
 </section>
 <style>
 .update-card[data-mascot-only="1"][data-state="available"],.update-card[hidden],.update-card-progress[hidden]{display:none!important}

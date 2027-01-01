@@ -5,32 +5,32 @@
 {% block content %}
 <header class="page-intro">
   <div><h1>{{ series.name }}</h1><p>{% if series.first_air_date %}{{ series.first_air_date[:4] }} · {% endif %}{{ series.category_name or 'Kategorisiz' }}</p></div>
-  <div class="top-actions">{% if series.category_id %}<a class="action-link button-secondary" href="{{ url_for('series.category', category_id=series.category_id) }}">Dizi grubuna dön</a>{% else %}<a class="action-link button-secondary" href="{{ url_for('series.categories') }}">Dizi kategorileri</a>{% endif %}</div>
+  <div class="top-actions">{% if series.category_id %}<a class="action-link button-secondary" href="{{ url_for('series.category', category_id=series.category_id) }}">Back to series group</a>{% else %}<a class="action-link button-secondary" href="{{ url_for('series.categories') }}">Series categories</a>{% endif %}</div>
 </header>
 <section class="card series-management-card">
-  <div class="section-heading"><h2>Dizi kategorisi</h2></div>
+  <div class="section-heading"><h2>Series category</h2></div>
   <div class="series-management-grid">
     <form method="post" action="{{ url_for('series.change_category', series_id=series.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label for="series-category">Kategori</label>
       <div class="series-management-controls">
         <select id="series-category" name="category_id">
-          <option value="" {% if not series.category_id %}selected{% endif %}>Kategorisiz</option>
+          <option value="" {% if not series.category_id %}selected{% endif %}>Uncategorized</option>
           {% for category in categories %}
           <option value="{{ category.id }}" {% if series.category_id == category.id %}selected{% endif %}>{{ category.name }}</option>
           {% endfor %}
         </select>
-        <button type="submit">Kategoriyi değiştir</button>
+        <button type="submit">Change category</button>
       </div>
     </form>
   </div>
 </section>
 <section class="card">
-  <h2>Yayın takvimi</h2>
+  <h2>Broadcast calendar</h2>
   <form method="post" action="{{ url_for('series.update_schedule', series_id=series.id) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     {{ fields(series.broadcast_channel, air_days, weekdays) }}
-    <button type="submit">Yayın bilgilerini kaydet</button>
+    <button type="submit">Save stream details</button>
   </form>
 </section>
 <section class="card series-detail-card">
@@ -44,13 +44,13 @@
       <form method="post" action="{{ url_for('series.add_season', series_id=series.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="season-create-grid">
-          <label>Sezon numarası<input type="number" name="season_number" min="0" max="999" required placeholder="1"></label>
-          <label>Sezon adı<input type="text" name="name" maxlength="120" required placeholder="1. Sezon"></label>
-          <label>Bölüm sayısı<input type="number" name="episode_count" min="0" max="10000" value="0"></label>
-          <label>Yayın tarihi<input type="date" name="air_date"></label>
-          <label class="season-overview-field">Açıklama (isteğe bağlı)<textarea name="overview" maxlength="4000" rows="3" placeholder="Sezon hakkında kısa bilgi"></textarea></label>
+          <label>Season number<input type="number" name="season_number" min="0" max="999" required placeholder="1"></label>
+          <label>Season name<input type="text" name="name" maxlength="120" required placeholder="1. Sezon"></label>
+          <label>Episode count<input type="number" name="episode_count" min="0" max="10000" value="0"></label>
+          <label>Air date<input type="date" name="air_date"></label>
+          <label class="season-overview-field">Description (optional)<textarea name="overview" maxlength="4000" rows="3" placeholder="Short season description"></textarea></label>
         </div>
-        <button type="submit">Sezonu kaydet</button>
+        <button type="submit">Save season</button>
       </form>
     </details>
     {% if seasons %}
@@ -63,7 +63,7 @@
         </a>
         <form class="season-row-delete" method="post" action="{{ url_for('series.delete_season', series_id=series.id, season_id=season.id) }}" onsubmit="return confirm('“{{ season.name }}” silinsin mi?')">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button type="submit">Sezonu sil</button>
+          <button type="submit">Delete season</button>
         </form>
       </article>
       {% endfor %}

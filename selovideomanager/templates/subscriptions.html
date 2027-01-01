@@ -18,34 +18,34 @@
 {% endblock %}
 {% block content %}
 <header class="sub-head">
-  <div><h1>Abonelik Takibi</h1><p class="text-muted mb-0">Yaklaşan ve süresi dolan abonelikleri takip edin.</p></div>
-  <a class="button" href="{{ url_for('customers.index') }}">Kullanıcılar</a>
+  <div><h1>Subscription Tracking</h1><p class="text-muted mb-0">Yaklaşan ve süresi dolan abonelikleri takip edin.</p></div>
+  <a class="button" href="{{ url_for('customers.index') }}">Users</a>
 </header>
 <div class="sub-cards">
   <div class="sub-card"><div ><small class="text-muted">Önümüzdeki {{ days }} gün</small><strong class="fs-3 text-warning">{{ upcoming|length }}</strong></div></div>
-  <div class="sub-card"><div ><small class="text-muted">Süresi dolan</small><strong class="fs-3 text-danger">{{ expired|length }}</strong></div></div>
+  <div class="sub-card"><div ><small class="text-muted">Expired</small><strong class="fs-3 text-danger">{{ expired|length }}</strong></div></div>
   <div class="sub-card"><div ><small class="text-muted">Süresiz aktif abonelik</small><strong class="fs-3">{{ unlimited }}</strong></div></div>
 </div>
 <section class="sub-panel">
   <form method="get" class="sub-filters">
-    <div><label class="form-label" for="days">Zaman aralığı</label>
+    <div><label class="form-label" for="days">Time range</label>
       <select class="form-select" name="days" id="days" onchange="this.form.submit()">
         {% for n in [3,7,14,30] %}<option value="{{ n }}" {% if days == n %}selected{% endif %}>{{ n }} gün</option>{% endfor %}
       </select>
     </div>
-    <div><label class="form-label" for="view">Durum</label>
+    <div><label class="form-label" for="view">Status</label>
       <select class="form-select" name="view" id="view" onchange="this.form.submit()">
-        <option value="today" {% if view == 'today' %}selected{% endif %}>Bugün dolacak</option>
-        <option value="upcoming" {% if view == 'upcoming' %}selected{% endif %}>Yakında dolacak</option>
-        <option value="expired" {% if view == 'expired' %}selected{% endif %}>Süresi dolan</option>
-<option value="history" {% if view == 'history' %}selected{% endif %}>Yenileme geçmişi</option>
+        <option value="today" {% if view == 'today' %}selected{% endif %}>Expires today</option>
+        <option value="upcoming" {% if view == 'upcoming' %}selected{% endif %}>Expiring soon</option>
+        <option value="expired" {% if view == 'expired' %}selected{% endif %}>Expired</option>
+<option value="history" {% if view == 'history' %}selected{% endif %}>Renewal history</option>
       </select>
     </div>
-    <button class="button" type="submit">Filtrele</button>
+    <button class="button" type="submit">Filter</button>
   </form>
   {% if view == 'history' %}
   <div class="sub-scroll"><table class="sub-table">
-    <thead><tr><th>Kullanıcı</th><th>Süre</th><th>Önceki bitiş</th><th>Yeni bitiş</th><th>İşlem zamanı</th><th>Yönetici</th></tr></thead>
+    <thead><tr><th>User</th><th>Duration</th><th>Önceki bitiş</th><th>New expiry</th><th>Operation time</th><th>Administrator</th></tr></thead>
     <tbody>{% for entry in history %}
       <tr><td>{{ entry.user_name }} #{{ entry.user_id }}</td><td>+{{ entry.days }} gün</td>
       <td><time datetime="{{ entry.previous_expiry }}">{{ entry.previous_expiry }}</time></td>
@@ -56,7 +56,7 @@
   {% else %}
   <div class="sub-scroll">
     <table class="sub-table">
-      <thead style="background:#d2eeeb;color:#195953"><tr><th>ID</th><th>Kullanıcı</th><th>Paket</th><th>Bitiş zamanı</th><th>Durum</th><th>İşlem</th></tr></thead>
+      <thead style="background:#d2eeeb;color:#195953"><tr><th>ID</th><th>User</th><th>Paket</th><th>End time</th><th>Status</th><th>Action</th></tr></thead>
       <tbody>
       {% for item in (today if view == 'today' else upcoming if view == 'upcoming' else expired) %}
         <tr><td>{{ item.id }}</td><td><strong>{{ item.name }}</strong><br><small class="text-muted">{{ item.username }}</small></td>
@@ -64,10 +64,10 @@
         <td>{% if view == 'expired' %}<span class="sub-badge sub-danger">Süresi doldu</span>{% elif item.remaining_hours <= 24 %}<span class="sub-badge sub-danger">{{ item.remaining_hours }} saat kaldı</span>{% elif item.remaining_days <= 3 %}<span class="sub-badge" style="background:#ffe0bd;color:#8b4600">{{ item.remaining_days }} gün kaldı</span>{% else %}<span class="sub-badge">{{ item.remaining_days }} gün kaldı</span>{% endif %}</td>
         <td><form method="post" action="{{ url_for('customers.renew_subscription', user_id=item.id) }}" style="display:inline-flex;gap:4px;align-items:center">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <select name="days" aria-label="Yenileme süresi" style="padding:6px;border-radius:6px">
+          <select name="days" aria-label="Refresh interval" style="padding:6px;border-radius:6px">
             {% for n in [30,90,180,365] %}<option value="{{ n }}">{{ n }} gün</option>{% endfor %}
-          </select><button class="button" type="submit">Yenile</button>
-        </form> <a class="button" href="{{ url_for('customers.index', _anchor='user-' ~ item.id) }}">Kullanıcı</a></td></tr>
+          </select><button class="button" type="submit">Refresh</button>
+        </form> <a class="button" href="{{ url_for('customers.index', _anchor='user-' ~ item.id) }}">User</a></td></tr>
       {% else %}
         <tr><td colspan="6" class="text-center text-muted py-4">Bu aralıkta abonelik bulunamadı.</td></tr>
       {% endfor %}

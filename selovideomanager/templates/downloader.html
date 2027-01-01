@@ -3,7 +3,7 @@
 {% block content %}
 <header class="page-intro">
   <div>
-    <h1>İndirici</h1>
+    <h1>Downloader</h1>
     <p>İndirme kaynağını ve hedefi seç. Dizi indirmelerinde kategori, dizi ve sezonu belirle.</p>
   </div>
 </header>
@@ -92,7 +92,7 @@
 
 <div class="download-layout">
   <section class="card download-form-card">
-    <div class="section-heading"><div><h2>İndirme bilgileri</h2><p class="muted">Eklenen indirmeler onayını bekler; onayladığın iş sıraya alınır.</p></div></div>
+    <div class="section-heading"><div><h2>Download details</h2><p class="muted">Eklenen indirmeler onayını bekler; onayladığın iş sıraya alınır.</p></div></div>
     <details class="download-account">
       <summary>Hide.cx / DLC bağlantı paketi</summary>
       <form data-dlc-form enctype="multipart/form-data">
@@ -102,93 +102,93 @@
         <label for="dlc-file">DLC dosyası (en fazla 2 MB)</label>
         <input id="dlc-file" type="file" name="dlc_file" accept=".dlc">
         <label><input type="checkbox" name="dlc_consent" value="1" required> Hide.cx bağlantısının Hide.cx’e ve dosya kodları veya DLC içeriğinin Ddownload’a gönderilmesini onaylıyorum.</label>
-        <button type="submit">Bağlantıları göster</button>
+        <button type="submit">Show connections</button>
       </form>
-      <p class="muted">Ddownload hesabını <a href="{{ url_for('main.settings', _anchor='ddownload') }}">Ayarlar</a> bölümünden bağlayabilirsin. Açık bağlantılar okunur. Doğrulama gerektiren sayfalarda varsa DLC dosyasını kullanın. RAR parçaları tek grup olarak indirilir.</p>
+      <p class="muted">Ddownload hesabını <a href="{{ url_for('main.settings', _anchor='ddownload') }}">Settings</a> bölümünden bağlayabilirsin. Açık bağlantılar okunur. Doğrulama gerektiren sayfalarda varsa DLC dosyasını kullanın. RAR parçaları tek grup olarak indirilir.</p>
       <p data-dlc-status role="status" aria-live="polite"></p>
       <div data-dlc-results hidden>
-        <label for="dlc-group">İndirilecek dosya veya RAR grubu</label>
+        <label for="dlc-group">File or RAR group to download</label>
         <select id="dlc-group"></select>
-        <button type="button" data-dlc-use>İndirme formuna aktar</button>
+        <button type="button" data-dlc-use>Transfer to download form</button>
       </div>
     </details>
     <form data-download-form data-csrf="{{ csrf_token() }}" class="download-form">
-      <label for="download-source">İndirme kaynağı</label>
+      <label for="download-source">Download source</label>
       <select id="download-source" name="source_type" data-download-source>
         <option value="youtube">YouTube</option>
-        <option value="direct">Doğrudan indirme bağlantısı</option>
-        <option value="hls">HLS (m3u8) / ayrı ses ve video</option>
+        <option value="direct">Direct download link</option>
+        <option value="hls">HLS (m3u8) / separate audio and video</option>
         <option value="ddownload">Ddownload Premium</option>
-        <option value="m3u">M3U listesinden indir</option>
+        <option value="m3u">Download from M3U playlist</option>
         <option value="torrent">Torrent (magnet / .torrent)</option>
       </select>
 
       <fieldset class="download-fields" data-download-fields>
       <label for="download-server">İndirmeyi çalıştıracak sunucu</label>
       <select id="download-server" name="requested_server_id" data-download-server>
-        <option value="auto">Otomatik dengeleme</option>
-        <option value="main">Ana sunucu</option>
+        <option value="auto">Automatic balancing</option>
+        <option value="main">Main server</option>
         {% for server in download_servers %}
         <option value="{{ server.id }}">{{ server.name }} (Denge)</option>
         {% endfor %}
       </select>
       <p class="muted">Denge sunucusunda indirilen dosya tamamlanınca ana sunucunun medya kütüphanesine aktarılır. Denge sunucusu YouTube ve doğrudan video bağlantılarını destekler.</p>
-      <label for="download-url">Video bağlantısı</label>
+      <label for="download-url">Video URL</label>
       <input id="download-url" name="url" type="url" inputmode="url" maxlength="8192"
              placeholder="https://www.youtube.com/watch?v=..." required>
 
       <div data-torrent-options hidden>
-        <label for="torrent-file">Torrent dosyası yükle</label>
+        <label for="torrent-file">Upload torrent file</label>
         <input id="torrent-file" type="file" accept=".torrent,application/x-bittorrent" data-torrent-file disabled>
         <label><input type="checkbox" data-torrent-stop checked> İndirme bitince paylaşımı durdur</label>
         <div data-torrent-duration hidden>
-          <label for="torrent-minutes">Paylaşım süresi (dakika)</label>
+          <label for="torrent-minutes">Sharing duration (minutes)</label>
           <input id="torrent-minutes" type="number" min="1" max="1440" value="30">
         </div>
         <p class="muted">Magnet veya .torrent bağlantısı girin ya da dosya yükleyin (en fazla 8 MB). Dizi paketlerinde bölüm numaraları dosya adından okunur ve seçilen sezona eklenir.</p>
       </div>
       <div data-hls-audio hidden>
-        <label for="download-audio-url">Ses m3u8 bağlantısı (isteğe bağlı)</label>
+        <label for="download-audio-url">Audio M3U8 link (optional)</label>
         <input id="download-audio-url" name="audio_url" type="url" maxlength="4096" placeholder="https://.../audio.m3u8">
         <p class="muted">Video bağlantısına m3u8 adresini girin. Ayrı ses varsa aşağıya ekleyin.</p>
       </div>
       <details data-archive-options hidden>
         <summary>RAR / ZIP seçenekleri</summary>
-        <label for="archive-password">Arşiv şifresi (isteğe bağlı)</label>
+        <label for="archive-password">Archive password (optional)</label>
         <input id="archive-password" name="archive_password" type="password" maxlength="256" autocomplete="new-password">
         <p class="muted">RAR/ZIP otomatik açılır. DLC içindeki part1/part2 RAR parçaları birlikte indirilir. Filmde video parçaları birleştirilir, dizide S01E02 veya E02 adlı bölümler kullanılır. İç içe arşivler desteklenmez.</p>
       </details>
       <div data-quality-field>
         <label for="download-quality">Video kalitesi</label>
         <select id="download-quality" name="quality">
-          <option value="best">Kaynağın sunduğu en yüksek kalite</option>
+          <option value="best">Highest available quality</option>
           <option value="1080">1920 × 1080’e kadar (Full HD)</option>
           <option value="720">1280 × 720’ye kadar (HD)</option>
           <option value="480">854 × 480’e kadar</option>
         </select>
       </div>
 
-      <label for="download-target">Kayıt türü</label>
+      <label for="download-target">Record type</label>
       <select id="download-target" name="target_type" data-download-target>
-        <option value="movie">Film</option>
-        <option value="series">Dizi</option>
+        <option value="movie">Movie</option>
+        <option value="series">Series</option>
       </select>
 
       <div data-category-for="movie">
         <label for="movie-category">Film kategorisi</label>
         <select id="movie-category" data-category-select="movie">
-          <option value="">Film kategorisi seçin</option>
+          <option value="">Select a movie category</option>
           {% for category in movie_categories %}
           <option value="{{ category.id }}">{{ category.name }}</option>
           {% endfor %}
         </select>
         {% if not movie_categories %}<p class="muted">Önce Film Kategorileri sayfasında kategori oluşturun.</p>{% endif %}
         <div class="tmdb-movie-search">
-          <label for="download-movie-title">Film adı</label>
+          <label for="download-movie-title">Movie name</label>
           <input id="download-movie-title" data-movie-title type="search" autocomplete="off"
-                 maxlength="250" placeholder="Film adını yazın" required>
+                 maxlength="250" placeholder="Enter movie name" required>
           <p class="muted">TMDB seçimi isteğe bağlıdır. Adı yazarak devam edebilirsiniz.</p>
-          <div class="tmdb-suggestions" data-movie-suggestions role="listbox" aria-label="TMDB film önerileri" hidden></div>
+          <div class="tmdb-suggestions" data-movie-suggestions role="listbox" aria-label="TMDB movie suggestions" hidden></div>
           <p class="muted tmdb-lookup-status" data-movie-search-status role="status" aria-live="polite" hidden></p>
           <div class="tmdb-preview" data-movie-preview hidden>
             <img data-movie-poster alt="" loading="lazy" hidden>
@@ -199,9 +199,9 @@
       </div>
 
       <div data-category-for="series" hidden>
-        <label for="series-category">Dizi kategorisi</label>
+        <label for="series-category">Series category</label>
         <select id="series-category" data-category-select="series" disabled>
-          <option value="">Dizi kategorisi seçin</option>
+          <option value="">Select a series category</option>
           {% for category in series_categories %}
           <option value="{{ category.id }}">{{ category.name }}</option>
           {% endfor %}
@@ -210,61 +210,61 @@
 
         <label><input type="checkbox" data-manual-series> Dizi ve sezonu elle gir</label>
         <div data-manual-series-fields hidden>
-          <label for="manual-series-name">Dizi adı</label>
-          <input id="manual-series-name" data-manual-series-name maxlength="250" disabled placeholder="Dizi adı">
-          <label for="manual-season-number">Sezon numarası</label>
+          <label for="manual-series-name">Series name</label>
+          <input id="manual-series-name" data-manual-series-name maxlength="250" disabled placeholder="Series name">
+          <label for="manual-season-number">Season number</label>
           <input id="manual-season-number" data-manual-season-number type="number" min="0" max="999" value="1" disabled>
           <p class="muted">Aynı kategoride aynı ad ve sezon varsa mevcut kayıt kullanılır.</p>
         </div>
         <div data-existing-series>
-        <label for="download-series">Dizi</label>
+        <label for="download-series">Series</label>
         <select id="download-series" data-series-select disabled required>
-          <option value="">Önce dizi kategorisi seçin</option>
+          <option value="">Select a series category first</option>
         </select>
 
         <label for="download-season">Sezon</label>
         <select id="download-season" data-season-select disabled required>
-          <option value="">Önce dizi seçin</option>
+          <option value="">Select a series first</option>
         </select>
 
         </div>
         <div class="download-episode-fields" data-episode-fields hidden>
-          <label for="download-episode-number">Bölüm numarası</label>
+          <label for="download-episode-number">Episode number</label>
           <input id="download-episode-number" data-episode-number type="number" min="1" max="10000" value="1" required>
-          <label for="download-episode-name">Bölüm adı</label>
-          <input id="download-episode-name" data-episode-name type="text" maxlength="250" placeholder="Bölüm adı">
+          <label for="download-episode-name">Episode name</label>
+          <input id="download-episode-name" data-episode-name type="text" maxlength="250" placeholder="Episode name">
           <p class="muted">İndirme tamamlanınca bölüm seçilen dizinin sezon listesine eklenir. Ad boş kalırsa “Bölüm 01” kullanılır.</p>
         </div>
       </div>
 
-      <button type="submit">Kuyruğa ekle</button>
+      <button type="submit">Add to queue</button>
       <p class="muted">Sunucu aynı anda tek dosya indirir. Dizi indirmesi tamamlanınca bölüm, seçilen sezonun listesine otomatik eklenir.</p>
       <div data-download-message class="notice" role="status" hidden></div>
       </fieldset>
     </form>
-    <section class="m3u-catalog" hidden aria-label="M3U listesinden indir">
-      <h3>M3U listesinden indir</h3>
+    <section class="m3u-catalog" hidden aria-label="Download from M3U playlist">
+      <h3>Download from M3U playlist</h3>
       <form data-m3u-import>
-        <label for="m3u-url">M3U liste bağlantısı</label>
+        <label for="m3u-url">M3U playlist link</label>
         <input id="m3u-url" type="url" required maxlength="4096" placeholder="https://.../playlist.m3u">
-        <button type="submit">Listeyi yükle</button>
+        <button type="submit">Load list</button>
       </form>
       <p data-m3u-status role="status" aria-live="polite"></p>
       <div data-m3u-browser hidden>
         <label for="m3u-search">Film veya dizi ara</label>
-        <input id="m3u-search" type="search" placeholder="İçerik veya grup adı">
-        <label for="m3u-kind">İçerik türü</label>
+        <input id="m3u-search" type="search" placeholder="Content or group name">
+        <label for="m3u-kind">Content type</label>
         <select id="m3u-kind">
-          <option value="all">Tümü</option>
-          <option value="movie">Film</option>
-          <option value="series">Dizi</option>
-          <option value="unknown">Belirlenemeyen</option>
+          <option value="all">All</option>
+          <option value="movie">Movie</option>
+          <option value="series">Series</option>
+          <option value="unknown">Unknown</option>
         </select>
         <div data-m3u-items class="m3u-items"></div>
         <div class="m3u-pages">
-          <button type="button" class="button button-light" data-m3u-prev>Önceki</button>
+          <button type="button" class="button button-light" data-m3u-prev>Previous</button>
           <span data-m3u-page></span>
-          <button type="button" class="button button-light" data-m3u-next>Sonraki</button>
+          <button type="button" class="button button-light" data-m3u-next>Next</button>
         </div>
       </div>
     </section>
@@ -272,10 +272,10 @@
 
   <section class="card download-queue-card">
     <div class="section-heading">
-      <div><h2>İndirme kuyruğu</h2><p class="muted">Onay bekleyen, aktif ve son 50 iş</p></div>
+      <div><h2>Download queue</h2><p class="muted">Onay bekleyen, aktif ve son 50 iş</p></div>
       <div class="download-queue-tools">
-        <button type="button" class="button button-light" data-download-refresh>Yenile</button>
-        <button type="button" class="button download-clear-button" data-download-clear>Kuyruğu temizle</button>
+        <button type="button" class="button button-light" data-download-refresh>Refresh</button>
+        <button type="button" class="button download-clear-button" data-download-clear>Clear queue</button>
       </div>
     </div>
     <p data-download-clear-status role="status" hidden></p>
@@ -287,14 +287,14 @@
 </div>
 <dialog data-archive-password-dialog>
   <form data-archive-password-form>
-    <h3>Arşiv şifresini değiştir</h3>
-    <label>Yeni şifre <input type="password" name="password" maxlength="256" autocomplete="new-password"></label>
-    <button type="submit">Kaydet</button>
-    <button type="button" data-archive-password-close>Vazgeç</button>
+    <h3>Change archive password</h3>
+    <label>New password <input type="password" name="password" maxlength="256" autocomplete="new-password"></label>
+    <button type="submit">Save</button>
+    <button type="button" data-archive-password-close>Cancel</button>
   </form>
 </dialog>
 <dialog class="download-report-dialog" data-download-report-dialog>
-  <div class="section-heading"><h2>İndirme raporu</h2><button type="button" class="button button-light" data-report-close>Kapat</button></div>
+  <div class="section-heading"><h2>Download report</h2><button type="button" class="button button-light" data-report-close>Close</button></div>
   <p data-report-error class="error"></p>
   <pre data-report-content></pre>
 </dialog>

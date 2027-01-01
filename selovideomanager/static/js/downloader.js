@@ -40,13 +40,13 @@
   dlcForm.addEventListener("submit", async event => {
     event.preventDefault();
     dlcResults.hidden = true;
-    dlcStatus.textContent = "DLC bağlantıları okunuyor…";
+    dlcStatus.textContent = "Reading DLC links…";
     try {
       const response = await fetch("/downloader/dlc-preview", {
         method: "POST", headers: {"X-CSRFToken": csrf}, body: new FormData(dlcForm)
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "DLC okunamadı.");
+      if (!response.ok) throw new Error(data.error || "Could not read DLC.");
       dlcGroups = data.groups;
       dlcGroup.replaceChildren();
       dlcGroups.forEach((group, index) => {
@@ -56,11 +56,11 @@
         dlcGroup.add(option);
       });
       const valid = dlcGroups.findIndex(group => !group.error);
-      if (valid < 0) throw new Error("İndirilebilir tam bir dosya grubu bulunamadı.");
+      if (valid < 0) throw new Error("No complete downloadable file group found.");
       dlcGroup.value = String(valid);
       dlcResults.hidden = false;
       dlcStatus.textContent = dlcGroups.length + " dosya grubu bulundu.";
-    } catch (error) { dlcStatus.textContent = error.message || "DLC okunamadı."; }
+    } catch (error) { dlcStatus.textContent = error.message || "Could not read DLC."; }
   });
   document.querySelector("[data-dlc-use]").addEventListener("click", () => {
     const group = dlcGroups[Number(dlcGroup.value)];
@@ -69,7 +69,7 @@
     form.elements.url.value = group.url;
     dlcSelection = group.selection;
     updateFormOptions();
-    dlcStatus.textContent = "Seçim aktarıldı. Hedefi seçip kuyruğa ekleyin.";
+    dlcStatus.textContent = "Selection transferred. Select a destination and add it to the queue.";
     targetSelect.focus();
   });
   form.elements.url.addEventListener("input", () => { dlcSelection = ""; delete form.dataset.playlistItemId; });
@@ -78,10 +78,10 @@
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[char]);
   const labels = {
-    pending_confirmation: "Onay bekliyor", queued: "Sırada", downloading: "İndiriliyor", paused: "Durduruldu", cancelling: "İptal ediliyor", cancelled: "İptal edildi", completed: "Tamamlandı", failed: "Hata"
+    pending_confirmation: "Onay bekliyor", queued: "Queued", downloading: "Downloading", paused: "Stopped", cancelling: "Cancelling", cancelled: "Cancelled", completed: "Completed", failed: "Error"
   };
   const qualityLabels = {
-    best: "En yüksek", "1080": "1920×1080", "720": "1280×720", "480": "854×480"
+    best: "Highest", "1080": "1920×1080", "720": "1280×720", "480": "854×480"
   };
   function updateFormOptions() {
     const source = sourceSelect.value;
@@ -156,7 +156,7 @@
     const overview = String(item.overview || "").trim();
     moviePreviewOverview.textContent = overview.length > 420
       ? overview.slice(0, 417).trimEnd() + "…"
-      : overview || "TMDB açıklaması bulunmuyor.";
+      : overview || "No TMDB description available.";
     moviePoster.hidden = !item.poster_url;
     if (item.poster_url) {
       moviePoster.src = item.poster_url;
@@ -172,7 +172,7 @@
     movieSuggestions.replaceChildren();
     if (!items.length) {
       movieSuggestions.hidden = true;
-      showMovieSearchStatus("TMDB’de eşleşen film bulunamadı.");
+      showMovieSearchStatus("No matching TMDB movie found.");
       return;
     }
     for (const item of items) {
@@ -188,14 +188,14 @@
       const title = document.createElement("strong");
       title.textContent = item.title;
       const secondary = document.createElement("small");
-      secondary.textContent = item.release_year || "TMDB film kaydı";
+      secondary.textContent = item.release_year || "TMDB movie record";
       text.append(title, secondary);
       button.append(image, text);
       button.addEventListener("click", () => selectMovie(item));
       movieSuggestions.append(button);
     }
     movieSuggestions.hidden = false;
-    showMovieSearchStatus("Bir filmi seçerek afişi ve kısa açıklamasını görüntüleyin.");
+    showMovieSearchStatus("Select a movie to view its poster and synopsis.");
   }
 
   async function searchMovies(query, sequence) {
@@ -205,7 +205,7 @@
       });
       const data = await response.json();
       if (sequence !== movieSearchSequence || movieTitleInput.value.trim() !== query) return;
-      if (!response.ok) throw new Error(data.error || "TMDB film önerileri alınamadı.");
+      if (!response.ok) throw new Error(data.error || "Could not fetch TMDB movie suggestions.");
       renderMovieSuggestions(data.suggestions || []);
     } catch (error) {
       if (sequence !== movieSearchSequence) return;
@@ -221,21 +221,21 @@
 
   async function loadSeries() {
     const categoryId = seriesCategory.value;
-    resetSelect(seriesSelect, categoryId ? "Diziler yükleniyor…" : "Önce dizi kategorisi seçin");
-    resetSelect(seasonSelect, "Önce dizi seçin");
+    resetSelect(seriesSelect, categoryId ? "Loading series…" : "Select a series category first");
+    resetSelect(seasonSelect, "Select a series first");
     episodeFields.hidden = true;
     updateFormOptions();
     if (!categoryId) return;
     try {
       const response = await fetch("/downloader/series-options?category_id=" + encodeURIComponent(categoryId), {cache: "no-store"});
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Diziler alınamadı.");
+      if (!response.ok) throw new Error(data.error || "Could not fetch series.");
       if (seriesCategory.value !== categoryId) return;
-      resetSelect(seriesSelect, data.series.length ? "Dizi seçin" : "Bu kategoride dizi yok");
+      resetSelect(seriesSelect, data.series.length ? "Select a series" : "Bu kategoride dizi yok");
       for (const item of data.series) seriesSelect.add(new Option(item.name, item.id));
       updateFormOptions();
     } catch (error) {
-      resetSelect(seriesSelect, "Diziler yüklenemedi");
+      resetSelect(seriesSelect, "Could not load series");
       showMessage(error.message, true);
     }
   }
@@ -243,7 +243,7 @@
   async function loadSeasons() {
     const categoryId = seriesCategory.value;
     const selectedSeries = seriesSelect.value;
-    resetSelect(seasonSelect, selectedSeries ? "Sezonlar yükleniyor…" : "Önce dizi seçin");
+    resetSelect(seasonSelect, selectedSeries ? "Loading seasons…" : "Select a series first");
     episodeFields.hidden = true;
     updateFormOptions();
     if (!selectedSeries) return;
@@ -251,9 +251,9 @@
       const params = new URLSearchParams({category_id: categoryId, series_id: selectedSeries});
       const response = await fetch("/downloader/series-options?" + params, {cache: "no-store"});
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Sezonlar alınamadı.");
+      if (!response.ok) throw new Error(data.error || "Could not fetch seasons.");
       if (seriesCategory.value !== categoryId || seriesSelect.value !== selectedSeries) return;
-      resetSelect(seasonSelect, data.seasons.length ? "Sezon seçin" : "Bu dizide sezon yok");
+      resetSelect(seasonSelect, data.seasons.length ? "Select season" : "Bu dizide sezon yok");
       for (const item of data.seasons) {
         const option = new Option(item.name, item.id);
         option.dataset.nextEpisode = item.next_episode_number;
@@ -261,7 +261,7 @@
       }
       updateFormOptions();
     } catch (error) {
-      resetSelect(seasonSelect, "Sezonlar yüklenemedi");
+      resetSelect(seasonSelect, "Could not load seasons");
       showMessage(error.message, true);
     }
   }
@@ -284,9 +284,9 @@
     return amount.toFixed(1) + " " + units[unit];
   }
   function formatEta(seconds) {
-    if (seconds == null) return "Hesaplanıyor";
+    if (seconds == null) return "Calculating";
     const value = Number(seconds);
-    if (!Number.isFinite(value) || value < 0) return "Hesaplanıyor";
+    if (!Number.isFinite(value) || value < 0) return "Calculating";
     if (value < 60) return value + " sn";
     const minutes = Math.floor(value / 60);
     const rest = value % 60;
@@ -300,22 +300,22 @@
   function jobActions(job) {
     const actions = [];
     if (job.status === "pending_confirmation") {
-      actions.push(actionButton("start", "Onayla ve başlat", job.id, "button-primary"));
-      actions.push(actionButton("cancel", "İptal", job.id));
+      actions.push(actionButton("start", "Approve and start", job.id, "button-primary"));
+      actions.push(actionButton("cancel", "Cancel", job.id));
       actions.push(actionButton("delete", "Sil", job.id));
     } else if (job.status === "queued") {
-      actions.push(actionButton("start", "Başlat", job.id, "button-primary"));
-      actions.push(actionButton("pause", "Durdur", job.id));
-      actions.push(actionButton("cancel", "İptal", job.id));
+      actions.push(actionButton("start", "Start", job.id, "button-primary"));
+      actions.push(actionButton("pause", "Stop", job.id));
+      actions.push(actionButton("cancel", "Cancel", job.id));
       actions.push(actionButton("delete", "Sil", job.id));
     } else if (job.status === "downloading") {
       if (job.source_type === "torrent") actions.push('<button type="button" class="button button-light" data-job-report="' + job.id + '">Torrent tanılama</button>');
-      if (job.torrent_seeding) actions.push(actionButton("stop_seeding", "Paylaşımı durdur", job.id));
-      actions.push(actionButton("pause", "Durdur", job.id));
-      actions.push(actionButton("cancel", "İptal", job.id));
+      if (job.torrent_seeding) actions.push(actionButton("stop_seeding", "Stop sharing", job.id));
+      actions.push(actionButton("pause", "Stop", job.id));
+      actions.push(actionButton("cancel", "Cancel", job.id));
     } else if (job.status === "paused") {
       actions.push(actionButton("start", "Devam et", job.id, "button-primary"));
-      actions.push(actionButton("cancel", "İptal", job.id));
+      actions.push(actionButton("cancel", "Cancel", job.id));
     } else if (job.status === "cancelling") {
       actions.push('<small>İptal ediliyor…</small>');
     } else if (job.status === "failed" || job.status === "cancelled") {
@@ -348,8 +348,8 @@
         live.innerHTML = '<div class="download-live-heading"><strong>Şu an indiriliyor: ' +
           escapeHtml(activeName) + '</strong><span>' + escapeHtml(labels[active.status] || active.status) +
           '</span></div><progress max="100"' + (active.source_type === "hls" && !percent ? "" : ' value="' + percent + '"') + '></progress>' +
-          '<div class="download-live-meta"><span>' + (active.source_type === "hls" && !percent ? "Süre hesaplanıyor" : percent.toFixed(1) + '%') + '</span>' +
-          '<span>Hız: ' + escapeHtml(active.speed || "Ölçülüyor…") + '</span>' +
+          '<div class="download-live-meta"><span>' + (active.source_type === "hls" && !percent ? "Calculating duration" : percent.toFixed(1) + '%') + '</span>' +
+          '<span>Hız: ' + escapeHtml(active.speed || "Measuring…") + '</span>' +
           '<span>Kalan: ' + escapeHtml(formatEta(active.eta_seconds)) + '</span>' +
           '<span>İnen: ' + escapeHtml(formatBytes(active.downloaded_bytes)) + '</span></div>';
       } else {
@@ -365,7 +365,7 @@
       }
       body.innerHTML = data.jobs.map(job => {
         const source = job.source_type === "torrent" ? "Torrent" : job.source_type === "hls" ? "HLS" : job.source_type === "ddownload" ? "Ddownload Premium"
-          : job.source_type === "archive" ? "RAR / ZIP" : job.source_type === "direct" ? "Doğrudan indirme" : "YouTube";
+          : job.source_type === "archive" ? "RAR / ZIP" : job.source_type === "direct" ? "Direct download" : "YouTube";
         const hierarchy = job.target_type === "series"
           ? [job.category_name, job.series_name, job.season_name,
              job.episode_name ? "Bölüm " + (job.episode_number || "") + " · " + job.episode_name : ""]
@@ -381,14 +381,14 @@
           (hierarchy ? " · " + hierarchy : "");
         const workerName = job.worker_server_id != null
           ? (job.worker_server_name || "Denge sunucusu")
-          : "Ana sunucu";
+          : "Main server";
         const workerBadge = ["queued", "downloading", "paused", "cancelling"].includes(job.status)
           ? '<span class="download-job-badge">Sunucu: ' + escapeHtml(workerName) + '</span>'
           : "";
         const percent = Math.max(0, Math.min(100, Number(job.progress) || 0));
         const active = job.status === "downloading" || job.status === "paused";
         const metrics = active
-          ? '<span>Hız: ' + escapeHtml(job.speed || "Ölçülüyor…") + '</span>' +
+          ? '<span>Hız: ' + escapeHtml(job.speed || "Measuring…") + '</span>' +
             '<span>Kalan: ' + escapeHtml(formatEta(job.eta_seconds)) + '</span>' +
             '<span>İnen: ' + escapeHtml(formatBytes(job.downloaded_bytes)) + '</span>'
           : job.status === "pending_confirmation" ? '<span>Başlatmak için onayını bekliyor</span>'
@@ -396,16 +396,16 @@
           : job.status === "completed" ? '<span>İndirme tamamlandı</span>'
           : "";
         const fileInfo = job.file_name ? escapeHtml(job.file_name)
-          : job.status === "pending_confirmation" ? "Henüz indirme başlamadı" : "Dosya henüz oluşmadı";
+          : job.status === "pending_confirmation" ? "Download has not started yet" : "File not created yet";
         return '<article class="download-job-row">' +
           '<div class="download-job-top"><span class="download-job-dot" aria-hidden="true" data-status="' + escapeHtml(job.status) + '"></span>' +
           '<strong class="download-job-title" title="' + escapeHtml(name) + '">' +
           escapeHtml(name) + '</strong><span class="download-job-status" data-status="' + escapeHtml(job.status) + '">' +
-          escapeHtml(job.torrent_seeding ? "Paylaşılıyor" : labels[job.status] || job.status) + '</span></div>' +
+          escapeHtml(job.torrent_seeding ? "Seeding" : labels[job.status] || job.status) + '</span></div>' +
           '<div class="download-job-progress"><progress aria-label="İndirme ilerlemesi" max="100"' +
           (job.source_type === "hls" && active && !percent ? "" : ' value="' + percent + '"') + '></progress>' +
           '<small>' + (job.status === "pending_confirmation" ? "Onay bekliyor" :
-            job.source_type === "hls" && active && !percent ? "Süre hesaplanıyor" : percent.toFixed(1) + "%") + '</small>' +
+            job.source_type === "hls" && active && !percent ? "Calculating duration" : percent.toFixed(1) + "%") + '</small>' +
           '<span class="download-job-source">' + escapeHtml((job.target_type === "series" ? "Dizi" : "Film") + " · " + source) + '</span></div>' +
           '<div class="download-job-details">' +
           '<p>' + escapeHtml(target) + '</p><div class="download-job-badges">' +
@@ -443,10 +443,10 @@
     const sequence = ++movieSearchSequence;
     window.clearTimeout(movieSearchTimer);
     if (query.length < 2) {
-      showMovieSearchStatus(query ? "En az iki harf yazın." : "");
+      showMovieSearchStatus(query ? "Enter at least two letters." : "");
       return;
     }
-    showMovieSearchStatus("TMDB’de aranıyor…");
+    showMovieSearchStatus("Searching TMDB…");
     movieSearchTimer = window.setTimeout(() => searchMovies(query, sequence), 350);
   });
   document.addEventListener("click", event => {
@@ -468,7 +468,7 @@
     if (sourceSelect.value === "m3u") return;
     message.hidden = false;
     message.className = "notice";
-    message.textContent = "İndirme kuyruğa ekleniyor…";
+    message.textContent = "Adding to download queue…";
     const categorySelect = document.querySelector('[data-category-select="' + targetSelect.value + '"]');
     const payload = {
       url: form.elements.url.value.trim(),
@@ -504,7 +504,7 @@
       let body = JSON.stringify(payload);
       const headers = {"Content-Type": "application/json", "X-CSRFToken": csrf};
       if (sourceSelect.value === "torrent" && torrentFile) {
-        if (torrentFile.size > 8 * 1024 * 1024) throw new Error("Torrent dosyası 8 MB sınırını aşıyor.");
+        if (torrentFile.size > 8 * 1024 * 1024) throw new Error("Torrent file exceeds the 8 MB limit.");
         body = new FormData();
         body.append("payload", JSON.stringify(payload));
         body.append("torrent_file", torrentFile);
@@ -512,9 +512,9 @@
       }
       const response = await fetch("/downloader/jobs", {method: "POST", headers, body});
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "İndirme eklenemedi.");
+      if (!response.ok) throw new Error(result.error || "Could not add download.");
       message.className = "notice success";
-      message.textContent = "İndirme onayını bekliyor. Başlatmak için kuyrukta “Onayla ve başlat” seç.";
+      message.textContent = "Download awaiting approval. Select “Approve and start” in the queue.";
       form.elements.url.value = "";
       document.querySelector("[data-torrent-file]").value = "";
       updateFormOptions();
@@ -541,14 +541,14 @@
       const errorText = document.querySelector("[data-report-error]");
       const reportText = document.querySelector("[data-report-content]");
       errorText.textContent = "";
-      reportText.textContent = "Rapor yükleniyor…";
+      reportText.textContent = "Loading report…";
       dialog.showModal();
       try {
         const response = await fetch("/downloader/jobs/" + encodeURIComponent(id) + "/report", {cache: "no-store"});
         const result = await response.json();
-        if (!response.ok) throw new Error(result.error || "Hata raporu alınamadı.");
+        if (!response.ok) throw new Error(result.error || "Could not fetch error report.");
         errorText.textContent = result.error || "";
-        reportText.textContent = result.report || "Hata raporu bulunamadı.";
+        reportText.textContent = result.report || "Error report not found.";
       } catch (error) {
         reportText.textContent = error.message;
       }
@@ -559,8 +559,8 @@
     const action = button.dataset.jobAction;
     const id = button.dataset.jobId;
     if (action === "start" && button.textContent.includes("Onayla") &&
-        !window.confirm("Bu indirmeyi onaylayıp başlatmak istiyor musun?")) return;
-    if (action === "delete" && !window.confirm("Kuyruk kaydı silinsin mi? Tamamlanmış medya dosyası korunur.")) return;
+        !window.confirm("Approve and start this download?")) return;
+    if (action === "delete" && !window.confirm("Delete this queue entry? The completed media file will be retained.")) return;
     if (action === "cancel" && !window.confirm("Bu indirme iptal edilsin mi?")) return;
     button.disabled = true;
     try {
@@ -570,15 +570,15 @@
         body: JSON.stringify({action})
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Kuyruk işlemi tamamlanamadı.");
+      if (!response.ok) throw new Error(result.error || "Could not complete queue action.");
       if (message) {
         message.hidden = false;
         message.className = "notice success";
-        message.textContent = action === "pause" ? "İndirme durduruldu."
-          : action === "start" ? "İndirme başlatıldı veya devam ettiriliyor."
-          : action === "stop_seeding" ? "Paylaşımı durdurma isteği gönderildi."
-          : action === "cancel" ? "İptal isteği gönderildi."
-          : "Kuyruk kaydı silindi; medya dosyası korundu.";
+        message.textContent = action === "pause" ? "Download stopped."
+          : action === "start" ? "Download started or resumed."
+          : action === "stop_seeding" ? "Stop seeding requested."
+          : action === "cancel" ? "Cancellation requested."
+          : "Queue entry deleted; media file retained.";
       }
       await refresh();
     } catch (error) {
@@ -606,8 +606,8 @@
       if (!response.ok) throw new Error(data.error);
       passwordForm.reset();
       passwordDialog.close();
-      showMessage("Arşiv şifresi kaydedildi.");
-    } catch (error) { showMessage(error.message || "Şifre kaydedilemedi.", true); }
+      showMessage("Archive password saved.");
+    } catch (error) { showMessage(error.message || "Could not save password.", true); }
   });
   document.querySelector("[data-report-close]").addEventListener("click", () => {
     document.querySelector("[data-download-report-dialog]").close();

@@ -4,8 +4,8 @@
 {% block title %}Güncellemeler · SeloVideoManager{% endblock %}
 {% block content %}
 <header class="top">
-  <div><h1>Güncellemeler</h1><span class="tag">GitHub kararlı sürüm denetimi</span></div>
-  <a class="button-link" href="{{ url_for('main.dashboard') }}">Panele dön</a>
+  <div><h1>Updates</h1><span class="tag">GitHub kararlı sürüm denetimi</span></div>
+  <a class="button-link" href="{{ url_for('main.dashboard') }}">Back to panel</a>
 </header>
 {% set update_notice_reload = true %}
 {% include "_update_notice.html" %}
@@ -23,11 +23,11 @@
   <div id="update-live-status" class="notice {{ 'error' if status.stage == 'failed' else 'success' if status.stage == 'complete' else 'info' }}" role="status" aria-live="polite">
     {% if status.message %}{{ status.message }}{% elif update_available %}Yeni kararlı sürüm hazır.{% else %}Güncelleme durumu hazır.{% endif %}
   </div>
-  <div class="update-stage-list" aria-label="Güncelleme aşamaları">
+  <div class="update-stage-list" aria-label="Update stages">
     <span data-stage="downloading">1 · İndirme</span><span data-stage="installing">2 · Kurulum</span>
     <span data-stage="restarting">3 · Yeniden başlatma</span><span data-stage="complete">4 · Tamamlandı</span>
   </div>
-  <div class="progress-track" role="progressbar" aria-label="Güncelleme aşama ilerlemesi" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="update-progress-bar" style="width: {{ status.progress if status.progress is defined else 0 }}%"></span></div>
+  <div class="progress-track" role="progressbar" aria-label="Update stage progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="update-progress-bar" style="width: {{ status.progress if status.progress is defined else 0 }}%"></span></div>
   <p id="update-progress-detail" class="muted"></p>
 
   {% if busy %}
@@ -45,10 +45,10 @@
 
 <section class="card release-history-card">
   <button class="button button-secondary" id="release-history-toggle" type="button" aria-expanded="false" aria-controls="release-history">
-    Güncelleme Hakkında
+    About updates
   </button>
   <div id="release-history" hidden>
-    <h2>Yapılan güncellemeler</h2>
+    <h2>Applied updates</h2>
     <p class="muted">Sürüm notları GitHub’daki kararlı yayınlardan alınır.</p>
     {% if release_history %}
       <div class="release-history-list">
@@ -60,7 +60,7 @@
           </div>
           {% if release.published_at %}<time class="muted">{{ release.published_at[:10] }}</time>{% endif %}
           <div class="release-history-notes">{{ release.body or 'Bu sürüm için ayrıca açıklama eklenmemiş.' }}</div>
-          {% if release.html_url %}<a href="{{ release.html_url }}" target="_blank" rel="noopener noreferrer">GitHub sürüm notlarını aç</a>{% endif %}
+          {% if release.html_url %}<a href="{{ release.html_url }}" target="_blank" rel="noopener noreferrer">Open GitHub release notes</a>{% endif %}
         </article>
       {% endfor %}
       </div>
@@ -91,7 +91,7 @@
       const open = releaseHistory.hidden;
       releaseHistory.hidden = !open;
       historyToggle.setAttribute("aria-expanded", String(open));
-      historyToggle.textContent = open ? "Güncelleme Geçmişini Gizle" : "Güncelleme Hakkında";
+      historyToggle.textContent = open ? "Güncelleme Geçmişini Gizle" : "About updates";
     });
   }
   const panel = document.getElementById("update-panel");

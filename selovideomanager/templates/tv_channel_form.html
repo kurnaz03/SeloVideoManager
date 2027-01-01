@@ -6,36 +6,36 @@
 <section class="card">
 <form method="post" class="radio-channel-form">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <label>Kanal adı<input name="name" maxlength="100" required value="{{ channel.name if channel else '' }}"></label>
-  <label>TV kategorisi<select name="category_id" required><option value="">Kategori seçin</option>
+  <label>Channel name<input name="name" maxlength="100" required value="{{ channel.name if channel else '' }}"></label>
+  <label>TV kategorisi<select name="category_id" required><option value="">Select category</option>
     {% for c in categories %}<option value="{{ c.id }}" {% if channel and channel.category_id == c.id %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
   </select></label>
   <label>Kaynak URL<input type="url" name="source_url" required placeholder="https://example.com/live.m3u8" value="{{ channel.source_url if channel else '' }}"></label>
-  <label>Yedek kaynak URL (isteğe bağlı)<input type="url" name="backup_url" placeholder="https://example.com/backup.m3u8" value="{{ channel.backup_url if channel else '' }}"></label>
+  <label>Backup source URL (optional)<input type="url" name="backup_url" placeholder="https://example.com/backup.m3u8" value="{{ channel.backup_url if channel else '' }}"></label>
   <small>Ana kaynak kesilirse yedek kaynak denenir. Her iki kaynak da kesilirse otomatik tekrar denenir.</small>
   <label>Logo URL (isteğe bağlı)<input type="url" name="logo_url" value="{{ channel.logo_url if channel else '' }}"></label>
   <fieldset class="tv-epg-picker"><legend>EPG eşleşmesi (isteğe bağlı)</legend>
-    <label>EPG kaynağı<select name="epg_feed_id" id="epg-feed">
-      <option value="">Kaynak seçin</option>
+    <label>EPG source<select name="epg_feed_id" id="epg-feed">
+      <option value="">Select source</option>
       {% for f in epg_feeds %}<option value="{{ f.id }}" {% if channel and channel.epg_feed_id == f.id %}selected{% endif %}>{{ f.name }}</option>{% endfor %}
     </select></label>
-    <label>Kanal ara<input type="search" id="epg-search" placeholder="EPG kanal adı veya ID"></label>
-    <label>EPG kanalı<select name="epg_id" id="epg-channel">
-      <option value="">Eşleşme yok</option>
+    <label>Kanal ara<input type="search" id="epg-search" placeholder="EPG channel name or ID"></label>
+    <label>EPG channel<select name="epg_id" id="epg-channel">
+      <option value="">No match</option>
       {% if channel and channel.epg_id %}<option value="{{ channel.epg_id }}" selected>{{ channel.epg_id }}</option>{% endif %}
     </select></label>
-    <small>Kaynakları <a href="{{ url_for('main.settings', _anchor='epg') }}">Ayarlar → EPG Rehberi</a> bölümünden yönetebilirsiniz.</small>
+    <small>Kaynakları <a href="{{ url_for('main.settings', _anchor='epg') }}">Settings → EPG Guide</a> bölümünden yönetebilirsiniz.</small>
   </fieldset>
-  <fieldset><legend>Yayın sunucuları</legend>
-    <label><input type="checkbox" name="use_main" value="1" {% if not channel or channel.use_main %}checked{% endif %}> Ana sunucu</label>
+  <fieldset><legend>Streaming servers</legend>
+    <label><input type="checkbox" name="use_main" value="1" {% if not channel or channel.use_main %}checked{% endif %}> Main server</label>
     {% for s in servers %}<label><input type="checkbox" name="server_ids" value="{{ s.id }}" {% if s.id in selected %}checked{% endif %}> {{ s.name }}</label>
     {% else %}<small>Etkin balance sunucusu bulunamadı.</small>{% endfor %}
   </fieldset>
-  <label>Yayın modu<select name="mode" id="tv-mode">
+  <label>Stream mode<select name="mode" id="tv-mode">
     {% for value,label in [('copy','Stream Copy'),('profile','Transcode profili'),('manual','Manuel transcode')] %}
     <option value="{{ value }}" {% if (channel and channel.mode == value) or (not channel and value == 'copy') %}selected{% endif %}>{{ label }}</option>{% endfor %}
   </select></label>
-  <div id="tv-profile" class="tv-mode-section"><label>Transcode profili<select name="profile_id"><option value="">Profil seçin</option>
+  <div id="tv-profile" class="tv-mode-section"><label>Transcode profili<select name="profile_id"><option value="">Select profile</option>
     {% for p in profiles %}<option value="{{ p.id }}" {% if channel and channel.profile_id == p.id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}
   </select></label></div>
   <div id="tv-manual" class="tv-mode-section">
@@ -50,8 +50,8 @@
     {% endfor %}
     <label>Video bitrate (kbit/s, 0 otomatik)<input type="number" name="bitrate" min="0" max="100000" value="{{ manual.get('bitrate_kbps', 0) }}"></label>
   </div>
-  <button class="button button-primary">Kaydet</button>
-  <a class="button button-secondary" href="{{ url_for('tv_channels.index') }}">Vazgeç</a>
+  <button class="button button-primary">Save</button>
+  <a class="button button-secondary" href="{{ url_for('tv_channels.index') }}">Cancel</a>
 </form>
 </section>
 <style>
@@ -78,7 +78,7 @@
     if(pending) pending.abort();
     const id=feed.value, selected=keep ? channels.value : "";
     const label=keep && channels.selectedOptions[0] ? channels.selectedOptions[0].textContent : "";
-    channels.replaceChildren(new Option("Eşleşme yok",""));
+    channels.replaceChildren(new Option("No match",""));
     if(selected) channels.add(new Option(label,selected,true,true));
     if(!id) { channels.selectedIndex=0; return; }
     pending=new AbortController();

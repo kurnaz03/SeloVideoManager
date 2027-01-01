@@ -2,24 +2,24 @@
 {% block title %}VOD Channel Kategorileri · SeloVideoManager{% endblock %}
 {% block content %}
 <header class="page-intro">
-  <div><h1>VOD Channel Kategorileri</h1><p>7/24 VOD kanallarını kategorilere ayır ve Bouquetler içinden kullanıcılara aç.</p></div>
-  <a class="button button-secondary" href="{{ url_for('vod_channels.index') }}">Kanallara dön</a>
+  <div><h1>VOD Channel Categories</h1><p>7/24 VOD kanallarını kategorilere ayır ve Bouquetler içinden kullanıcılara aç.</p></div>
+  <a class="button button-secondary" href="{{ url_for('vod_channels.index') }}">Back to channels</a>
 </header>
 
 <section class="card category-create">
   <div class="section-heading"><div><h2>Yeni kategori</h2><p>Örnek: Film Kanalları, Dizi Kanalları veya CineTime.</p></div></div>
   <form method="post" action="{{ url_for('vod_channels.create_category') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label for="live-category-name">Kategori adı</label>
+    <label for="live-category-name">Category name</label>
     <div class="category-create-row">
-      <input id="live-category-name" name="name" maxlength="80" required placeholder="Örn. Dizi Kanalları">
-      <button class="button button-primary" type="submit">Kategori oluştur</button>
+      <input id="live-category-name" name="name" maxlength="80" required placeholder="E.g. Series Channels">
+      <button class="button button-primary" type="submit">Create category</button>
     </div>
   </form>
 </section>
 
 <section class="category-section">
-  <div class="section-heading"><div><h2>Kayıtlı kategoriler</h2><p class="muted">{{ categories|length }} kategori</p></div></div>
+  <div class="section-heading"><div><h2>Saved categories</h2><p class="muted">{{ categories|length }} kategori</p></div></div>
   {% if categories %}
   <div class="category-list">
     {% for category in categories %}
@@ -27,9 +27,9 @@
       <div class="category-meta"><strong>{{ category.name }}</strong><span>{{ category.channel_count }} kanal</span></div>
       <form class="category-edit" method="post" action="{{ url_for('vod_channels.edit_category', category_id=category.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label class="sr-only" for="live-category-{{ category.id }}">Kategori adı</label>
+        <label class="sr-only" for="live-category-{{ category.id }}">Category name</label>
         <input id="live-category-{{ category.id }}" name="name" maxlength="80" required value="{{ category.name }}">
-        <button class="button button-secondary" type="submit">Kaydet</button>
+        <button class="button button-secondary" type="submit">Save</button>
       </form>
       <form method="post" action="{{ url_for('vod_channels.delete_category', category_id=category.id) }}" onsubmit="return confirm('“{{ category.name }}” kategorisi silinsin mi? Bu kategorideki kanallar Genel kategorisine taşınır.');">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

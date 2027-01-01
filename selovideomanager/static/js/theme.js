@@ -22,8 +22,8 @@
     sidebar.inert = mobile.matches && !open;
     toggle.setAttribute("aria-expanded", String(expanded));
     toggle.title = mobile.matches
-      ? (open ? "Menüyü kapat" : "Menüyü aç")
-      : (compact ? "Menüyü genişlet" : "Menüyü daralt");
+      ? (open ? "Close menu" : "Open menu")
+      : (compact ? "Expand menu" : "Collapse menu");
     toggle.setAttribute("aria-label", toggle.title);
   }
 

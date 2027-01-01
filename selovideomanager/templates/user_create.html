@@ -2,14 +2,14 @@
 {% block title %}Kullanıcı oluştur · SeloVideoManager{% endblock %}
 {% block content %}
 <header class="page-intro create-user-intro">
-  <div><span class="eyebrow">IPTV HESAP YÖNETİMİ</span><h1>Kullanıcı oluştur</h1><p>Xtream uyumlu kullanıcı adı, şifre ve paket erişimi tanımlayın.</p></div>
-  <a class="button button-secondary" href="{{ url_for('customers.index') }}">← Kullanıcı listesine dön</a>
+  <div><span class="eyebrow">IPTV HESAP YÖNETİMİ</span><h1>Create user</h1><p>Xtream uyumlu kullanıcı adı, şifre ve paket erişimi tanımlayın.</p></div>
+  <a class="button button-secondary" href="{{ url_for('customers.index') }}">← Back to user list</a>
 </header>
 
 <section class="card create-user-card">
   <div class="create-user-heading">
     <span class="create-user-mark" aria-hidden="true">XC</span>
-    <div><h2>Yeni IPTV kullanıcı bilgileri</h2><p class="muted">Hesap bilgilerini ve erişim süresini belirleyin. M3U bağlantısı otomatik hazırlanır.</p></div>
+    <div><h2>New IPTV user details</h2><p class="muted">Hesap bilgilerini ve erişim süresini belirleyin. M3U bağlantısı otomatik hazırlanır.</p></div>
   </div>
 
   {% if packages %}
@@ -17,26 +17,26 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
     <section class="create-form-section" aria-labelledby="create-login-heading">
-      <div class="form-section-heading"><span class="form-step">1</span><div><h3 id="create-login-heading">Giriş bilgileri</h3><p>Kullanıcıya iletilecek hesap bilgileri.</p></div></div>
+      <div class="form-section-heading"><span class="form-step">1</span><div><h3 id="create-login-heading">Login details</h3><p>Kullanıcıya iletilecek hesap bilgileri.</p></div></div>
       <div class="create-form-grid">
-        <div class="field"><label for="customer-name">Görünen ad</label><input id="customer-name" name="name" maxlength="100" placeholder="Örn. Ahmet Yılmaz" autocomplete="name" required></div>
-        <div class="field"><label for="customer-username">Xtream kullanıcı adı</label><div class="username-line"><input id="customer-username" name="username" maxlength="32" pattern="[A-Za-z0-9_.-]{3,32}" placeholder="Örn. ahmet01" autocomplete="off" required><button class="button button-secondary username-generate" type="button" id="generate-username">Üret</button></div><small>3–32 karakter: harf, rakam, nokta, tire veya alt çizgi.</small></div>
-        <div class="field password-field"><label for="customer-password">Xtream şifresi</label><div class="password-line"><input id="customer-password" name="password" type="password" minlength="8" maxlength="64" pattern="[A-Za-z0-9._-]{8,64}" autocomplete="new-password" placeholder="En az 8 karakter" required><button type="button" class="button button-secondary reveal-password" data-password-target="customer-password">Göster</button><button type="button" class="button button-secondary generate-password" data-password-target="customer-password">Şifre üret</button></div><small>Şifre M3U bağlantısında da kullanılır; güvenli şekilde paylaşın.</small></div>
+        <div class="field"><label for="customer-name">Display name</label><input id="customer-name" name="name" maxlength="100" placeholder="E.g. Ahmet Yılmaz" autocomplete="name" required></div>
+        <div class="field"><label for="customer-username">Xtream username</label><div class="username-line"><input id="customer-username" name="username" maxlength="32" pattern="[A-Za-z0-9_.-]{3,32}" placeholder="E.g. ahmet01" autocomplete="off" required><button class="button button-secondary username-generate" type="button" id="generate-username">Generate</button></div><small>3–32 karakter: harf, rakam, nokta, tire veya alt çizgi.</small></div>
+        <div class="field password-field"><label for="customer-password">Xtream password</label><div class="password-line"><input id="customer-password" name="password" type="password" minlength="8" maxlength="64" pattern="[A-Za-z0-9._-]{8,64}" autocomplete="new-password" placeholder="En az 8 karakter" required><button type="button" class="button button-secondary reveal-password" data-password-target="customer-password">Show</button><button type="button" class="button button-secondary generate-password" data-password-target="customer-password">Generate password</button></div><small>Şifre M3U bağlantısında da kullanılır; güvenli şekilde paylaşın.</small></div>
       </div>
     </section>
 
     <section class="create-form-section" aria-labelledby="create-package-heading">
-      <div class="form-section-heading"><span class="form-step">2</span><div><h3 id="create-package-heading">Paket ve bağlantılar</h3><p>Paket süresi ve eşzamanlı yayın sınırı.</p></div></div>
+      <div class="form-section-heading"><span class="form-step">2</span><div><h3 id="create-package-heading">Package and connections</h3><p>Paket süresi ve eşzamanlı yayın sınırı.</p></div></div>
       <div class="create-form-grid package-grid">
-        <div class="field"><label for="customer-package">Abonelik paketi</label><select id="customer-package" name="package_id" required><option value="">Paket seçin</option>{% for package in packages %}<option value="{{ package.id }}">{{ package.name }} · {{ package.duration_value }} {{ {'day':'gün','month':'ay','year':'yıl'}[package.duration_unit] }}</option>{% endfor %}</select><small>Süre, hesap oluşturulduğu anda başlar.</small></div>
-        <div class="field"><label for="customer-connections">Maksimum eşzamanlı bağlantı</label><select id="customer-connections" name="max_connections">{% for value in range(1, 11) %}<option value="{{ value }}">{{ value }} bağlantı</option>{% endfor %}</select><small>Aynı hesabın aynı anda açabileceği yayın sayısı.</small></div>
+        <div class="field"><label for="customer-package">Abonelik paketi</label><select id="customer-package" name="package_id" required><option value="">Select package</option>{% for package in packages %}<option value="{{ package.id }}">{{ package.name }} · {{ package.duration_value }} {{ {'day':'gün','month':'ay','year':'yıl'}[package.duration_unit] }}</option>{% endfor %}</select><small>Süre, hesap oluşturulduğu anda başlar.</small></div>
+        <div class="field"><label for="customer-connections">Maximum concurrent connections</label><select id="customer-connections" name="max_connections">{% for value in range(1, 11) %}<option value="{{ value }}">{{ value }} bağlantı</option>{% endfor %}</select><small>Aynı hesabın aynı anda açabileceği yayın sayısı.</small></div>
       </div>
     </section>
 
     <details class="create-extra-settings">
       <summary><span><strong>Ek erişim ayarları</strong><small>İsteğe bağlı bouquet ataması ve yönetici notu</small></span><span class="extra-chevron" aria-hidden="true">⌄</span></summary>
       <div class="create-extra-grid">
-        <div class="field"><label for="customer-notes">Yönetici notu <small>(kullanıcıya gösterilmez)</small></label><textarea id="customer-notes" name="notes" maxlength="500" rows="3" placeholder="İsteğe bağlı iç not"></textarea></div>
+        <div class="field"><label for="customer-notes">Administrator note <small>(kullanıcıya gösterilmez)</small></label><textarea id="customer-notes" name="notes" maxlength="500" rows="3" placeholder="Optional internal note"></textarea></div>
         <fieldset class="customer-bouquets">
           <legend>Pakete ek bouquetler <span class="muted">(isteğe bağlı)</span></legend>
           <p class="bouquet-hint">Paketin içeriğine ek erişim vermek istediğiniz bouquetleri seçin.</p>
@@ -45,10 +45,10 @@
       </div>
     </details>
 
-    <div class="create-user-footer"><p class="muted">Hesap oluşturulduğunda seçilen paket ve Xtream erişimi etkinleşir.</p><div><a class="button button-secondary" href="{{ url_for('customers.index') }}">Vazgeç</a><button type="submit"><span aria-hidden="true">＋</span> Kullanıcıyı oluştur</button></div></div>
+    <div class="create-user-footer"><p class="muted">Hesap oluşturulduğunda seçilen paket ve Xtream erişimi etkinleşir.</p><div><a class="button button-secondary" href="{{ url_for('customers.index') }}">Cancel</a><button type="submit"><span aria-hidden="true">＋</span> Kullanıcıyı oluştur</button></div></div>
   </form>
   {% else %}
-    <div class="empty-prerequisite"><p>Yeni kullanıcı eklemeden önce en az bir aktif paket oluşturmalısınız.</p><div class="prerequisite-actions"><a class="button button-primary" href="{{ url_for('packages.index') }}">Paketlere git</a><a class="button button-secondary" href="{{ url_for('customers.index') }}">Kullanıcı listesine dön</a></div></div>
+    <div class="empty-prerequisite"><p>Yeni kullanıcı eklemeden önce en az bir aktif paket oluşturmalısınız.</p><div class="prerequisite-actions"><a class="button button-primary" href="{{ url_for('packages.index') }}">Paketlere git</a><a class="button button-secondary" href="{{ url_for('customers.index') }}">Back to user list</a></div></div>
   {% endif %}
 </section>
 
@@ -56,7 +56,7 @@
 document.querySelectorAll('.reveal-password').forEach(button => button.addEventListener('click', () => {
   const target = document.getElementById(button.dataset.passwordTarget);
   target.type = target.type === 'password' ? 'text' : 'password';
-  button.textContent = target.type === 'password' ? 'Göster' : 'Gizle';
+  button.textContent = target.type === 'password' ? "Show" : 'Gizle';
 }));
 document.querySelectorAll('.generate-password').forEach(button => button.addEventListener('click', () => {
   const target = document.getElementById(button.dataset.passwordTarget);

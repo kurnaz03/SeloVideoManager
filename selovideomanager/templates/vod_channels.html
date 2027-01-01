@@ -13,45 +13,45 @@
 <header class="page-intro">
   <div><h1>VOD Channels</h1><p>7/24 yayın kanallarını ve oynatma durumlarını yönet.</p></div>
   <div class="top-actions">
-    <a class="button button-secondary" href="{{ url_for('vod_channels.categories') }}">Kategoriler</a>
-    <a class="button button-primary" href="{{ url_for('vod_channels.create') }}">+ Kanal oluştur</a>
+    <a class="button button-secondary" href="{{ url_for('vod_channels.categories') }}">Categories</a>
+    <a class="button button-primary" href="{{ url_for('vod_channels.create') }}">+ Create channel</a>
   </div>
 </header>
 <section class="card">
-  <section class="vod-alert" id="vod-alert" aria-label="Yayın uyarıları" hidden>
+  <section class="vod-alert" id="vod-alert" aria-label="Stream alerts" hidden>
     <div class="vod-alert-heading">
       <strong id="vod-alert-title" role="status"></strong>
-      <button type="button" class="vod-health-filter" id="vod-alert-filter" aria-pressed="false">Sorunlu kanalları göster</button>
+      <button type="button" class="vod-health-filter" id="vod-alert-filter" aria-pressed="false">Show problematic channels</button>
     </div>
-    <details><summary>Kanalları ve hata ayrıntılarını göster</summary><ul id="vod-alert-list"></ul></details>
+    <details><summary>Show channels and error details</summary><ul id="vod-alert-list"></ul></details>
   </section>
-  <div class="vod-health-summary" aria-label="Yayın sağlık filtreleri">
+  <div class="vod-health-summary" aria-label="Stream health filters">
     {% for key, label in [('all','Tümü'),('healthy','Sağlıklı'),('error','Sorunlu'),('preparing','Hazırlanıyor'),('stale','Kontrol gecikti'),('stopped','Durduruldu')] %}
     <button type="button" class="vod-health-filter" data-health-filter="{{ key }}" aria-pressed="{{ 'true' if key == 'all' else 'false' }}">{{ label }} <span data-health-count="{{ key }}">0</span></button>
     {% endfor %}
   </div>
-  <div class="vod-filter-head"><button type="button" class="vod-classic" id="vod-filter-toggle" aria-expanded="false" aria-controls="vod-filter-panel">Filtrele ▾</button></div>
+  <div class="vod-filter-head"><button type="button" class="vod-classic" id="vod-filter-toggle" aria-expanded="false" aria-controls="vod-filter-panel">Filter ▾</button></div>
   <div id="vod-filter-panel" hidden><div class="vod-tools">
     <label> <span class="sr-only">Kanal ara</span><input id="vod-search" type="search" placeholder="Kanal ara…"></label>
-    <select id="vod-server" aria-label="Sunucu"><option value="">Tüm sunucular</option><option value="main">Ana sunucu</option>
+    <select id="vod-server" aria-label="Sunucu"><option value="">All servers</option><option value="main">Main server</option>
       {% set seen = namespace(ids=[]) %}
       {% for channel in channels if channel.stream_server_id and channel.stream_server_name %}
       {% if channel.stream_server_id not in seen.ids %}
       <option value="{{ channel.stream_server_id }}">{{ channel.stream_server_name }}</option>
       {% set seen.ids = seen.ids + [channel.stream_server_id] %}{% endif %}
       {% endfor %}</select>
-    <select id="vod-category" aria-label="Kategori"><option value="">Tüm kategoriler</option>
+    <select id="vod-category" aria-label="Kategori"><option value="">All categories</option>
       {% for category in channels|map(attribute='category_name')|select|unique|list %}<option value="{{ category }}">{{ category }}</option>{% endfor %}
     </select>
-    <select id="vod-status" aria-label="Durum"><option value="">Tüm durumlar</option><option value="live">Yayında</option><option value="starting">Hazırlanıyor</option><option value="error">Hata</option><option value="off">Durduruldu</option></select>
-    <label class="vod-size">Göster <select id="vod-size"><option>10</option><option>25</option><option>50</option><option>100</option></select></label>
+    <select id="vod-status" aria-label="Status"><option value="">All statuses</option><option value="live">Live</option><option value="starting">Preparing</option><option value="error">Error</option><option value="off">Stopped</option></select>
+    <label class="vod-size">Show <select id="vod-size"><option>10</option><option>25</option><option>50</option><option>100</option></select></label>
   </div></div>
   <div class="vod-table-wrap">
     <table class="vod-table">
       <thead><tr>
-        <th><button data-sort="id">ID ↕</button></th><th>İkon</th><th><button data-sort="name">Name ↕</button></th>
+        <th><button data-sort="id">ID ↕</button></th><th>Icon</th><th><button data-sort="name">Name ↕</button></th>
         <th><button data-sort="source">Source ↕</button></th><th><button data-sort="clients">Clients ↕</button></th>
-        <th><button data-sort="uptime">Uptime ↕</button></th><th>Sağlık</th><th>Actions</th><th>Player</th><th>EPG</th><th>Stream info</th>
+        <th><button data-sort="uptime">Uptime ↕</button></th><th>Health</th><th>Actions</th><th>Player</th><th>EPG</th><th>Stream info</th>
       </tr></thead>
       <tbody id="vod-rows">
         {% for channel in channels %}
@@ -71,17 +71,17 @@
           <td><a class="vod-health-label" data-health-label data-health-state="{{ channel.health.state }}" title="{{ channel.health.detail }} · {{ channel.health.checked_at or 'Henüz kontrol edilmedi' }}" href="{{ url_for('vod_channels.diagnostics', channel_id=channel.id) }}">{{ {'healthy':'Sağlıklı','error':'Sorunlu','preparing':'Hazırlanıyor','stale':'Kontrol gecikti','stopped':'Durduruldu'}.get(channel.health.state, 'Bilinmiyor') }}</a></td>
           <td>
             <div class="vod-inline-actions">
-              <a href="{{ url_for('vod_channels.edit', channel_id=channel.id) }}" title="Düzenle" aria-label="Düzenle">{{ vod_icon('edit') }}</a>
+              <a href="{{ url_for('vod_channels.edit', channel_id=channel.id) }}" title="Edit" aria-label="Edit">{{ vod_icon('edit') }}</a>
               <form method="post" action="{{ url_for('vod_channels.stop' if channel.is_enabled else 'vod_channels.start', channel_id=channel.id) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button title="{{ 'Durdur' if channel.is_enabled else 'Başlat' }}" aria-label="{{ 'Durdur' if channel.is_enabled else 'Başlat' }}">{{ vod_icon('stop' if channel.is_enabled else 'start') }}</button>
               </form>
-              <a href="{{ url_for('vod_channels.diagnostics', channel_id=channel.id) }}" title="Yayın kontrolü" aria-label="Yayın kontrolü">{{ vod_icon('info') }}</a>
+              <a href="{{ url_for('vod_channels.diagnostics', channel_id=channel.id) }}" title="Stream check" aria-label="Stream check">{{ vod_icon('info') }}</a>
               <form method="post" action="{{ url_for('vod_channels.delete', channel_id=channel.id) }}" onsubmit="return confirm('Kanal silinsin mi? Kaynak videolar korunur.')">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="vod-delete" title="Sil" aria-label="Sil">{{ vod_icon('delete') }}</button>
               </form>
             </div>
           </td>
-          <td><button class="vod-player" type="button" data-preview="{{ url_for('vod_channels.preview_hls', channel_id=channel.id, filename='index.m3u8') }}" {% if not channel.is_running %}disabled{% endif %} title="Oynatıcı" aria-label="Oynatıcı">▶</button></td>
+          <td><button class="vod-player" type="button" data-preview="{{ url_for('vod_channels.preview_hls', channel_id=channel.id, filename='index.m3u8') }}" {% if not channel.is_running %}disabled{% endif %} title="Player" aria-label="Player">▶</button></td>
           <td>—</td>
           <td><strong>{{ channel.profile_info.get('video_codec','h264')|upper }} · {{ channel.profile_info.get('width',1920) }}×{{ channel.profile_info.get('height',1080) }}</strong>
             <small>{{ channel.profile_info.get('audio_codec','aac')|upper }} · Profil bilgisi</small>
@@ -96,7 +96,7 @@
   {% if not channels %}<p>Henüz kanal yok. Kanal oluştur düğmesiyle başlayabilirsin.</p>{% endif %}
 </section>
 <dialog id="vod-player-dialog" class="vod-dialog">
-  <div><strong>Kanal önizleme</strong><button type="button" id="vod-player-close">Kapat</button></div>
+  <div><strong>Channel preview</strong><button type="button" id="vod-player-close">Close</button></div>
   <video id="vod-video" controls playsinline></video>
   <p id="vod-player-message" role="status"></p>
 </dialog>
@@ -164,7 +164,7 @@
     filterToggle.setAttribute("aria-expanded", String(!filterPanel.hidden));
   });
   let page = 1, sort = "id", ascending = true, healthFilter = "all";
-  const healthLabels = {healthy:"Sağlıklı", error:"Sorunlu", preparing:"Hazırlanıyor", stale:"Kontrol gecikti", stopped:"Durduruldu"};
+  const healthLabels = {healthy:"Healthy", error:"Sorunlu", preparing:"Preparing", stale:"Kontrol gecikti", stopped:"Stopped"};
   const healthButtons = [...document.querySelectorAll("[data-health-filter]")];
   const alertPanel = document.getElementById("vod-alert"), alertTitle = document.getElementById("vod-alert-title"),
     alertList = document.getElementById("vod-alert-list"), alertFilter = document.getElementById("vod-alert-filter");

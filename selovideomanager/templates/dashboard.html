@@ -9,16 +9,16 @@
 {% set update_notice_hide_complete = true %}
 {% set update_notice_mascot_only = true %}
 {% include "_update_notice.html" %}
-<section aria-label="Abonelik özeti" style="display:flex;gap:12px;flex-wrap:wrap;margin:12px 0">
-  <a href="{{ url_for('customers.subscriptions', view='today') }}" style="flex:1;background:#fce0dd;color:#9e2920;border-radius:8px;padding:12px;text-decoration:none">Bugün dolacak <strong>{{ subscription_today }}</strong></a>
+<section aria-label="Subscription summary" style="display:flex;gap:12px;flex-wrap:wrap;margin:12px 0">
+  <a href="{{ url_for('customers.subscriptions', view='today') }}" style="flex:1;background:#fce0dd;color:#9e2920;border-radius:8px;padding:12px;text-decoration:none">Expires today <strong>{{ subscription_today }}</strong></a>
   <a href="{{ url_for('customers.subscriptions', days=7) }}" style="flex:1;background:#fff0c2;color:#684a00;border-radius:8px;padding:12px;text-decoration:none">7 gün içinde dolacak <strong>{{ expiring_count }}</strong></a>
-  <a href="{{ url_for('customers.subscriptions', view='expired') }}" style="flex:1;background:#e4e9ef;color:#394657;border-radius:8px;padding:12px;text-decoration:none">Süresi dolmuş <strong>{{ subscription_expired }}</strong></a>
+  <a href="{{ url_for('customers.subscriptions', view='expired') }}" style="flex:1;background:#e4e9ef;color:#394657;border-radius:8px;padding:12px;text-decoration:none">Expired <strong>{{ subscription_expired }}</strong></a>
 </section>
 
-<section id="dashboard-vod-alerts" class="dashboard-vod-alerts" aria-label="VOD yayın uyarıları" hidden>
+<section id="dashboard-vod-alerts" class="dashboard-vod-alerts" aria-label="VOD stream alerts" hidden>
   <div class="dashboard-vod-alert-head">
     <div><strong id="dashboard-vod-alert-title" role="status"></strong><p id="dashboard-vod-alert-description"></p></div>
-    <a class="dashboard-small-link" href="{{ url_for('vod_channels.index') }}">VOD kanallarına git →</a>
+    <a class="dashboard-small-link" href="{{ url_for('vod_channels.index') }}">Go to VOD channels →</a>
   </div>
   <ul id="dashboard-vod-alert-list"></ul>
 </section>
@@ -73,7 +73,7 @@
 })();
 </script>
 
-<section class="dashboard-kpis" aria-label="Genel özet">
+<section class="dashboard-kpis" aria-label="Overview">
   <article class="dashboard-kpi dashboard-kpi-movies">
     <span class="summary-label">Film kayıtları</span>
     <div class="dashboard-kpi-main">
@@ -83,7 +83,7 @@
     <span class="summary-meta">Kütüphanedeki filmler</span>
   </article>
   <article class="dashboard-kpi dashboard-kpi-categories">
-    <span class="summary-label">Kategoriler</span>
+    <span class="summary-label">Categories</span>
     <div class="dashboard-kpi-main">
       <span class="dashboard-kpi-icon category-kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6.5h6l2 2H20a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 20 19.5H4A1.5 1.5 0 0 1 2.5 18V8A1.5 1.5 0 0 1 4 6.5Z"/><path d="M2.8 11h18.4"/></svg></span>
       <strong>{{ category_count }}</strong>
@@ -91,7 +91,7 @@
     <span class="summary-meta">Film grupları</span>
   </article>
   <article class="dashboard-kpi dashboard-kpi-storage">
-    <span class="summary-label">Medya alanı</span>
+    <span class="summary-label">Media storage</span>
     <div class="dashboard-kpi-main">
       <span class="dashboard-kpi-icon storage-kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M3 10h18m-14 5h.01M7 15h.01M17 15h1"/></svg></span>
       <strong>{% if media_info.exists %}{{ media_info.total_gib }} <small>GiB</small>{% else %}—{% endif %}</strong>
@@ -99,12 +99,12 @@
     <span class="summary-meta">{% if media_info.exists %}{{ media_info.free_gib }} GiB boş alan{% else %}Depolama klasörünü kontrol et{% endif %}</span>
   </article>
   <article class="dashboard-kpi dashboard-kpi-servers">
-    <span class="summary-label">Sunucular</span>
+    <span class="summary-label">Servers</span>
     <div class="dashboard-kpi-main">
       <span class="dashboard-kpi-icon server-kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3.5" width="18" height="7" rx="1.5"/><rect x="3" y="13.5" width="18" height="7" rx="1.5"/><path d="M7 7h.01M7 17h.01m4-10h6m-6 10h6"/></svg></span>
       <strong>{{ dashboard_servers|length }}</strong>
     </div>
-    <span class="summary-meta">Aktif sunucu kartları</span>
+    <span class="summary-meta">Active server cards</span>
   </article>
   <article class="dashboard-kpi dashboard-kpi-online">
     <span class="summary-label">Online Users</span>
@@ -112,7 +112,7 @@
       <span class="dashboard-kpi-icon online-kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.8 20a6.2 6.2 0 0 1 12.4 0M16 5.2a3.3 3.3 0 0 1 0 6.4m1.7 2a5.8 5.8 0 0 1 3.5 5.3"/></svg></span>
       <strong>{{ online_user_count }}</strong>
     </div>
-    <span class="summary-meta">Şu an yayın izleyen kullanıcılar</span>
+    <span class="summary-meta">Users currently watching</span>
   </article>
   <article class="dashboard-kpi dashboard-kpi-network">
     <div class="dashboard-kpi-head">
@@ -133,7 +133,7 @@
 <section class="dashboard-fleet" aria-labelledby="dashboard-fleet-title">
   <div class="dashboard-section-heading">
     <div><h2 id="dashboard-fleet-title">Sunucu durumu</h2><p>Ana sunucu ve dengeleme sunucularının canlı özeti</p></div>
-    <a class="dashboard-small-link" href="{{ url_for('main.servers') }}">Sunucu yönetimi <span aria-hidden="true">→</span></a>
+    <a class="dashboard-small-link" href="{{ url_for('main.servers') }}">Server management <span aria-hidden="true">→</span></a>
   </div>
   <div class="dashboard-fleet-grid">
     {% for server in dashboard_servers %}
@@ -144,13 +144,13 @@
           <span class="dashboard-server-role">{{ server.role }}</span>
           <h3>{{ server.name }}</h3>
         </div>
-        <span class="dashboard-server-state"><i aria-hidden="true"></i> Çalışıyor</span>
+        <span class="dashboard-server-state"><i aria-hidden="true"></i> Running</span>
       </div>
       <p class="dashboard-server-platform">{{ server.platform }} · {{ server.cpu_cores }} çekirdek</p>
       <div class="dashboard-server-metrics">
         <div class="dashboard-server-metric">
           <div class="dashboard-server-gauge cpu" style="--usage: {{ server.cpu_load_percent or 0 }}%;"><span>{% if server.cpu_load_percent is not none %}%{{ server.cpu_load_percent }}{% else %}—{% endif %}</span></div>
-          <div class="dashboard-server-metric-copy"><strong>CPU yükü</strong><small>{% if server.load_1m is not none %}1 dk yükü {{ "%.2f"|format(server.load_1m) }}{% else %}Bilgi alınamadı{% endif %}</small></div>
+          <div class="dashboard-server-metric-copy"><strong>CPU load</strong><small>{% if server.load_1m is not none %}1 dk yükü {{ "%.2f"|format(server.load_1m) }}{% else %}Bilgi alınamadı{% endif %}</small></div>
         </div>
         <div class="dashboard-server-metric">
           <div class="dashboard-server-gauge ram" style="--usage: {{ server.ram_used_percent or 0 }}%;"><span>{% if server.ram_used_percent is not none %}%{{ server.ram_used_percent }}{% else %}—{% endif %}</span></div>
@@ -161,7 +161,7 @@
           <div class="dashboard-server-metric-copy"><strong>Medya diski</strong><small>{% if server.disk_free_gib is not none and server.disk_total_gib is not none %}{{ server.disk_free_gib }} GiB boş / {{ server.disk_total_gib }} GiB{% else %}Disk bilgisi alınamadı{% endif %}</small></div>
         </div>
       </div>
-      <div class="dashboard-network-row" aria-label="Anlık ağ kullanımı">
+      <div class="dashboard-network-row" aria-label="Live network usage">
         <div class="dashboard-network-item inbound">
           <span class="dashboard-network-icon" aria-hidden="true">↓</span>
           <div><small>Gelen trafik</small><strong data-net-direction="input">{% if server.network_rx_mbps is not none %}{{ "%.2f"|format(server.network_rx_mbps) }} Mbps{% else %}—{% endif %}</strong></div>
@@ -182,7 +182,7 @@
           <p>{{ network_pool_server_count - 1 }} ek sunucu çevrimiçi</p>
         </div>
       </div>
-      <div class="dashboard-server-pool-traffic" aria-label="Dengeleme sunucularının toplam ağ kullanımı">
+      <div class="dashboard-server-pool-traffic" aria-label="Total network usage of balance servers">
         <div class="inbound"><small>Toplam gelen</small><strong data-net-total="input">{{ "%.2f"|format(network_pool_rx_mbps) }} Mbps</strong></div>
         <div class="outbound"><small>Toplam giden</small><strong data-net-total="output">{{ "%.2f"|format(network_pool_tx_mbps) }} Mbps</strong></div>
       </div>
@@ -196,9 +196,9 @@
   data-geometry="{{ url_for('static', filename='world-countries.geojson') }}">
   <div class="cm-map-panel">
     <div class="cm-heading"><div><span class="cm-eyebrow">CANLI BAĞLANTILAR</span>
-      <h2 id="cm-title">Dünya izleyici haritası</h2></div><span class="cm-live"><i></i> Canlı</span></div>
+      <h2 id="cm-title">World viewer map</h2></div><span class="cm-live"><i></i> Live</span></div>
     <div class="cm-map-wrap">
-      <svg class="cm-map" viewBox="0 0 720 360" role="img" aria-label="Ülkelere göre canlı bağlantı haritası"></svg>
+      <svg class="cm-map" viewBox="0 0 720 360" role="img" aria-label="Live connections by country"></svg>
       <div class="cm-tooltip" hidden></div>
     </div>
     <p class="cm-caption">Aktif ülkeler yeşil ile gösterilir · Son 2 dakikadaki bağlantılar</p>
@@ -208,7 +208,7 @@
     <div class="cm-total">—</div>
     <h3>Ülkelere göre izleyiciler</h3>
     <div class="cm-list"></div>
-    <a class="dashboard-small-link cm-viewers-link" hidden>İzleyicileri göster →</a>
+    <a class="dashboard-small-link cm-viewers-link" hidden>Show viewers →</a>
     <p class="cm-status" role="status">Ülke bilgileri yükleniyor…</p>
     <small>30 saniyede bir güncellenir · Natural Earth</small>
   </div>
@@ -218,10 +218,10 @@
 
 <section class="dashboard-main-grid">
   <article class="card dashboard-resource-card">
-    <div class="dashboard-section-heading"><div><h2>Sunucu kaynakları</h2><p>Canlı sistem özeti</p></div><a class="dashboard-small-link" href="{{ url_for('main.servers') }}">Sunucu ayrıntıları <span aria-hidden="true">→</span></a></div>
+    <div class="dashboard-section-heading"><div><h2>Server resources</h2><p>Live system summary</p></div><a class="dashboard-small-link" href="{{ url_for('main.servers') }}">Server details <span aria-hidden="true">→</span></a></div>
 
     <div class="resource-meter">
-      <div class="resource-label"><span class="resource-icon">CPU</span><strong>CPU yükü</strong><span class="resource-detail">{% if server_metrics.load_1m is not none %}{{ "%.2f"|format(server_metrics.load_1m) }} / {{ server_metrics.cpu_cores }} çekirdek{% else %}Bilgi alınamadı{% endif %}</span><b>{% if cpu_load_percent is not none %}%{{ cpu_load_percent }}{% else %}—{% endif %}</b></div>
+      <div class="resource-label"><span class="resource-icon">CPU</span><strong>CPU load</strong><span class="resource-detail">{% if server_metrics.load_1m is not none %}{{ "%.2f"|format(server_metrics.load_1m) }} / {{ server_metrics.cpu_cores }} çekirdek{% else %}Bilgi alınamadı{% endif %}</span><b>{% if cpu_load_percent is not none %}%{{ cpu_load_percent }}{% else %}—{% endif %}</b></div>
       <div class="resource-track"><span class="cpu-meter" style="width: {{ cpu_load_percent or 0 }}%"></span></div>
     </div>
 
@@ -238,7 +238,7 @@
   </article>
 
   <article class="card dashboard-activity-card">
-    <div class="dashboard-section-heading"><div><h2>Son işlemler</h2><p>Paneldeki güncel kayıtlar</p></div><a class="dashboard-small-link" href="{{ url_for('movies.categories') }}">Kategoriler <span aria-hidden="true">→</span></a></div>
+    <div class="dashboard-section-heading"><div><h2>Recent activity</h2><p>Paneldeki güncel kayıtlar</p></div><a class="dashboard-small-link" href="{{ url_for('movies.categories') }}">Categories <span aria-hidden="true">→</span></a></div>
     {% if activities %}
       <div class="dashboard-activity-list">
         {% for activity in activities %}
@@ -256,11 +256,11 @@
 </section>
 
 <section class="card dashboard-recent-card">
-  <div class="dashboard-section-heading"><div><h2>Son eklenen filmler</h2><p>Kütüphaneye en son eklenen kayıtlar</p></div><a class="dashboard-small-link" href="{{ url_for('movies.index') }}">Tüm filmler <span aria-hidden="true">→</span></a></div>
+  <div class="dashboard-section-heading"><div><h2>Son eklenen filmler</h2><p>Kütüphaneye en son eklenen kayıtlar</p></div><a class="dashboard-small-link" href="{{ url_for('movies.index') }}">All movies <span aria-hidden="true">→</span></a></div>
   {% if recent_movies %}
     <div class="dashboard-table-wrap">
       <table class="dashboard-recent-table">
-        <thead><tr><th>Film</th><th>Kategori</th><th>Süre</th><th>Çözünürlük</th><th>Boyut</th><th>Durum</th></tr></thead>
+        <thead><tr><th>Movie</th><th>Kategori</th><th>Duration</th><th>Resolution</th><th>Boyut</th><th>Status</th></tr></thead>
         <tbody>
           {% for movie in recent_movies %}
           <tr>
@@ -269,7 +269,7 @@
             <td>{% if movie.duration_seconds %}{{ (movie.duration_seconds // 60)|int }} dk{% else %}—{% endif %}</td>
             <td>{% if movie.width and movie.height %}{{ movie.width }} × {{ movie.height }}{% else %}—{% endif %}</td>
             <td>{{ "%.1f"|format(movie.file_size / 1024 / 1024 / 1024) }} GiB</td>
-            <td><span class="recent-ready">Hazır</span></td>
+            <td><span class="recent-ready">Ready</span></td>
           </tr>
           {% endfor %}
         </tbody>
@@ -280,7 +280,7 @@
       <span class="dashboard-empty-icon" aria-hidden="true">▣</span>
       <h3>Henüz film kaydı yok</h3>
       <p>Medya klasörünü taratınca bulunan filmler bu alanda listelenir.</p>
-      <a class="action-link" href="{{ url_for('movies.index') }}">Filmlere git</a>
+      <a class="action-link" href="{{ url_for('movies.index') }}">Go to movies</a>
     </div>
   {% endif %}
 </section>

@@ -13,7 +13,7 @@
     <label>Otomatik yenileme
       <select name="hours">{% for h in intervals %}<option value="{{ h }}" {% if (source and source.hours == h) or (not source and h == 6) %}selected{% endif %}>{{ h }} saatte bir</option>{% endfor %}</select>
     </label>
-    <button class="button button-primary">Kaydet ve yenile</button>
+    <button class="button button-primary">Save and refresh</button>
   </form>
   {% if source %}
   <p>Son başarılı yenileme: {{ last_success or 'Henüz yok' }}</p>
@@ -21,7 +21,7 @@
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="action" value="refresh">
-    <button class="button button-secondary">Şimdi yenile</button>
+    <button class="button button-secondary">Refresh now</button>
   </form>
   {% endif %}
   {% if guide %}<small>Son içe aktarma: {{ guide.filename }} · {{ guide.imported_at }} UTC</small>{% endif %}
@@ -33,9 +33,9 @@
     <form method="post" enctype="multipart/form-data">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="action" value="upload">
-      <label>XMLTV dosyası <input type="file" name="xmltv" accept=".xml,.gz,.xmltv" required></label>
+      <label>XMLTV file <input type="file" name="xmltv" accept=".xml,.gz,.xmltv" required></label>
       {% if guide %}<label><input type="checkbox" name="replace" value="yes" required> Mevcut rehberi değiştir</label>{% endif %}
-      <button class="button button-secondary">İçe aktar</button>
+      <button class="button button-secondary">Import</button>
     </form>
   </details>
 </section>
@@ -43,7 +43,7 @@
   <h2>EPG kanal kimlikleri</h2>
   <p>Kimliği TV kanalının düzenleme ekranındaki EPG ID alanına yapıştır.</p>
   <form method="get"><input type="search" name="q" value="{{ term }}" placeholder="Kanal veya EPG ID ara">
-    <button class="button button-secondary">Ara</button></form>
+    <button class="button button-secondary">Search</button></form>
   <div style="overflow:auto"><table class="table"><thead><tr><th>Kanal</th><th>EPG ID</th></tr></thead>
     <tbody>{% for c in channels %}<tr><td>{{ c.name }}</td><td><code>{{ c.epg_id }}</code></td></tr>
     {% else %}<tr><td colspan="2">Kanal bulunamadı.</td></tr>{% endfor %}</tbody></table></div>

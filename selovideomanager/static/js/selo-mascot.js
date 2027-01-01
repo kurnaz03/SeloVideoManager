@@ -9,7 +9,7 @@
   mascotLink.className = "selo-mascot-home";
   mascotLink.href = document.getElementById("selo-notification-link")?.href || "#";
   mascotLink.setAttribute("aria-label", "Selo Bildirim Merkezi");
-  mascotLink.title = "Bildirim Merkezi";
+  mascotLink.title = "Notification Center";
   const character = mascot.querySelector(".selo-character");
   if (character && document.getElementById("selo-notification-link")) {
     character.replaceWith(mascotLink);
@@ -60,7 +60,7 @@
       try {
         if (!navigator.clipboard?.writeText) throw new Error("clipboard unavailable");
         await navigator.clipboard.writeText(report);
-        feedback.textContent = "Rapor kopyalandı.";
+        feedback.textContent = "Report copied.";
       } catch (_) {
         const field = document.createElement("textarea");
         field.value = report; field.setAttribute("readonly", "");
@@ -69,7 +69,7 @@
         let copied = false;
         try { copied = document.execCommand("copy"); } catch (_) {}
         field.remove();
-        feedback.textContent = copied ? "Rapor kopyalandı." : "Kopyalama izni yok. Hata metnini seçerek kopyalayabilirsiniz.";
+        feedback.textContent = copied ? "Report copied." : "Clipboard permission denied. Select and copy the error text manually.";
       }
     };
     dialog.addEventListener("close", () => { retryAction = null; if (previousFocus?.isConnected) previousFocus.focus(); });
@@ -78,10 +78,10 @@
   bubble.addEventListener("click", () => { if (state === "error") openDetails(errorText); });
   const updateLink = document.createElement("a");
   updateLink.className = "selo-mascot-update-link";
-  updateLink.textContent = "Güncellemeleri aç →";
+  updateLink.textContent = "Open updates →";
   updateLink.hidden = true;
   bubble.appendChild(updateLink);
-  const titles = {update:"Selo’dan güncelleme",welcome:"Selo",loading:"Selo bekliyor",success:"Selo sevindi!",error:"Selo uyarıyor"};
+  const titles = {update:"Selo update",welcome:"Selo",loading:"Selo bekliyor",success:"Selo sevindi!",error:"Selo warning"};
   function hide() { clearTimeout(timer); mascot.hidden = true; state = ""; }
   function show(next, text, duration) {
     if (!Object.hasOwn(titles, next)) return;
@@ -139,11 +139,11 @@
         const version = (update.querySelector("#update-available-version")?.textContent || "").trim();
         show("update", (version ? version + " " : "Yeni ") + "sürüm mevcut. Güncellemeleri açabilirsin.", 0);
       }
-      else if (["downloading","installing","restarting"].includes(stage)) show("loading","Güncelleme devam ediyor…",0);
-      else if (stage === "complete" && update.dataset.hideComplete !== "1") show("success","Güncelleme tamamlandı!");
+      else if (["downloading","installing","restarting"].includes(stage)) show("loading","Update in progress…",0);
+      else if (stage === "complete" && update.dataset.hideComplete !== "1") show("success","Update completed!");
       else if (stage === "failed") {
         const reason = update.querySelector("#update-card-description")?.textContent.trim();
-        show("error", reason || "Güncelleme başarısız oldu.");
+        show("error", reason || "Update failed.");
       }
       else if (state === "loading") hide();
     }
@@ -154,16 +154,16 @@
     try {
       if (!sessionStorage.getItem("selo-welcomed")) {
         sessionStorage.setItem("selo-welcomed","1");
-        show("welcome","Hoş geldin kral!");
+        show("welcome","Welcome!");
       }
-    } catch (_) { show("welcome","Hoş geldin!"); }
+    } catch (_) { show("welcome","Welcome!"); }
   }
   document.addEventListener("submit", event => {
     const form = event.target;
     if (!(form instanceof HTMLFormElement) || form.method.toLowerCase() !== "post" ||
         form.target === "_blank") return;
     setTimeout(() => {
-      if (!event.defaultPrevented) show("loading","İşlem sürüyor…",12000);
+      if (!event.defaultPrevented) show("loading","Operation in progress…",12000);
     }, 0);
   });
 })();

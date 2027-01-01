@@ -1,28 +1,28 @@
 {% extends "base.html" %}
 {% block content %}
 <section class="panel">
-  <h1>Selo Hata Merkezi</h1>
+  <h1>Selo Error Center</h1>
   <p>{{ counts.open_count }} açık kayıt · {{ counts.total }} toplam kayıt</p>
   <form method="get" class="toolbar">
-    <label>Modül <select name="module"><option value="">Tümü</option>
+    <label>Module <select name="module"><option value="">All</option>
       {% for key, label in modules.items() %}<option value="{{ key }}" {{ 'selected' if selected_module == key else '' }}>{{ label }}</option>{% endfor %}
     </select></label>
-    <label>Durum <select name="state">
-      <option value="">Tümü</option><option value="open" {{ 'selected' if state == 'open' else '' }}>Açık</option>
-      <option value="resolved" {{ 'selected' if state == 'resolved' else '' }}>Çözüldü</option>
+    <label>Status <select name="state">
+      <option value="">All</option><option value="open" {{ 'selected' if state == 'open' else '' }}>Open</option>
+      <option value="resolved" {{ 'selected' if state == 'resolved' else '' }}>Resolved</option>
     </select></label>
-    <button class="button button-secondary">Filtrele</button>
+    <button class="button button-secondary">Filter</button>
   </form>
   <div style="overflow:auto;margin-top:1rem">
-  <table class="data-table"><thead><tr><th>Modül</th><th>Hata</th><th>Sunucu</th><th>Son görülme</th><th>Tekrar</th><th>Durum</th><th>İşlem</th></tr></thead>
+  <table class="data-table"><thead><tr><th>Module</th><th>Error</th><th>Sunucu</th><th>Last seen</th><th>Tekrar</th><th>Status</th><th>Action</th></tr></thead>
   <tbody>{% for event in events %}<tr>
     <td>{{ modules.get(event.module, event.module) }}</td>
     <td><details><summary>{{ event.message[:100] }}{% if event.message|length > 100 %}…{% endif %}</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-width:480px">{{ event.message }}</pre>
-      <button type="button" class="button button-secondary" data-error-copy>Raporu kopyala</button><span role="status"></span></details></td>
+      <button type="button" class="button button-secondary" data-error-copy>Copy report</button><span role="status"></span></details></td>
     <td>{{ event.server or '—' }}</td><td><time datetime="{{ event.last_seen|replace(' ', 'T') }}Z">{{ event.last_seen }} UTC</time></td>
     <td>{{ event.occurrences }}</td><td>{{ 'Çözüldü' if event.resolved else 'Açık' }}</td>
     <td>{% if not event.resolved %}<form method="post" action="{{ url_for('error_center.resolve', event_id=event.id) }}">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary">Çözüldü işaretle</button>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary">Mark resolved</button>
     </form>{% endif %}</td>
   </tr>{% else %}<tr><td colspan="7">Henüz hata kaydı yok.</td></tr>{% endfor %}</tbody></table>
   </div>

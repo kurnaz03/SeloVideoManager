@@ -3,25 +3,25 @@
 {% block content %}
 <header class="page-intro">
   <div><h1>Paket Ekle</h1></div>
-  <a class="button-link" href="{{ url_for('packages.index') }}">Paketlere dön</a>
+  <a class="button-link" href="{{ url_for('packages.index') }}">Back to packages</a>
 </header>
 <section class="card settings-card">
-  <div class="section-heading"><div><h2>Yeni paket oluştur</h2><p class="muted">Örneğin bouquet seçip süreyi 1 yıl olarak ayarlayabilirsin.</p></div></div>
+  <div class="section-heading"><div><h2>Create new package</h2><p class="muted">Örneğin bouquet seçip süreyi 1 yıl olarak ayarlayabilirsin.</p></div></div>
   <form method="post" action="{{ url_for('packages.create') }}" class="settings-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="package-fields">
-      <div><label for="package-name">Paket adı</label><input id="package-name" name="name" maxlength="80" placeholder="Örn. Yıllık Premium" required></div>
-      <div><label for="package-duration">Geçerlilik süresi</label><div class="package-duration"><input id="package-duration" name="duration_value" type="number" min="1" max="1200" value="1" required><select name="duration_unit" aria-label="Süre birimi"><option value="day">Gün</option><option value="month">Ay</option><option value="year" selected>Yıl</option></select></div></div>
+      <div><label for="package-name">Package name</label><input id="package-name" name="name" maxlength="80" placeholder="E.g. Annual Premium" required></div>
+      <div><label for="package-duration">Validity period</label><div class="package-duration"><input id="package-duration" name="duration_value" type="number" min="1" max="1200" value="1" required><select name="duration_unit" aria-label="Duration unit"><option value="day">Day</option><option value="month">Month</option><option value="year" selected>Year</option></select></div></div>
     </div>
-    <label for="package-description">Açıklama</label>
-    <input id="package-description" name="description" maxlength="500" placeholder="İsteğe bağlı">
+    <label for="package-description">Description</label>
+    <input id="package-description" name="description" maxlength="500" placeholder="Optional">
     <fieldset class="package-bouquets">
       <legend>Pakete eklenecek bouquetler</legend>
       {% for bouquet in bouquets %}
         <label><input type="checkbox" name="bouquet_ids" value="{{ bouquet.id }}"> <span>{{ bouquet.name }}</span></label>
       {% else %}<p class="muted">Önce Bouquetler sayfasından bouquet oluştur.</p>{% endfor %}
     </fieldset>
-    <button type="submit" {% if not bouquets %}disabled{% endif %}>Paketi oluştur</button>
+    <button type="submit" {% if not bouquets %}disabled{% endif %}>Create package</button>
   </form>
 </section>
 

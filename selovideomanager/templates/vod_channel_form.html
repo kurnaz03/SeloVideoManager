@@ -3,7 +3,7 @@
 {% block content %}
 <header class="page-intro">
   <div><h1>{{ 'VOD kanalı oluştur' if mode == 'new' else 'VOD kanalını düzenle' }}</h1><p>Hazır profil videoları yeniden kodlanmadan HLS olarak paketlenir ve playlist sırasıyla yayınlanır.</p></div>
-  <a class="button button-secondary" href="{{ url_for('vod_channels.index') }}">Kanallara dön</a>
+  <a class="button button-secondary" href="{{ url_for('vod_channels.index') }}">Back to channels</a>
 </header>
 {% if mode == 'new' %}
 <section class="card profile-picker">
@@ -11,10 +11,10 @@
     <label for="profile-picker">Transcode profili</label>
     <div class="profile-picker-row">
       <select id="profile-picker" name="profile_id" required>
-        <option value="">Profil seçin</option>
+        <option value="">Select profile</option>
         {% for item in profiles %}<option value="{{ item.id }}" {% if profile and profile.id == item.id %}selected{% endif %}>{{ item.name }} · {{ item.video_count }} video</option>{% endfor %}
       </select>
-      <button class="button button-secondary" type="submit">Profil videolarını getir</button>
+      <button class="button button-secondary" type="submit">Fetch profile videos</button>
     </div>
   </form>
 </section>
@@ -32,14 +32,14 @@
   <section class="vod-now-playing" id="vod-now-playing" data-url="{{ url_for('vod_channels.channel_playback_status', channel_id=channel.id) }}">
     <div class="vod-now-heading"><strong>Canlı oynatma</strong><span id="vod-playback-state">Kontrol ediliyor…</span></div>
     <div class="vod-now-grid">
-      <div><small>Şimdi oynatılıyor</small><strong id="vod-current-title">—</strong></div>
+      <div><small>Now playing</small><strong id="vod-current-title">—</strong></div>
       <div><small>Sıradaki</small><strong id="vod-next-title">—</strong></div>
     </div>
     <progress id="vod-playback-progress" max="100" value="0" aria-label="Video ilerlemesi"></progress>
     <small id="vod-playback-time">—</small>
     <small id="vod-playback-error" role="status"></small>
     <div class="vod-health" id="vod-health-section">
-      <div class="vod-health-heading"><strong>Yayın sağlık kontrolü</strong><span id="vod-health-badge" class="vod-server-badge">Kontrol bekleniyor</span></div>
+      <div class="vod-health-heading"><strong>Stream health check</strong><span id="vod-health-badge" class="vod-server-badge">Kontrol bekleniyor</span></div>
       <small id="vod-health-detail"></small>
       <small id="vod-health-uptime"></small>
       <details><summary>Kesinti ve işlem geçmişi</summary><div id="vod-health-events"></div></details>
@@ -53,18 +53,18 @@
   </section>
   {% endif %}
   <div class="channel-fields">
-  <label class="channel-name">Kanal adı<input type="text" name="name" maxlength="100" required value="{{ channel.name if channel else '' }}" placeholder="Ör. CineTime 1 HD"></label>
+  <label class="channel-name">Channel name<input type="text" name="name" maxlength="100" required value="{{ channel.name if channel else '' }}" placeholder="E.g. CineTime 1 HD"></label>
   <label class="channel-category">VOD Channels kategorisi
     <select name="live_category_id" required>
-      <option value="">Kategori seçin</option>
+      <option value="">Select category</option>
       {% for category in categories %}
       <option value="{{ category.id }}" {% if channel and channel.live_category_id == category.id %}selected{% endif %}>{{ category.name }}</option>
       {% endfor %}
     </select>
   </label>
-  <label class="channel-category">Yayın sunucusu
+  <label class="channel-category">Streaming server
     <select name="stream_server_id">
-      <option value="main" {% if not channel or not channel.stream_server_id %}selected{% endif %}>Ana sunucu</option>
+      <option value="main" {% if not channel or not channel.stream_server_id %}selected{% endif %}>Main server</option>
       {% for server in stream_servers %}
       <option value="{{ server.id }}" {% if channel and channel.stream_server_id == server.id %}selected{% endif %}>{{ server.name }}</option>
       {% endfor %}
@@ -77,11 +77,11 @@
     <section class="vod-panel">
       <div class="vod-panel-heading"><div><h2>Videolar</h2><p>{{ profile.name }} profilinde dönüştürülen videolar</p></div><span class="vod-count">{{ videos|length }}</span></div>
       <label class="vod-search-label">Video ara
-        <input type="search" id="vod-search" placeholder="Video adıyla ara…" autocomplete="off">
+        <input type="search" id="vod-search" placeholder="Search by video name…" autocomplete="off">
       </label>
       <div class="vod-selection-tools">
-        <label><input type="checkbox" id="vod-select-all"> Tümünü seç</label>
-        <button type="button" class="button button-secondary" data-action="add-selected" disabled>Seçilenleri ekle →</button>
+        <label><input type="checkbox" id="vod-select-all"> Select all</label>
+        <button type="button" class="button button-secondary" data-action="add-selected" disabled>Add selected →</button>
       </div>
       <div class="vod-video-list" id="vod-source-list">
         {% for video in videos %}
@@ -98,7 +98,7 @@
       <div class="empty-state" id="vod-source-empty" hidden>Seçilebilecek başka video yok.</div>
     </section>
     <section class="vod-panel">
-      <div class="vod-panel-heading"><div><h2>Playlist</h2><p>Yayın sırası · 7/24 döngü</p></div><span class="vod-count" id="playlist-count">0</span></div>
+      <div class="vod-panel-heading"><div><h2>Playlist</h2><p>Playback order · 24/7 loop</p></div><span class="vod-count" id="playlist-count">0</span></div>
       <p class="vod-total" id="vod-total" role="status">Toplam süre 00:00:00</p>
       <div class="vod-video-list playlist-list" id="vod-playlist-list"><div class="empty-state" id="playlist-empty"><strong>Playlist boş</strong><p>Soldan video ekleyerek yayın listesini oluştur.</p></div></div>
       <div class="playlist-hint">Sürükleyerek veya yukarı ve aşağı oklarıyla yayın sırasını belirleyebilirsin.</div>
@@ -107,11 +107,11 @@
   <p class="vod-unsaved" id="vod-unsaved" role="status" hidden>Kaydedilmemiş değişiklikler var.</p>
   <div class="form-actions vod-form-actions">
     {% if mode == 'edit' %}
-    <button type="button" class="button button-secondary" id="vod-stop" data-url="{{ url_for('vod_channels.stop', channel_id=channel.id) }}" {% if not channel.is_enabled %}hidden disabled{% endif %}>Durdur</button>
-    <button type="button" class="button button-secondary" id="vod-start" data-url="{{ url_for('vod_channels.start', channel_id=channel.id) }}" {% if channel.is_enabled %}hidden disabled{% endif %}>Başlat</button>
+    <button type="button" class="button button-secondary" id="vod-stop" data-url="{{ url_for('vod_channels.stop', channel_id=channel.id) }}" {% if not channel.is_enabled %}hidden disabled{% endif %}>Stop</button>
+    <button type="button" class="button button-secondary" id="vod-start" data-url="{{ url_for('vod_channels.start', channel_id=channel.id) }}" {% if channel.is_enabled %}hidden disabled{% endif %}>Start</button>
     {% endif %}
     <button class="button button-secondary" type="submit" id="save-channel" {% if not videos or (mode == 'edit' and channel.is_enabled) %}disabled{% endif %}>{{ 'Kanalı oluştur' if mode == 'new' else 'Oynatma listesini güncelle' }}</button>
-    <a class="button button-secondary" href="{{ url_for('vod_channels.index') }}">İptal</a>
+    <a class="button button-secondary" href="{{ url_for('vod_channels.index') }}">Cancel</a>
   </div>
 </form>
 {% endif %}
@@ -199,7 +199,7 @@
     if (!healthBadge) return;
     const health = data.health || {}, current = health.current;
     const state = data.state === "stopped" ? "stopped" : current?.state || "preparing";
-    healthBadge.textContent = ({healthy:"Sağlıklı", error:"Sorun var", preparing:"Hazırlanıyor", stopped:"Durduruldu"})[state] || "Bilinmiyor";
+    healthBadge.textContent = ({healthy:"Healthy", error:"Sorun var", preparing:"Preparing", stopped:"Stopped"})[state] || "Bilinmiyor";
     healthBadge.dataset.state = state === "healthy" ? "online" : state === "error" ? "offline" : "";
     healthDetail.textContent = current ? current.detail + " · Son kontrol " + current.checked_at + " UTC" : "";
     healthUptime.textContent = data.state === "stopped" ? "" : "Son başlatmadan beri: " + durationText(Number(data.uptime_seconds) || 0);
@@ -250,7 +250,7 @@
       if (!response.ok) throw new Error("Yayın bilgisi alınamadı.");
       const data = await response.json();
       if (requestId !== playbackRequest) return;
-      playbackState.textContent = ({live:"Yayında", stopped:"Durduruldu", preparing:"Hazırlanıyor", error:"Hata"})[data.state] || "Bilinmiyor";
+      playbackState.textContent = ({live:"Live", stopped:"Stopped", preparing:"Preparing", error:"Error"})[data.state] || "Bilinmiyor";
       playbackError.textContent = data.error || "";
       paintServer(data.server);
       paintHealth(data);
@@ -336,7 +336,7 @@
     selectAll.checked = available.length > 0 && checked.length === available.length;
     selectAll.indeterminate = checked.length > 0 && checked.length < available.length;
     addSelected.disabled = checked.length === 0;
-    addSelected.textContent = checked.length ? "Seçilenleri ekle (" + checked.length + ") →" : "Seçilenleri ekle →";
+    addSelected.textContent = checked.length ? "Seçilenleri ekle (" + checked.length + ") →" : "Add selected →";
     sourceEmpty.hidden = available.length > 0 || sourceRows.length === 0;
     sourceEmpty.textContent = search.value.trim() ? "Aramaya uygun video bulunamadı." : "Seçilebilecek başka video yok.";
   }
@@ -382,7 +382,7 @@
     input.name = "video_ids";
     input.value = sourceRow.dataset.id;
     row.appendChild(input);
-    actions.innerHTML = '<button type="button" class="button button-secondary" data-action="up" aria-label="Yukarı taşı">↑</button><button type="button" class="button button-secondary" data-action="down" aria-label="Aşağı taşı">↓</button><button type="button" class="button button-secondary" data-action="remove">Çıkar</button>';
+    actions.innerHTML = '<button type="button" class="button button-secondary" data-action="up" aria-label="Move up">↑</button><button type="button" class="button button-secondary" data-action="down" aria-label="Move down">↓</button><button type="button" class="button button-secondary" data-action="remove">Remove</button>';
     row.appendChild(actions);
     playlist.appendChild(row);
   }
