@@ -444,8 +444,8 @@
 (() => {
   const statusBox = document.getElementById("https-live-status");
   const statusUrl = {{ url_for('main.servers_https_status')|tojson }};
-  let activeDomain = {{ https_status.domain|tojson if https_status and https_status.domain else '""' }};
-  let lastStage = {{ https_status.stage|tojson if https_status and https_status.stage else '""' }};
+  const baseline = {{ https_status.updated_at|default(0)|int if https_status else 0 }};
+  const storageKey = "selo-https-setup-pending";
   const messages = {
     validating: "Alan adı ve Nginx yapılandırması kontrol ediliyor…",
     issuing: "Let's Encrypt sertifikası alınıyor…",
@@ -455,41 +455,60 @@
     failed: "HTTPS kurulumu tamamlanamadı. Ayrıntı aşağıda gösteriliyor."
   };
 
+  function readPending() {
+    try {
+      const pending = JSON.parse(sessionStorage.getItem(storageKey) || "null");
+      if (pending && Date.now() - pending.started < 20 * 60 * 1000 && Date.now() >= pending.started) return pending;
+      sessionStorage.removeItem(storageKey);
+    } catch (_error) {}
+    return null;
+  }
+
+  function clearPending() {
+    try { sessionStorage.removeItem(storageKey); } catch (_error) {}
+  }
+
   async function poll() {
     try {
       const response = await fetch(statusUrl, { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } });
-      if (!response.ok) throw new Error("Durum alınamadı");
+      if (!response.ok) return;
       const payload = await response.json();
       const status = payload.status;
       if (!status || !status.stage) return;
-      const previousStage = lastStage;
-      lastStage = status.stage;
-      activeDomain = status.domain || activeDomain;
-      statusBox.textContent = status.message || messages[lastStage] || "HTTPS durumu kontrol ediliyor…";
-      statusBox.className = "notice " + (lastStage === "failed" ? "error" : lastStage === "complete" ? "success" : "info");
-      if (lastStage === "complete") {
-        if (window.location.protocol !== "https:" && activeDomain) {
-          window.location.replace("https://" + activeDomain + "/servers");
-        } else if (["validating", "issuing", "configuring", "restarting"].includes(previousStage)) {
+      if (statusBox) {
+        statusBox.textContent = status.message || messages[status.stage] || "HTTPS durumu kontrol ediliyor…";
+        statusBox.className = "notice " + (status.stage === "failed" ? "error" : status.stage === "complete" ? "success" : "info");
+      }
+      const pending = readPending();
+      if (!pending || status.domain !== pending.domain || Number(status.updated_at || 0) <= pending.baseline) return;
+      if (status.stage === "failed") {
+        clearPending();
+      } else if (status.stage === "complete") {
+        clearPending();
+        if (window.location.origin !== "https://" + pending.domain) {
+          window.location.replace("https://" + pending.domain + "/servers");
+        } else {
           window.location.reload();
         }
       }
     } catch (_error) {
-      if (lastStage === "restarting" && activeDomain && window.location.protocol !== "https:") {
-        window.location.replace("https://" + activeDomain + "/servers");
-        return;
-      }
-      statusBox.className = "notice info";
-      statusBox.textContent = "Sunucu yeniden başlıyor; bağlantı kurulunca durum güncellenecek…";
+      // A restart can interrupt polling. Wait for a confirmed result before redirecting.
     }
   }
 
   const form = document.getElementById("https-form");
   if (form) form.addEventListener("submit", () => {
+    const rawDomain = form.elements.domain.value.trim().toLowerCase();
+    const domain = rawDomain.endsWith(".") ? rawDomain.slice(0, -1) : rawDomain;
+    try {
+      sessionStorage.setItem(storageKey, JSON.stringify({ domain, baseline, started: Date.now() }));
+    } catch (_error) {}
     const button = document.getElementById("https-submit");
-    button.disabled = true;
-    statusBox.className = "notice info";
-    statusBox.textContent = "HTTPS isteği gönderiliyor…";
+    if (button) button.disabled = true;
+    if (statusBox) {
+      statusBox.className = "notice info";
+      statusBox.textContent = "HTTPS isteği gönderiliyor…";
+    }
   });
   window.setInterval(poll, 2000);
 })();
