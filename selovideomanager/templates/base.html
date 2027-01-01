@@ -59,10 +59,23 @@
       <header class="topbar">
         <button class="menu-toggle" id="menu-toggle" type="button" aria-label="Menüyü aç" aria-controls="app-sidebar" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
         <div class="topbar-title">{% if request.endpoint and request.endpoint.startswith('backups.') %}Yedekleme Merkezi{% elif request.endpoint and request.endpoint.startswith('audit.') %}İşlem Geçmişi{% elif request.endpoint and request.endpoint.startswith('notifications.') %}Bildirim Merkezi{% elif request.endpoint and request.endpoint.startswith('system_health.') %}Sistem Sağlığı{% elif request.endpoint and request.endpoint.startswith('error_center.') %}Selo Hata Merkezi{% elif request.endpoint and request.endpoint.startswith('viewer_monitor.') %}Canlı izleyiciler{% elif request.endpoint == 'main.dashboard' %}Dashboard{% elif request.endpoint == 'movies.categories' %}Film Kategorileri{% elif request.endpoint in ['series.library', 'series.library_player'] %}Diziler{% elif request.endpoint == 'series.schedule' %}Bugünkü diziler{% elif request.endpoint and request.endpoint.startswith('series.') %}Dizi Kategorileri{% elif request.endpoint and request.endpoint.startswith('bouquets.') %}Bouquetler{% elif request.endpoint and request.endpoint.startswith('packages.') %}Paketler{% elif request.endpoint == 'customers.subscriptions' %}Abonelik Takibi{% elif request.endpoint and request.endpoint.startswith('customers.') %}Kullanıcılar{% elif request.endpoint and request.endpoint.startswith('movies.') %}Filmler{% elif request.endpoint and request.endpoint.startswith('transcodes.') %}Video Dönüştürme{% elif request.endpoint and request.endpoint.startswith('downloader.') %}YouTube İndirici{% elif request.endpoint and request.endpoint.startswith('youtube_session.') %}YouTube Oturumu{% elif request.endpoint == 'main.settings' %}Ayarlar{% elif request.endpoint == 'main.storage' %}Depolama{% elif request.endpoint == 'main.servers' %}Sunucular{% elif request.endpoint in ['main.updates', 'main.update_status'] %}Güncellemeler{% else %}SeloVideoManager{% endif %}</div>
-        <a id="selo-notification-link" class="selo-notification-link" href="{{ url_for('notifications.index') }}" aria-label="Bildirim Merkezi">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M9 21h6"/></svg><span id="selo-notification-count" hidden></span>
-        </a>
-        <div class="topbar-user"><span class="user-avatar" aria-hidden="true">{{ current_user.username[:1]|upper }}</span><span class="user-name">{{ current_user.username }}</span></div>
+        <details class="selo-profile-menu" id="selo-profile-menu">
+          <summary class="topbar-user">
+            <span class="user-avatar" aria-hidden="true">{{ current_user.username[:1]|upper }}</span>
+            <span class="user-name">{{ current_user.username }}</span>
+            <span id="selo-notification-count" hidden></span><span class="profile-chevron" aria-hidden="true">⌄</span>
+            <span class="sr-only">Profil menüsü</span>
+          </summary>
+          <div class="selo-profile-dropdown">
+            <div class="profile-heading"><strong>{{ current_user.username }}</strong><small>Yönetici profili</small></div>
+            <div class="profile-notice-heading"><strong>Bildirimler</strong><a id="selo-notification-link" href="{{ url_for('notifications.index') }}">Tümünü gör →</a></div>
+            <div id="profile-notifications" aria-live="polite"><p>Bildirimler yükleniyor…</p></div>
+            <div class="profile-menu-actions">
+              <a href="{{ url_for('main.settings') }}">Panel ayarları</a>
+              <form method="post" action="{{ url_for('main.logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit">Çıkış yap</button></form>
+            </div>
+          </div>
+        </details>
       </header>
       <main class="wrap">
         {% with messages = get_flashed_messages(with_categories=true) %}
@@ -82,23 +95,56 @@
   </div>
   {% include "_selo_mascot.html" %}
   <style>
-  .selo-notification-link{position:relative;display:grid;place-items:center;width:34px;height:34px;color:#08776e;border-radius:8px;text-decoration:none}
-  .selo-notification-link svg{width:21px;height:21px}.selo-notification-link:hover{background:#e2f2ef}
-  #selo-notification-count:not([hidden]){position:absolute;top:-3px;right:-5px;background:#b42318;color:white;border-radius:12px;padding:1px 5px;font-size:10px;font-weight:700}
+  .selo-profile-menu{position:relative;margin-left:auto}
+  .selo-profile-menu summary{cursor:pointer;list-style:none;padding:5px 8px;border:1px solid #dce5eb;border-radius:10px;background:#fff}
+  .selo-profile-menu summary::-webkit-details-marker{display:none}
+  .selo-profile-menu .user-name{display:inline}
+  .profile-chevron{font-size:16px;color:#527080}
+  #selo-notification-count:not([hidden]){background:#b42318;color:white;border-radius:12px;padding:2px 6px;font-size:10px;font-weight:700}
+  .selo-profile-dropdown{position:absolute;right:0;top:calc(100% + 8px);width:min(330px,calc(100vw - 32px));background:white;color:#233750;border:1px solid #d5e0e5;border-radius:12px;box-shadow:0 12px 32px #18394b25;overflow:hidden;z-index:30}
+  .profile-heading,.profile-notice-heading,.profile-menu-actions{padding:12px 15px}
+  .profile-heading{display:grid;gap:3px;border-bottom:1px solid #e1e9ef}
+  .profile-heading small,.profile-item small{color:#607386;font-size:12px}
+  .profile-notice-heading{display:flex;justify-content:space-between;align-items:center}
+  .profile-notice-heading a,.profile-menu-actions a{color:#08776e;font-size:13px;font-weight:600;text-decoration:none}
+  #profile-notifications{max-height:300px;overflow:auto}
+  #profile-notifications p{padding:0 15px;font-size:13px;color:#607386}
+  .profile-item{padding:9px 15px;border-top:1px solid #e8eef2;display:grid;gap:3px;font-size:13px}
+  .profile-item.unread{background:#eef9f6}
+  .profile-menu-actions{display:flex;gap:12px;align-items:center;justify-content:space-between;border-top:1px solid #e1e9ef}
+  .profile-menu-actions form{margin:0}.profile-menu-actions button{background:#fff!important;color:#a52e27!important;border:1px solid #e3c9c6!important;border-radius:7px;padding:5px 9px!important;cursor:pointer}
+  .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  @media(max-width:600px){.selo-profile-menu .user-name{max-width:85px;overflow:hidden;text-overflow:ellipsis}}
   </style>
   <script>
   document.addEventListener("DOMContentLoaded", () => {
-    const badge = document.getElementById("selo-notification-count");
+    const menu = document.getElementById("selo-profile-menu"), badge = document.getElementById("selo-notification-count"),
+      list = document.getElementById("profile-notifications");
     async function refreshNotifications() {
       try {
-        const response = await fetch("{{ url_for('notifications.count') }}", {cache:"no-store"});
-        if (!response.ok || response.redirected) return;
+        const response = await fetch("{{ url_for('notifications.preview') }}", {cache:"no-store"});
+        if (!response.ok || response.redirected) throw Error();
         const data = await response.json();
         badge.hidden = !data.unread;
         badge.textContent = data.unread > 99 ? "99+" : String(data.unread);
-        document.getElementById("selo-notification-link").setAttribute("aria-label", "Bildirim Merkezi, " + data.unread + " okunmamış");
-      } catch (_) {}
+        badge.setAttribute("aria-label", data.unread + " okunmamış bildirim");
+        list.replaceChildren();
+        if (!data.items.length) { const p = document.createElement("p"); p.textContent = "Bildirim yok."; list.appendChild(p); }
+        for (const item of data.items) {
+          const row = document.createElement("div"), title = document.createElement("strong"), meta = document.createElement("small");
+          row.className = "profile-item" + (item.read ? "" : " unread");
+          title.textContent = item.title;
+          meta.textContent = ({update:"Güncelleme",server:"Sunucu",error:"Hata",backup:"Yedekleme"}[item.kind] || "Bildirim") +
+            (item.read ? " · Okundu" : " · Okunmadı");
+          row.append(title, meta); list.appendChild(row);
+        }
+      } catch (_) { list.textContent = "Bildirimler alınamadı."; }
     }
+    menu.addEventListener("toggle", () => { if (menu.open) refreshNotifications(); });
+    document.addEventListener("click", event => { if (!menu.contains(event.target)) menu.open = false; });
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape" && menu.open) { menu.open = false; menu.querySelector("summary").focus(); }
+    });
     refreshNotifications(); setInterval(refreshNotifications, 60000);
   });
   </script>
