@@ -14,10 +14,11 @@
   <div class="viewer-channels" id="viewer-channels" aria-label="Kanal bağlantı sayıları"></div>
   <div class="viewer-toolbar">
     <label>Kanal <select id="viewer-channel"><option value="">Tüm kanallar</option></select></label>
+    <label>Arama <input id="viewer-search" type="search" maxlength="100" placeholder="Kanal, kullanıcı veya IP"></label>
     <span id="viewer-count"></span>
   </div>
   <div class="viewer-table-wrap"><table class="viewer-table">
-    <thead><tr><th>Kanal</th><th>Kullanıcı</th><th>IP adresi</th><th>Başlangıç</th><th>Son erişim</th></tr></thead>
+    <thead><tr><th>Kanal</th><th>Kullanıcı</th><th>IP adresi</th><th>Başlangıç</th><th>Son erişim</th><th>İşlem</th></tr></thead>
     <tbody id="viewer-rows"></tbody>
   </table></div>
   <div class="viewer-pages"><button class="button button-secondary" id="viewer-prev" type="button">‹ Önceki</button>
@@ -42,7 +43,7 @@
 <script>
 (() => {
   const byId = id => document.getElementById("viewer-" + id);
-  const channel = byId("channel"), rows = byId("rows"), cards = byId("channels"), auto = byId("auto");
+  const channel = byId("channel"), rows = byId("rows"), cards = byId("channels"), auto = byId("auto"), search = byId("search");
   let page = 1, pages = 1, busy = false, channelSignature = "";
   function localTime(value) {
     const date = new Date(value);
@@ -76,11 +77,29 @@
       for (const value of [item.channel_name,item.username,item.ip_address || "—",localTime(item.started_at),localTime(item.last_seen_at)]) {
         const cell = document.createElement("td"); cell.textContent = value; row.appendChild(cell);
       }
+      const action = document.createElement("td"), button = document.createElement("button");
+      button.type = "button"; button.className = "button button-secondary"; button.textContent = "Bağlantıyı kes";
+      button.onclick = async () => {
+        if (!window.confirm("Bu bağlantı kesilsin ve 2 dakika yeniden bağlanması engellensin mi?")) return;
+        button.disabled = true;
+        try {
+          const response = await fetch("{{ url_for('viewer_monitor.disconnect') }}", {
+            method:"POST", headers:{"Content-Type":"application/json","X-CSRFToken":"{{ csrf_token() }}"},
+            body:JSON.stringify({connection_id:item.connection_id})
+          });
+          if (!response.ok) throw new Error();
+          await refresh();
+        } catch (_) {
+          byId("message").textContent = "Bağlantı kesilemedi veya artık mevcut değil.";
+          button.disabled = false;
+        }
+      };
+      action.appendChild(button); row.appendChild(action);
       rows.appendChild(row);
     }
     if (!data.connections.length) {
       const row = document.createElement("tr"), cell = document.createElement("td");
-      cell.colSpan = 5; cell.textContent = "Aktif bağlantı bulunamadı."; row.appendChild(cell); rows.appendChild(row);
+      cell.colSpan = 6; cell.textContent = "Aktif bağlantı bulunamadı."; row.appendChild(cell); rows.appendChild(row);
     }
     page = data.page; pages = data.pages;
     byId("count").textContent = data.total + " bağlantı";
@@ -91,22 +110,25 @@
   async function refresh() {
     if (busy) return;
     busy = true;
-    const selected = channel.value, requestedPage = page;
+    const selected = channel.value, requestedPage = page, requestedQuery = search.value.trim();
     const params = new URLSearchParams({page:String(page)});
     if (selected) params.set("channel_id", selected);
+    if (requestedQuery) params.set("q", requestedQuery);
     try {
       const response = await fetch("{{ url_for('viewer_monitor.status') }}?" + params, {cache:"no-store"});
       if (!response.ok) throw new Error();
       const data = await response.json();
-      if (channel.value !== selected || page !== requestedPage) return;
+      if (channel.value !== selected || page !== requestedPage || search.value.trim() !== requestedQuery) return;
       paint(data);
     } catch (_) {
       byId("message").textContent = "Bağlantı bilgisi alınamadı. Görünen veriler güncel olmayabilir.";
     } finally {
       busy = false;
-      if (channel.value !== selected || page !== requestedPage) refresh();
+      if (channel.value !== selected || page !== requestedPage || search.value.trim() !== requestedQuery) refresh();
     }
   }
+  let searchTimer;
+  search.oninput = () => { page = 1; clearTimeout(searchTimer); searchTimer = setTimeout(refresh, 250); };
   channel.onchange = () => { page = 1; refresh(); };
   byId("refresh").onclick = refresh;
   byId("prev").onclick = () => { if (page > 1) { page--; refresh(); } };
