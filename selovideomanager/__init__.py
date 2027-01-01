@@ -269,6 +269,7 @@ def create_app(test_config=None):
     csrf.init_app(app)
     login_manager.init_app(app)
 
+    from .system_health import bp as health_bp, init_db as init_health_db, ensure_worker as ensure_health_worker
     from .error_center import bp as error_center_bp, install as install_error_center
     from .routes import bp
     from .balance import bp as balance_bp
@@ -289,6 +290,8 @@ def create_app(test_config=None):
     from .transcodes import bp as transcodes_bp, ensure_worker as ensure_transcode_worker, init_db as init_transcodes_db
     from .vod_channels import bp as vod_channels_bp, ensure_worker as ensure_vod_channels_worker, init_db as init_vod_channels_db
 
+    app.register_blueprint(health_bp)
+    init_health_db(app)
     app.register_blueprint(error_center_bp)
     install_error_center(app)
     app.register_blueprint(bp)
@@ -323,6 +326,7 @@ def create_app(test_config=None):
     init_tv_runtime_db(app)
     init_vod_channels_db(app)
     if not app.testing:
+        ensure_health_worker(app)
         ensure_downloader_worker(app)
         ensure_transcode_worker(app)
         ensure_vod_channels_worker(app)
