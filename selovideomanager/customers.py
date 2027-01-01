@@ -57,7 +57,7 @@ def init_db(app):
         for name, declaration in (
             ("ip_address", "TEXT"), ("media_type", "TEXT"), ("media_id", "INTEGER"),
             ("media_title", "TEXT"), ("last_seen_at", "TEXT"),
-            ("client_key", "TEXT"), ("active_requests", "INTEGER NOT NULL DEFAULT 1"),
+            ("client_key", "TEXT"), ("active_requests", "INTEGER NOT NULL DEFAULT 1"), ("server_id", "INTEGER"),
         ):
             if name not in session_columns:
                 db.execute(f"ALTER TABLE media_user_stream_session ADD COLUMN {name} {declaration}")
@@ -797,7 +797,7 @@ def _record_viewer_activity(db, session_id, user_id, media_type, media_id, title
     db.execute("DELETE FROM viewer_activity WHERE last_seen_at < ?", (cutoff,))
 
 
-def _reserve_stream_slot(user, media_type, media_id, media_title):
+def _reserve_stream_slot(user, media_type, media_id, media_title, server_id=0):
     db = get_db()
     now = datetime.now(timezone.utc).replace(microsecond=0)
     now_text = now.isoformat()
@@ -831,9 +831,9 @@ def _reserve_stream_slot(user, media_type, media_id, media_title):
         db.execute(
             """UPDATE media_user_stream_session
                SET last_seen_at = ?, started_at = ?, ip_address = ?, media_type = ?,
-                   media_id = ?, media_title = ?, active_requests = active_requests + 1
+                   media_id = ?, media_title = ?, server_id = ?, active_requests = active_requests + 1
                WHERE id = ?""",
-            (now_text, started_at, ip_address, media_type, media_id, media_title[:300], existing["id"]),
+            (now_text, started_at, ip_address, media_type, media_id, media_title[:300], server_id, existing["id"]),
         )
         _record_viewer_activity(db, existing["id"], user["id"], media_type, media_id,
                                 media_title, now_text, new=media_changed)
@@ -851,11 +851,11 @@ def _reserve_stream_slot(user, media_type, media_id, media_title):
     db.execute(
         """INSERT INTO media_user_stream_session
            (id, user_id, started_at, last_seen_at, ip_address, media_type, media_id,
-            media_title, client_key, active_requests)
+            media_title, client_key, server_id, active_requests)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)""",
         (
             session_id, user["id"], now_text, now_text, ip_address, media_type,
-            media_id, media_title[:300], client_key,
+            media_id, media_title[:300], client_key, server_id,
         ),
     )
     _record_viewer_activity(db, session_id, user["id"], media_type, media_id, media_title, now_text, new=True)
@@ -938,7 +938,7 @@ def _authorized_live_channel(user, channel_id, filename, segment_url):
         abort(404)
     marks = ",".join("?" for _ in categories)
     channel = get_db().execute(
-        f"""SELECT id, name, is_enabled, stream_revision FROM vod_live_channel
+        f"""SELECT id, name, is_enabled, stream_revision, stream_server_id FROM vod_live_channel
             WHERE id=? AND is_enabled=1 AND live_category_id IN ({marks})""",
         (channel_id, *sorted(categories)),
     ).fetchone()
@@ -947,7 +947,7 @@ def _authorized_live_channel(user, channel_id, filename, segment_url):
     from .vod_channels import serve_channel_hls
     response = serve_channel_hls(channel, filename, segment_url=segment_url)
     try:
-        session_id = _reserve_stream_slot(user, "live", channel_id, channel["name"])
+        session_id = _reserve_stream_slot(user, "live", channel_id, channel["name"], channel["stream_server_id"] or 0)
     except Exception:
         response.close()
         raise
