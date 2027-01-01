@@ -28,12 +28,39 @@
 <section class="package-list-section">
   <div class="section-heading"><div><h2>Tanımlı paketler</h2><p class="muted">{{ packages|length }} paket</p></div></div>
   {% if packages %}
-    <div class="package-grid">
+    <div class="package-table-tools">
+      <label>Paket ara <input type="search" id="package-search" placeholder="Paket adı veya açıklama"></label>
+    </div>
+    <div class="package-table-wrap">
+      <table class="package-table">
+        <thead><tr><th>ID</th><th>Paket adı</th><th>Geçerlilik süresi</th><th>Bouquet</th><th>Açıklama</th><th>Durum</th><th>İşlemler</th></tr></thead>
+        <tbody>
+        {% for package in packages %}
+          <tr data-package-row>
+            <td>{{ package.id }}</td>
+            <td><strong>{{ package.name }}</strong></td>
+            <td>{{ package.duration_value }} {{ {'day':'Gün','month':'Ay','year':'Yıl'}.get(package.duration_unit, package.duration_unit) }}</td>
+            <td>{{ package.bouquet_count }}</td>
+            <td>{{ package.description or '—' }}</td>
+            <td><span class="package-status {{ 'is-active' if package.active else 'is-inactive' }}">{{ 'Aktif' if package.active else 'Pasif' }}</span></td>
+            <td><div class="package-row-actions">
+              <button type="button" class="package-edit" data-edit-package="package-dialog-{{ package.id }}">Düzenle</button>
+              <form method="post" action="{{ url_for('packages.delete', package_id=package.id) }}" onsubmit="return confirm('Paket silinsin mi? Kullanıcı profilleri korunur, bu paket atamaları kaldırılır.');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="package-delete" type="submit">Sil</button>
+              </form>
+            </div></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p id="package-no-results" class="muted" hidden>Aramaya uygun paket bulunamadı.</p>
     {% for package in packages %}
-      <article class="card package-card">
+      <dialog id="package-dialog-{{ package.id }}" class="package-dialog">
+        <h3>Paket düzenle · {{ package.name }}</h3>
         <form method="post" action="{{ url_for('packages.edit', package_id=package.id) }}" class="settings-form">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <div class="section-heading"><div><h3>{{ package.name }}</h3><p class="muted">{{ package.bouquet_count }} bouquet · {{ 'Aktif' if package.active else 'Pasif' }}</p></div></div>
           <div class="package-fields">
             <div><label for="package-name-{{ package.id }}">Paket adı</label><input id="package-name-{{ package.id }}" name="name" maxlength="80" value="{{ package.name }}" required></div>
             <div><label for="package-duration-{{ package.id }}">Geçerlilik süresi</label><div class="package-duration"><input id="package-duration-{{ package.id }}" name="duration_value" type="number" min="1" max="1200" value="{{ package.duration_value }}" required><select name="duration_unit" aria-label="Süre birimi"><option value="day" {% if package.duration_unit == 'day' %}selected{% endif %}>Gün</option><option value="month" {% if package.duration_unit == 'month' %}selected{% endif %}>Ay</option><option value="year" {% if package.duration_unit == 'year' %}selected{% endif %}>Yıl</option></select></div></div>
@@ -47,15 +74,10 @@
             {% else %}<p class="muted">Kayıtlı bouquet yok.</p>{% endfor %}
           </fieldset>
           <label class="package-active"><input type="checkbox" name="active" value="1" {% if package.active %}checked{% endif %}> <span>Paket satışa/atamaya açık</span></label>
-          <div class="package-actions"><button type="submit">Değişiklikleri kaydet</button></div>
+          <div class="package-actions"><button type="button" class="package-cancel" data-close-package>Vazgeç</button><button type="submit">Değişiklikleri kaydet</button></div>
         </form>
-        <form method="post" action="{{ url_for('packages.delete', package_id=package.id) }}" onsubmit="return confirm('“{{ package.name }}” paketi silinsin mi? Kullanıcı profilleri korunur, bu paket atamaları kaldırılır.');">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button class="button-secondary" type="submit">Paketi sil</button>
-        </form>
-      </article>
+      </dialog>
     {% endfor %}
-    </div>
   {% else %}
     <div class="card category-empty"><span aria-hidden="true">▤</span><h3>Henüz paket yok</h3><p>İlk paketi yukarıdaki formdan oluştur.</p></div>
   {% endif %}
@@ -64,5 +86,44 @@
 
 <style>
 .package-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}.package-fields>div{display:grid;gap:.45rem}.package-duration{display:grid;grid-template-columns:minmax(90px,1fr) minmax(110px,1fr);gap:.5rem}.package-bouquets{margin:1rem 0;border:1px solid var(--border,#d8e0e9);border-radius:12px;padding:.9rem 1rem;display:flex;flex-wrap:wrap;gap:.65rem 1rem}.package-bouquets legend{font-weight:700;padding:0 .35rem}.package-bouquets label,.package-active{display:flex;align-items:center;gap:.5rem;font-weight:400}.package-bouquets input,.package-active input{width:auto;margin:0}.package-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,410px),1fr));gap:1rem}.package-card{padding:1.25rem}.package-card>form+form{margin-top:.75rem}.package-actions{display:flex;justify-content:flex-end;margin-bottom:.75rem}.package-note{margin-top:1rem}@media(max-width:620px){.package-fields{grid-template-columns:1fr}}
+
+.package-table-tools{display:flex;justify-content:flex-end;margin:12px 0}
+.package-table-tools label{display:flex;align-items:center;gap:8px}
+.package-table-wrap{overflow-x:auto;border:1px solid #cddfdf}
+.package-table{width:100%;border-collapse:collapse;min-width:720px;background:#fff;font-size:.9rem}
+.package-table th,.package-table td{padding:10px 12px;border:1px solid #dfe9e8;text-align:left;vertical-align:middle}
+.package-table th{background:#d7f0ed;color:#176961;font-size:.8rem;text-transform:uppercase;white-space:nowrap}
+.package-table tbody tr:nth-child(even){background:#f7fbfa}
+.package-table tbody tr[hidden]{display:none}
+.package-row-actions,.package-actions{display:flex;align-items:center;gap:8px}
+.package-row-actions form{margin:0}
+.package-row-actions button,.package-cancel{min-height:32px;padding:5px 10px;border:1px solid #c5d6dc;border-radius:6px;background:#edf5f5;color:#24545c;transform:none}
+.package-row-actions .package-delete{background:#fff0f0;border-color:#efcccc;color:#a52c35}
+.package-status{display:inline-block;padding:4px 9px;border-radius:6px;font-weight:700;font-size:.8rem}
+.package-status.is-active{background:#e2f5eb;color:#187a4b}.package-status.is-inactive{background:#eef1f4;color:#536273}
+.package-dialog{width:min(540px,94vw);max-height:85vh;overflow:auto;border:1px solid #cddfdf;border-radius:12px;padding:20px;color:#18324b;background:#fff}
+.package-dialog::backdrop{background:#15263477}
+.package-actions{justify-content:flex-end}
 </style>
+<script>
+(() => {
+  const search = document.getElementById("package-search");
+  if (search) search.addEventListener("input", () => {
+    const term = search.value.toLocaleLowerCase("tr-TR").trim();
+    let count = 0;
+    document.querySelectorAll("[data-package-row]").forEach(row => {
+      const match = row.textContent.toLocaleLowerCase("tr-TR").includes(term);
+      row.hidden = !match;
+      if (match) count++;
+    });
+    document.getElementById("package-no-results").hidden = count > 0;
+  });
+  document.querySelectorAll("[data-edit-package]").forEach(button => button.addEventListener("click", () => {
+    document.getElementById(button.dataset.editPackage).showModal();
+  }));
+  document.querySelectorAll("[data-close-package]").forEach(button => button.addEventListener("click", () => {
+    button.closest("dialog").close();
+  }));
+})();
+</script>
 {% endblock %}
