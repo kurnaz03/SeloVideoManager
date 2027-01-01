@@ -313,6 +313,66 @@ def index():
     )
 
 
+def subscription_overview(days=7):
+    """Return active accounts grouped by their subscription expiry."""
+    now = datetime.now(timezone.utc)
+    horizon = now + timedelta(days=days)
+    recent = now - timedelta(days=30)
+    rows = get_db().execute(
+        """SELECT u.id, u.name, u.username, u.expires_at, p.name AS package_name
+           FROM media_user u LEFT JOIN service_package p ON p.id = u.package_id
+           WHERE u.active = 1 AND (u.expires_at IS NULL OR u.expires_at = ''
+              OR julianday(u.expires_at) BETWEEN julianday(?) AND julianday(?))
+           ORDER BY u.id""", (recent.isoformat(), horizon.isoformat())
+    ).fetchall()
+    upcoming, expired = [], []
+    unlimited = 0
+    for row in rows:
+        value = row["expires_at"]
+        if not value:
+            unlimited += 1
+            continue
+        try:
+            expiry = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if expiry.tzinfo is None:
+                expiry = expiry.replace(tzinfo=timezone.utc)
+            expiry = expiry.astimezone(timezone.utc)
+        except (ValueError, TypeError):
+            continue
+        seconds = (expiry - now).total_seconds()
+        item = {
+            "id": row["id"], "name": row["name"], "username": row["username"],
+            "package_name": row["package_name"] or "Paket yok",
+            "expires_at": expiry.isoformat(),
+            "expiry_text": expiry.strftime("%d.%m.%Y %H:%M UTC"),
+            "remaining_hours": max(1, int((seconds + 3599) // 3600)),
+            "remaining_days": max(1, int((seconds + 86399) // 86400)),
+        }
+        if now < expiry <= horizon:
+            upcoming.append(item)
+        elif recent <= expiry <= now:
+            expired.append(item)
+    upcoming.sort(key=lambda item: item["expires_at"])
+    expired.sort(key=lambda item: item["expires_at"], reverse=True)
+    return {"upcoming": upcoming, "expired": expired, "unlimited": unlimited}
+
+
+@bp.get("/subscriptions")
+@login_required
+def subscriptions():
+    try:
+        days = int(request.args.get("days", 7))
+    except (ValueError, TypeError):
+        days = 7
+    if days not in {3, 7, 14, 30}:
+        days = 7
+    view = request.args.get("view", "upcoming")
+    if view not in {"upcoming", "expired"}:
+        view = "upcoming"
+    overview = subscription_overview(days)
+    return render_template("subscriptions.html", days=days, view=view, **overview)
+
+
 @bp.get("/users/active-streams")
 @login_required
 def active_streams_status():

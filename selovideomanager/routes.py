@@ -451,9 +451,15 @@ def dashboard():
         float(server.get("network_tx_mbps") or 0) for server in dashboard_servers
     ), 2)
     network_pool_server_count = len(dashboard_servers)
+    expiring_count = db.execute(
+        """SELECT COUNT(*) FROM media_user WHERE active = 1
+           AND julianday(expires_at) > julianday('now')
+           AND julianday(expires_at) <= julianday('now', '+7 days')"""
+    ).fetchone()[0]
 
     return render_template(
         "dashboard.html",
+        expiring_count=expiring_count,
         today_series_count=len(today_series),
         today_series=today_series[:8],
         today_series_day=WEEKDAYS[today_day],
