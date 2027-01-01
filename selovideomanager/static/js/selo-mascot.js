@@ -66,7 +66,12 @@
     dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
   }
   bubble.addEventListener("click", () => { if (state === "error") openDetails(errorText); });
-  const titles = {welcome:"Selo",loading:"Selo bekliyor",success:"Selo sevindi!",error:"Selo uyarıyor"};
+  const updateLink = document.createElement("a");
+  updateLink.className = "selo-mascot-update-link";
+  updateLink.textContent = "Güncellemeleri aç →";
+  updateLink.hidden = true;
+  bubble.appendChild(updateLink);
+  const titles = {update:"Selo’dan güncelleme",welcome:"Selo",loading:"Selo bekliyor",success:"Selo sevindi!",error:"Selo uyarıyor"};
   function hide() { clearTimeout(timer); mascot.hidden = true; state = ""; }
   function show(next, text, duration) {
     if (!Object.hasOwn(titles, next)) return;
@@ -75,6 +80,7 @@
     title.textContent = titles[next];
     errorText = next === "error" ? String(text || "") : "";
     detail.hidden = next !== "error";
+    updateLink.hidden = next !== "update";
     message.textContent = String(text || "").slice(0, 180);
     mascot.hidden = false;
     state = next;
@@ -112,12 +118,18 @@
     });
     function updateState() {
       updateDetail.hidden = update.hidden || update.dataset.state !== "failed";
-      if (update.hidden) return;
+      if (update.hidden) { if (state === "update") hide(); return; }
       const stage = update.dataset.state;
       const key = stage + ":" + (update.querySelector("#update-available-version")?.textContent || "").trim();
       if (key === lastUpdate) return;
       lastUpdate = key;
-      if (["downloading","installing","restarting"].includes(stage)) show("loading","Güncelleme devam ediyor…",0);
+      if (stage === "available" && update.dataset.mascotOnly === "1") {
+        const link = update.querySelector(".update-card-link");
+        if (link) updateLink.href = link.href;
+        const version = (update.querySelector("#update-available-version")?.textContent || "").trim();
+        show("update", (version ? version + " " : "Yeni ") + "sürüm mevcut. Güncellemeleri açabilirsin.", 0);
+      }
+      else if (["downloading","installing","restarting"].includes(stage)) show("loading","Güncelleme devam ediyor…",0);
       else if (stage === "complete" && update.dataset.hideComplete !== "1") show("success","Güncelleme tamamlandı!");
       else if (stage === "failed") {
         const reason = update.querySelector("#update-card-description")?.textContent.trim();
