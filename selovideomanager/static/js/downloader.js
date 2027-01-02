@@ -100,11 +100,11 @@
     document.querySelector("[data-hls-audio]").hidden = source !== "hls";
     document.querySelector("[data-archive-options]").hidden = !["direct", "ddownload"].includes(source);
     form.elements.archive_password.disabled = !["direct", "ddownload"].includes(source);
-    const remoteSupported = ["youtube", "direct"].includes(source);
+    const remoteSupported = ["youtube", "direct", "torrent"].includes(source);
     for (const option of serverSelect.options) {
-      if (!["auto", "main"].includes(option.value)) option.disabled = !remoteSupported;
+      if (!["auto", "main"].includes(option.value)) option.disabled = !remoteSupported || (source === "torrent" && Number(option.dataset.agentVersion || 0) < 26);
     }
-    if (!remoteSupported && !["auto", "main"].includes(serverSelect.value)) serverSelect.value = "main";
+    if ((!remoteSupported || serverSelect.selectedOptions[0]?.disabled) && !["auto", "main"].includes(serverSelect.value)) serverSelect.value = "main";
     const target = targetSelect.value;
     const seriesTarget = target === "series";
     qualityField.hidden = source !== "youtube";
@@ -640,5 +640,6 @@
   refresh();
   setInterval(refresh, 3000);
 })();
+
 
 

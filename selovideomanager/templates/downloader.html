@@ -129,10 +129,10 @@
         <option value="auto">Automatic balancing</option>
         <option value="main">Main server</option>
         {% for server in download_servers %}
-        <option value="{{ server.id }}">{{ server.name }} (Denge)</option>
+        <option value="{{ server.id }}" data-agent-version="{{ server.last_version or 0 }}">{{ server.name }} (Denge)</option>
         {% endfor %}
       </select>
-      <p class="muted">Denge sunucusunda indirilen dosya tamamlanınca ana sunucunun medya kütüphanesine aktarılır. Denge sunucusu YouTube ve doğrudan video bağlantılarını destekler.</p>
+      <p class="muted">Denge sunucusunda indirilen dosya tamamlanınca ana sunucunun medya kütüphanesine aktarılır. Denge sunucusu doğrudan video, uygun YouTube ve ajan 26+ ile torrent destekler. Torrent paylaşımı kapalıdır.</p>
       <label for="download-url">Video URL</label>
       <input id="download-url" name="url" type="url" inputmode="url" maxlength="8192"
              placeholder="https://www.youtube.com/watch?v=..." required>
@@ -298,8 +298,9 @@
   <p data-report-error class="error"></p>
   <pre data-report-content></pre>
 </dialog>
-<script src="{{ url_for('static', filename='js/downloader.js', v='1.10.96') }}" defer></script>
+<script src="{{ url_for('static', filename='js/downloader.js', v='1.10.131') }}" defer></script>
 <script src="{{ url_for('static', filename='js/m3u_catalog.js', v='1.9.99') }}" defer></script>
 {% endblock %}
+
 
 

@@ -19,6 +19,10 @@ backup="$APP_DIR/balance_agent.py.previous"
 cleanup() { rm -f "$tmp"; }
 trap cleanup EXIT
 
+log "Torrent bileşeni kuruluyor"
+apt-get update
+apt-get install -y python3-libtorrent
+
 log "Resmî $RELEASE_TAG ajanı indiriliyor"
 curl --fail --silent --show-error --location \
   "https://raw.githubusercontent.com/kurnaz03/SeloVideoManager/$RELEASE_TAG/selovideomanager/balance_agent.py" \
@@ -49,3 +53,4 @@ log "Yeni ajan başlamadı; önceki sürüm geri yükleniyor"
 install -o "$AGENT_USER" -g "$AGENT_USER" -m 755 "$backup" "$APP_DIR/balance_agent.py"
 systemctl restart "$SERVICE" || true
 fail "Ajan güncellemesi başarısız oldu; önceki sürüm geri yüklendi."
+

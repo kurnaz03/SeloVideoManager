@@ -25,9 +25,11 @@ from pathlib import Path
 from http.client import IncompleteRead
 from urllib.error import HTTPError, URLError
 import urllib.request
+import ipaddress
+from urllib.parse import urlsplit, unquote
 from urllib.request import Request, urlopen
 
-AGENT_SOFTWARE_VERSION = 25
+AGENT_SOFTWARE_VERSION = 26
 
 CONFIG_PATH = Path(os.environ.get("SELO_AGENT_CONFIG", "/etc/selovideomanager-agent.env"))
 DATA_DIR = Path(os.environ.get("SELO_AGENT_DATA", "/var/lib/selovideomanager-agent"))
@@ -590,7 +592,174 @@ def _download_direct(job, job_dir):
         raise
 
 
+
+def _download_torrent_bundle(job, job_dir):
+    """Fetch selected videos without keeping a seeding session."""
+    import zipfile
+
+    try:
+        import libtorrent as lt
+    except ImportError:
+        # Debian's python3-libtorrent is installed for the system interpreter.
+        sys.path.append("/usr/lib/python3/dist-packages")
+        try:
+            import libtorrent as lt
+        except ImportError:
+            raise RuntimeError("Balance ajanında python3-libtorrent eksik. Ajan kurulumunu güncelleyin.") from None
+
+    job_id = int(job["id"])
+    url = job["url"]
+    params = lt.add_torrent_params()
+    metadata = job.get("torrent_metadata_b64")
+    if metadata:
+        raw = base64.b64decode(metadata, validate=True)
+        if len(raw) > 8 * 1024 * 1024:
+            raise ValueError("Torrent metadata sınırı aşıldı.")
+        params.ti = lt.torrent_info(lt.bdecode(raw))
+    elif url.startswith("magnet:?"):
+        params = lt.parse_magnet_uri(url)
+    else:
+        _validate_public_url(url)
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _PublicRedirectHandler())
+        with opener.open(url, timeout=30) as response:
+            raw = response.read(8 * 1024 * 1024 + 1)
+        if len(raw) > 8 * 1024 * 1024:
+            raise ValueError("Torrent metadata sınırı aşıldı.")
+        params.ti = lt.torrent_info(lt.bdecode(raw))
+
+    def check_tracker(value):
+        parsed = urlsplit(value)
+        if parsed.scheme not in {"http", "https", "udp"} or not parsed.hostname:
+            raise ValueError("Torrent takipçi adresi geçersiz.")
+        # Validate DNS for UDP trackers as well.
+        addresses = socket.getaddrinfo(parsed.hostname, None, type=socket.SOCK_STREAM)
+        if not addresses or any(not ipaddress.ip_address(a[4][0].split("%")[0]).is_global for a in addresses):
+            raise ValueError("Özel ağ torrent takipçilerine izin verilmiyor.")
+
+    for tracker in params.trackers:
+        check_tracker(tracker)
+    if params.ti:
+        for tracker in params.ti.trackers():
+            check_tracker(tracker.url)
+    # Do not use web seeds from untrusted metadata.
+    if params.ti:
+        params.ti = lt.torrent_info(params.ti)
+    params.url_seeds = []
+    params.http_seeds = []
+    stage = job_dir / "torrent-data"
+    stage.mkdir(exist_ok=True)
+    params.save_path = str(stage.resolve())
+    params.flags &= ~lt.torrent_flags.auto_managed
+    params.flags &= ~lt.torrent_flags.paused
+    params.flags &= ~lt.torrent_flags.upload_mode
+    params.flags |= lt.torrent_flags.default_dont_download
+    session = lt.session({
+        "listen_interfaces": "0.0.0.0:0,[::]:0",
+        "enable_upnp": False, "enable_natpmp": False, "enable_lsd": False,
+        "choking_algorithm": 0, "unchoke_slots_limit": 0,
+        "num_optimistic_unchoke_slots": 0,
+    })
+    filt = lt.ip_filter()
+    for first, last in (
+        ("0.0.0.0", "0.255.255.255"), ("10.0.0.0", "10.255.255.255"),
+        ("127.0.0.0", "127.255.255.255"), ("169.254.0.0", "169.254.255.255"),
+        ("172.16.0.0", "172.31.255.255"), ("192.168.0.0", "192.168.255.255"),
+        ("::", "::1"), ("fc00::", "fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"),
+        ("fe80::", "febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff"),
+    ):
+        filt.add_rule(first, last, 1)
+    session.set_ip_filter(filt)
+    handle = None
+    selected = None
+    extensions = {".mp4", ".mkv", ".webm", ".mov", ".avi", ".ts", ".mpeg", ".mpg", ".wmv", ".m4v"}
+    started = time.monotonic()
+    last_report = last_control = 0.0
+    paused = False
+    try:
+        handle = session.add_torrent(params)
+        while True:
+            now = time.monotonic()
+            if now - last_control >= 2:
+                control = api_request(f"/api/balance/agent/jobs/{job_id}/control", timeout=10)
+                if not control.get("active") or control.get("cancel_requested") or control.get("status") in {"cancelling", "cancelled", "reassigned"}:
+                    raise AgentCancelled("İndirme kullanıcı tarafından iptal edildi.")
+                want_pause = bool(control.get("pause_requested") or control.get("status") == "paused")
+                if want_pause != paused:
+                    handle.pause() if want_pause else handle.resume()
+                    paused = want_pause
+                last_control = time.monotonic()
+            if paused:
+                time.sleep(.3)
+                continue
+            status = handle.status()
+            if status.errc.value():
+                raise RuntimeError("Torrent hatası: " + status.errc.message())
+            # Fail closed if a peer receives payload despite the configured choker.
+            if status.total_payload_upload:
+                raise RuntimeError("Torrent paylaşımı algılandı; indirme güvenlik için durduruldu.")
+            if selected is None and status.has_metadata:
+                info = handle.torrent_file()
+                files = info.files()
+                selected = []
+                priorities = [0] * files.num_files()
+                for index in range(files.num_files()):
+                    rel = Path(files.file_path(index))
+                    if rel.suffix.lower() not in extensions:
+                        continue
+                    if re.search(r"(?i)(?:^|[ /_.-])(?:sample|trailer|fragman)(?:[ /_.-]|$)", rel.as_posix()):
+                        continue
+                    path = (stage / rel).resolve()
+                    size = files.file_size(index)
+                    if rel.is_absolute() or ".." in rel.parts or not path.is_relative_to(stage.resolve()) or size <= 0:
+                        raise ValueError("Güvensiz torrent dosya yolu.")
+                    selected.append((path, size))
+                    priorities[index] = 4
+                if not selected or len(selected) > 200:
+                    raise ValueError("Torrentte uygun video yok veya 200 video sınırı aşıldı.")
+                if len(selected) > 1 and job.get("target_type") != "series":
+                    raise ValueError("Çoklu video için dizi ve sezon seçin.")
+                if sum(size for _, size in selected) > MAX_REMOTE_FILE_BYTES - 1024 * 1024:
+                    raise ValueError("Torrent toplam boyutu aktarım sınırını aşıyor.")
+                handle.prioritize_files(priorities)
+            if selected and status.is_finished and status.total_wanted > 0:
+                break
+            if selected is None and now - started > 600:
+                raise RuntimeError("Torrent metadata alınamadı. Seed ve takipçileri kontrol edin.")
+            if now - last_report >= 2:
+                api_request(f"/api/balance/agent/jobs/{job_id}/progress", payload={
+                    "progress": min(89.9, status.progress * 89),
+                    "speed": f"{status.download_rate / 1024**2:.2f} MiB/s · Eş: {status.num_peers} · Seed: {status.num_seeds}",
+                    "eta_seconds": None,
+                }, timeout=10)
+                last_report = now
+            time.sleep(.3)
+    finally:
+        session.pause()
+        if handle is not None:
+            session.remove_torrent(handle)
+        session = None
+
+    # Store only selected videos in an uncompressed bundle. Closing the session
+    # releases peers before transferring to the panel.
+    bundle = job_dir / "torrent-bundle.zip"
+    used = set()
+    with zipfile.ZipFile(bundle, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as archive:
+        for path, size in selected:
+            if not path.is_file() or path.is_symlink() or path.stat().st_size != size:
+                raise RuntimeError("Torrent video dosyası eksik.")
+            name = _safe_component(path.stem)[:100] + path.suffix.lower()
+            if name in used:
+                raise ValueError("Torrentte aynı adlı videolar var.")
+            used.add(name)
+            archive.write(path, name)
+    if bundle.stat().st_size > MAX_REMOTE_FILE_BYTES:
+        raise ValueError("Torrent paketi aktarım sınırını aşıyor.")
+    return bundle
+
+
 def _download(job, job_dir):
+    if job.get("source_type") == "torrent":
+        return _download_torrent_bundle(job, job_dir)
     if job.get("source_type") == "direct":
         return _download_direct(job, job_dir)
     quality = job.get("quality", "best")
@@ -1860,6 +2029,7 @@ if __name__ == "__main__":
         run()
     else:
         raise SystemExit("Usage: balance_agent.py enroll PANEL_URL TOKEN NAME")
+
 
 
 

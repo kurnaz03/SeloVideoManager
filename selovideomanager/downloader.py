@@ -880,7 +880,7 @@ def _run_job(app, row):
 
 
 def _remote_download_allowed(source_type):
-    if source_type not in {"youtube", "direct"}:
+    if source_type not in {"youtube", "direct", "torrent"}:
         return False
     if source_type == "youtube":
         try:
@@ -898,7 +898,7 @@ def _remote_download_allowed(source_type):
 def _available_download_servers(db):
     cutoff = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() - 45))
     return db.execute(
-        """SELECT id, name FROM balance_server WHERE agent_enabled = 1
+        """SELECT id, name, last_version FROM balance_server WHERE agent_enabled = 1
            AND agent_token_hash != '' AND last_status = 'online' AND last_seen_at >= ?
            ORDER BY name COLLATE NOCASE""", (cutoff,)
     ).fetchall()
@@ -913,12 +913,16 @@ def _requested_worker(db, source_type, requested):
         raise ValueError("Bu kaynak yalnız ana sunucuda indirilebilir.")
     if requested not in {row["id"] for row in _available_download_servers(db)}:
         raise ValueError("Seçilen denge sunucusu çevrimdışı veya ajanı hazır değil.")
+    if source_type == "torrent":
+        agent = db.execute("SELECT last_version FROM balance_server WHERE id=?", (requested,)).fetchone()
+        if not agent or not str(agent["last_version"] or "").isdigit() or int(agent["last_version"]) < 26:
+            raise ValueError("Torrent için denge ajanını sürüm 26 veya sonrasına güncelleyin.")
     return requested
 
 
 def _choose_worker_server(db, source_type):
     # Saved YouTube cookies remain on the main server; remote agents never receive them.
-    if source_type in {"hls", "ddownload", "archive", "torrent"}:
+    if source_type in {"hls", "ddownload", "archive"}:
         return None
     if source_type == "youtube":
         try:
@@ -934,13 +938,15 @@ def _choose_worker_server(db, source_type):
 
     cutoff = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() - 45))
     remote_rows = db.execute(
-        """SELECT id FROM balance_server
+        """SELECT id, last_version FROM balance_server
            WHERE agent_enabled = 1 AND agent_token_hash != ''
              AND last_status = 'online' AND last_seen_at >= ?
            ORDER BY id""",
         (cutoff,),
     ).fetchall()
-    candidates = [None] + [int(row["id"]) for row in remote_rows]
+    candidates = [None] + [int(row["id"]) for row in remote_rows
+                            if source_type != "torrent" or
+                            (str(row["last_version"] or "").isdigit() and int(row["last_version"]) >= 26)]
     if len(candidates) == 1:
         return None
 
@@ -1669,6 +1675,7 @@ def jobs():
 from .m3u_playlist import bp as m3u_catalog_bp
 
 bp.register_blueprint(m3u_catalog_bp)
+
 
 
 

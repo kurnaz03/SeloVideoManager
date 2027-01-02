@@ -1207,6 +1207,9 @@ def agent_claim():
     if not changed:
         return jsonify(job=None)
     job = dict(row)
+    metadata = job.pop("torrent_metadata", None)
+    if metadata:
+        job["torrent_metadata_b64"] = base64.b64encode(bytes(metadata)).decode("ascii")
     job["status"] = "downloading"
     return jsonify(job=job)
 
@@ -1369,6 +1372,16 @@ def agent_finish(job_id):
         VIDEO_EXTENSIONS, _register_media_file, _register_series_episode,
         _safe_component, _target_directory, _unique_path,
     )
+    if row["source_type"] == "torrent" and filename == "torrent-bundle.zip":
+        try:
+            target_dir = _target_directory(row)
+            source = target_dir / f".selo-balance-{job_id}.part"
+            if not source.is_file() or source.stat().st_size != size:
+                return jsonify(error="Aktarılan dosyanın boyutu uyuşmuyor."), 409
+            return _finish_torrent_bundle(row, source, target_dir, job_id, server["id"])
+        except Exception as error:
+            current_app.logger.exception("Torrent bundle %s could not be finalized.", job_id)
+            return jsonify(error=str(error)[:500]), 500
     suffix = Path(filename).suffix.lower()
     if suffix not in VIDEO_EXTENSIONS:
         return jsonify(error="Ajan desteklenmeyen dosya biçimi gönderdi."), 400
@@ -1436,3 +1449,88 @@ def agent_fail(job_id):
     )
     db.commit()
     return jsonify(ok=True, status="queued_on_main")
+
+
+def _finish_torrent_bundle(row, source, target_dir, job_id, server_id):
+    import stat
+    import tempfile
+    import zipfile
+    from .downloader import (
+        VIDEO_EXTENSIONS, _register_media_file, _register_series_episode,
+        _safe_component, _unique_path,
+    )
+    from .download_torrent import _episode_number
+
+    db = get_db()
+    season = None
+    if row["target_type"] == "series" and row["season_id"]:
+        item = db.execute(
+            "SELECT season_number FROM series_season WHERE id=? AND series_id=?",
+            (row["season_id"], row["series_id"]),
+        ).fetchone()
+        if not item:
+            raise ValueError("Seçilen sezon bulunamadı.")
+        season = item["season_number"]
+    target_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".selo-torrent-unpack-", dir=target_dir) as temporary:
+        entries = []
+        numbers = set()
+        total = 0
+        with zipfile.ZipFile(source) as bundle:
+            members = bundle.infolist()
+            if not 1 <= len(members) <= 200 or (len(members) > 1 and season is None):
+                raise ValueError("Torrent paketi için geçerli dizi/sezon seçin.")
+            for index, member in enumerate(members):
+                name = member.filename
+                if (member.is_dir() or "/" in name or "\\" in name
+                    or Path(name).suffix.lower() not in VIDEO_EXTENSIONS
+                    or stat.S_ISLNK(member.external_attr >> 16)
+                    or member.compress_type != zipfile.ZIP_STORED
+                    or member.file_size <= 0):
+                    raise ValueError("Torrent paketinde geçersiz dosya var.")
+                total += member.file_size
+                if total > MAX_REMOTE_FILE_BYTES:
+                    raise ValueError("Torrent paketi boyut sınırını aşıyor.")
+                number = row["episode_number"] if season is not None else None
+                if len(members) > 1:
+                    number = _episode_number(Path(name), season)
+                    if not number or number in numbers:
+                        raise ValueError("Bölüm numaraları eksik veya tekrarlı.")
+                numbers.add(number)
+                if season is not None and db.execute(
+                    "SELECT 1 FROM series_episode WHERE season_id=? AND episode_number=?",
+                    (row["season_id"], number),
+                ).fetchone():
+                    raise ValueError(f"Bölüm {number} zaten kayıtlı.")
+                staged = Path(temporary) / (str(index) + Path(name).suffix.lower())
+                with bundle.open(member) as inp, staged.open("wb") as out:
+                    shutil.copyfileobj(inp, out, length=1024 * 1024)
+                if staged.stat().st_size != member.file_size:
+                    raise ValueError("Torrent paketindeki video eksik.")
+                entries.append((staged, name, number))
+        app = current_app._get_current_object()
+        first = None
+        for staged, name, number in entries:
+            stem = f"S{season:02d}E{number:02d}" if len(entries) > 1 else Path(name).stem
+            target = _unique_path(target_dir / f"{_safe_component(stem)} [job{job_id}]{staged.suffix}")
+            staged.replace(target)
+            item = dict(row)
+            if number is not None:
+                item["episode_number"] = number
+                if len(entries) > 1:
+                    item["episode_name"] = ""
+            _register_media_file(app, item, target)
+            _register_series_episode(app, item, target)
+            first = first or target
+        db.execute(
+            """UPDATE download_job SET status='completed', progress=100, file_path=?,
+               error='', error_report='', process_pid=NULL, worker_active=0, speed='',
+               eta_seconds=0, downloaded_bytes=?, updated_at=CURRENT_TIMESTAMP
+               WHERE id=? AND worker_server_id=?""",
+            (str(first), total, job_id, server_id),
+        )
+        db.commit()
+    source.unlink(missing_ok=True)
+    return jsonify(ok=True, status="completed")
+
+

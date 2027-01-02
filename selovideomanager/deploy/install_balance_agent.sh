@@ -26,7 +26,7 @@ case "$RELEASE_TAG" in v[0-9]*.[0-9]*.[0-9]*) ;; *) fail "Sürüm etiketi geçer
 export DEBIAN_FRONTEND=noninteractive
 log "Ajan paketleri kuruluyor"
 apt-get update
-apt-get install -y ca-certificates curl ffmpeg pciutils python3 python3-venv
+apt-get install -y ca-certificates curl ffmpeg pciutils python3 python3-venv python3-libtorrent
 
 GPU_DEVICES="$(lspci -nn | grep -Ei 'VGA compatible controller|3D controller|Display controller' || true)"
 gpu_nvidia=0
@@ -251,3 +251,4 @@ log "Kurulum tamamlandı"
 printf 'Servis: systemctl status selovideomanager-agent --no-pager\n'
 printf 'Günlük: journalctl -u selovideomanager-agent -f\n'
 [ "$gpu_reboot" -ne 1 ] || printf 'NVIDIA sürücüsü kurulduysa etkinleşmesi için sunucuyu yeniden başlatın.\n'
+
