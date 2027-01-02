@@ -2,6 +2,7 @@
 """Outbound-only worker agent for SeloVideoManager balance nodes."""
 
 import csv
+import email.message
 import base64
 import hashlib
 import hmac
@@ -29,7 +30,7 @@ import ipaddress
 from urllib.parse import urlsplit, unquote
 from urllib.request import Request, urlopen
 
-AGENT_SOFTWARE_VERSION = 26
+AGENT_SOFTWARE_VERSION = 27
 
 CONFIG_PATH = Path(os.environ.get("SELO_AGENT_CONFIG", "/etc/selovideomanager-agent.env"))
 DATA_DIR = Path(os.environ.get("SELO_AGENT_DATA", "/var/lib/selovideomanager-agent"))
