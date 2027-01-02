@@ -30,7 +30,7 @@ import ipaddress
 from urllib.parse import urlsplit, unquote
 from urllib.request import Request, urlopen
 
-AGENT_SOFTWARE_VERSION = 27
+AGENT_SOFTWARE_VERSION = 28
 
 CONFIG_PATH = Path(os.environ.get("SELO_AGENT_CONFIG", "/etc/selovideomanager-agent.env"))
 DATA_DIR = Path(os.environ.get("SELO_AGENT_DATA", "/var/lib/selovideomanager-agent"))
@@ -652,13 +652,46 @@ def _download_torrent_bundle(job, job_dir):
     params.save_path = str(stage.resolve())
     params.flags &= ~lt.torrent_flags.auto_managed
     params.flags &= ~lt.torrent_flags.paused
-    params.flags &= ~lt.torrent_flags.upload_mode
-    params.flags |= lt.torrent_flags.default_dont_download
+    params.flags &= ~lt.torrent_flags.default_dont_download
+    extensions = {".mp4", ".mkv", ".webm", ".mov", ".avi", ".ts", ".mpeg", ".mpg", ".wmv", ".m4v"}
+
+    def select_files(info):
+        files = info.files()
+        selected_files = []
+        priorities = [0] * files.num_files()
+        for index in range(files.num_files()):
+            rel = Path(files.file_path(index))
+            if rel.suffix.lower() not in extensions:
+                continue
+            if re.search(r"(?i)(?:^|[ /_.-])(?:sample|trailer|fragman)(?:[ /_.-]|$)", rel.as_posix()):
+                continue
+            path = (stage / rel).resolve()
+            size = files.file_size(index)
+            if rel.is_absolute() or ".." in rel.parts or not path.is_relative_to(stage.resolve()) or size <= 0:
+                raise ValueError("Güvensiz torrent dosya yolu.")
+            selected_files.append((path, size))
+            priorities[index] = 4
+        if not selected_files or len(selected_files) > 200:
+            raise ValueError("Torrentte uygun video yok veya 200 video sınırı aşıldı.")
+        if len(selected_files) > 1 and job.get("target_type") != "series":
+            raise ValueError("Çoklu video için dizi ve sezon seçin.")
+        if sum(size for _, size in selected_files) > MAX_REMOTE_FILE_BYTES - 1024 * 1024:
+            raise ValueError("Torrent toplam boyutu aktarım sınırını aşıyor.")
+        return selected_files, priorities
+
+    selected = None
+    if params.ti is not None:
+        selected, priorities = select_files(params.ti)
+        params.file_priorities = priorities
+        params.flags &= ~lt.torrent_flags.upload_mode
+    else:
+        params.flags |= lt.torrent_flags.upload_mode
     session = lt.session({
         "listen_interfaces": "0.0.0.0:0,[::]:0",
         "enable_upnp": False, "enable_natpmp": False, "enable_lsd": False,
         "choking_algorithm": 0, "unchoke_slots_limit": 0,
         "num_optimistic_unchoke_slots": 0,
+        "alert_mask": int(lt.alert.category_t.tracker_notification),
     })
     filt = lt.ip_filter()
     for first, last in (
@@ -671,8 +704,8 @@ def _download_torrent_bundle(job, job_dir):
         filt.add_rule(first, last, 1)
     session.set_ip_filter(filt)
     handle = None
-    selected = None
-    extensions = {".mp4", ".mkv", ".webm", ".mov", ".avi", ".ts", ".mpeg", ".mpg", ".wmv", ".m4v"}
+    tracker_peers = None
+    tracker_error = ""
     started = time.monotonic()
     last_report = last_control = 0.0
     paused = False
@@ -698,30 +731,18 @@ def _download_torrent_bundle(job, job_dir):
             # Fail closed if a peer receives payload despite the configured choker.
             if status.total_payload_upload:
                 raise RuntimeError("Torrent paylaşımı algılandı; indirme güvenlik için durduruldu.")
+            for alert in session.pop_alerts():
+                if isinstance(alert, lt.tracker_reply_alert):
+                    tracker_peers = alert.num_peers
+                    tracker_error = ""
+                elif isinstance(alert, lt.tracker_error_alert):
+                    tracker_error = (f"HTTP {alert.status_code}" if alert.status_code > 0
+                                     else f"kod {alert.error.value()}")
             if selected is None and status.has_metadata:
-                info = handle.torrent_file()
-                files = info.files()
-                selected = []
-                priorities = [0] * files.num_files()
-                for index in range(files.num_files()):
-                    rel = Path(files.file_path(index))
-                    if rel.suffix.lower() not in extensions:
-                        continue
-                    if re.search(r"(?i)(?:^|[ /_.-])(?:sample|trailer|fragman)(?:[ /_.-]|$)", rel.as_posix()):
-                        continue
-                    path = (stage / rel).resolve()
-                    size = files.file_size(index)
-                    if rel.is_absolute() or ".." in rel.parts or not path.is_relative_to(stage.resolve()) or size <= 0:
-                        raise ValueError("Güvensiz torrent dosya yolu.")
-                    selected.append((path, size))
-                    priorities[index] = 4
-                if not selected or len(selected) > 200:
-                    raise ValueError("Torrentte uygun video yok veya 200 video sınırı aşıldı.")
-                if len(selected) > 1 and job.get("target_type") != "series":
-                    raise ValueError("Çoklu video için dizi ve sezon seçin.")
-                if sum(size for _, size in selected) > MAX_REMOTE_FILE_BYTES - 1024 * 1024:
-                    raise ValueError("Torrent toplam boyutu aktarım sınırını aşıyor.")
+                selected, priorities = select_files(handle.torrent_file())
                 handle.prioritize_files(priorities)
+                handle.set_upload_mode(False)
+                continue
             if selected and status.is_finished and status.total_wanted > 0:
                 break
             if selected is None and now - started > 600:
@@ -729,7 +750,10 @@ def _download_torrent_bundle(job, job_dir):
             if now - last_report >= 2:
                 api_request(f"/api/balance/agent/jobs/{job_id}/progress", payload={
                     "progress": min(89.9, status.progress * 89),
-                    "speed": f"{status.download_rate / 1024**2:.2f} MiB/s · Eş: {status.num_peers} · Seed: {status.num_seeds}",
+                    "speed": (f"{status.download_rate / 1024**2:.2f} MiB/s · Eş: {status.num_peers} · "
+                              + (f"Tracker: {tracker_error}" if tracker_error else
+                                 f"Tracker eş: {tracker_peers}" if tracker_peers is not None else
+                                 "Metadata bekleniyor" if selected is None else "Tracker bekleniyor"))[:80],
                     "eta_seconds": None,
                 }, timeout=10)
                 last_report = now
